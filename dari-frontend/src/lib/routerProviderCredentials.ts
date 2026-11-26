@@ -1,13 +1,22 @@
 import type {
-  ResolvedProviderKeySource,
+  ModelSource,
   RouterModelGroup,
   SubscriptionOAuthProvider,
 } from "./auth";
-import { providerSupportsManagedKey } from "../routes/routerModels";
 
-// The API credential behind a provider; a subscription provider still keeps
-// one for the models that fall back to it.
-export type ProviderKeyMode = "managed" | "existing";
+// A model added without sources uses its plans; a custom model carries its
+// own credential, so it uses that key.
+export function defaultModelSources(
+  modelId: string,
+  groups: RouterModelGroup[] | null,
+): ModelSource[] {
+  const custom = (groups ?? []).some((group) =>
+    group.models.some((model) => model.id === modelId && model.custom),
+  );
+  if (custom) return ["key"];
+  return ["plan"];
+}
+export const DEFAULT_RESET_MIN_HOURS = 24;
 
 // Model providers a personal subscription can serve, with the subscription
 // that serves each. Insertion order is the order a model tries the plans that
@@ -49,22 +58,3 @@ export const SUBSCRIPTION_ONLY_PROVIDERS = new Set([
   "opencode-go",
   "vercel-token-pass",
 ]);
-
-type RouterCredentialSnapshot = {
-  provider_key_sources: Record<string, ResolvedProviderKeySource>;
-  provider_credential_ids: Record<string, string>;
-};
-
-export function initialProviderKeyMode(
-  provider: string,
-  router: RouterCredentialSnapshot | null,
-  modelGroups: RouterModelGroup[] | null,
-  models: string[],
-): ProviderKeyMode {
-  if (router?.provider_credential_ids[provider]) return "existing";
-  if (router?.provider_key_sources[provider] === "managed") return "managed";
-  if (router?.provider_key_sources[provider] === "user") return "existing";
-  return providerSupportsManagedKey(provider, modelGroups, models)
-    ? "managed"
-    : "existing";
-}

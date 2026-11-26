@@ -32,7 +32,6 @@ mock.module("@/lib/auth", () => ({
   listCredentials: () => undefined,
   markCredentialAvailable: () => undefined,
   renameSubscription: () => undefined,
-  setSubscriptionAutoReset: () => undefined,
   startSubscriptionOAuth: () => undefined,
   updateProviderCredential: () => undefined,
 }));

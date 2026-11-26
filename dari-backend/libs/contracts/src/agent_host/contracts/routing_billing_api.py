@@ -23,7 +23,6 @@ from agent_host.domain import RoutingBillingTerminalOutcome
 # time, and that traffic is not billed per token — so it is reported separately
 # from the key the router was configured with.
 ResolvedProviderKeySource = Literal["user", "managed", "subscription"]
-ResolvedProviderKeySources = dict[str, ResolvedProviderKeySource]
 RoutingBillingProviderAttemptOutcome = Literal[
     "completed",
     "provider_failed",

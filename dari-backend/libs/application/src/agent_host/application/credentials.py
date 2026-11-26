@@ -460,15 +460,13 @@ class OrganizationCredentialService:
             record.unavailable_reason = None
             record.model_holds = {}
             record.subscription_activated_at = None
-            record.auto_redeem_resets = False
             record.label = None
         elif not same_subscription_account(record, credential):
             # Reconnecting a card to another (or an unidentified) account must not
-            # inherit the previous account's holds or banked-reset choice.
+            # inherit the previous account's holds.
             record.unavailable_until = None
             record.unavailable_reason = None
             record.model_holds = {}
-            record.auto_redeem_resets = False
         record.credential_kind = "oauth"
         record.oauth_provider = credential.provider.value
         record.ciphertext = encrypted_value
@@ -582,26 +580,6 @@ class OrganizationCredentialService:
         }
         await session.commit()
         return True
-
-    async def set_auto_redeem_resets(
-        self,
-        session: AsyncSession,
-        organization_id: str,
-        name: str,
-        *,
-        user_id: str,
-        enabled: bool,
-    ) -> OrganizationCredentialSummary:
-        """Let Dari spend one subscription's banked Codex or Claude Code resets."""
-        record = await self.resettable_subscription(
-            session, organization_id, name, user_id=user_id
-        )
-        if record.auto_redeem_resets != enabled:
-            record.auto_redeem_resets = enabled
-            record.updated_at = datetime.now(tz=UTC)
-            record.updated_by_user_id = user_id
-            await session.commit()
-        return await self._user_subscription_summary(session, record)
 
     async def resettable_subscription(
         self,
@@ -855,7 +833,6 @@ class OrganizationCredentialService:
             ),
             model_holds=active_model_holds(record.model_holds),
             subscription_active=active,
-            auto_redeem_resets=record.auto_redeem_resets,
             deleted_at=normalize_utc(record.deleted_at),
             usage=shown_subscription_usage(
                 record.safe_metadata, _active_unavailable_until(record)

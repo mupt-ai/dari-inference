@@ -20,7 +20,6 @@ from pydantic import (
 from .reasoning_api import ReasoningEffort
 from .routing_billing_api import (
     ResolvedProviderKeySource,
-    ResolvedProviderKeySources,
     RoutingBillingProviderAttemptPayload,
     RoutingBillingTerminalOutcome,
     validate_routing_billing_provider_attempt_sequence,
@@ -33,12 +32,8 @@ ClientHarness = Literal["claude_code", "muse_code"]
 CodingAgent = Literal[
     "claude_code", "codex", "muse_code", "opencode", "pi", "openclaw", "hermes"
 ]
-# "subscription" is accepted only for providers a personal subscription alone
-# serves (OpenCode Go), so router summaries round-trip.
-ProviderKeySource = Literal["user", "managed", "subscription"]
 ProviderKeys = dict[str, str]
 ProviderCredentialIds = dict[str, str]
-ProviderKeySources = dict[str, ProviderKeySource]
 RoutingSourceProtocol = Literal[
     "openai_chat",
     "openai_responses",
@@ -279,7 +274,6 @@ class CreateRouterPayload(ProviderCredentialSelectionMixin):
         min_length=1, max_length=ROUTER_ENABLED_MODELS_MAX_COUNT
     )
     model_providers: dict[str, str] | None = None
-    provider_key_sources: ProviderKeySources | None = None
     routing_strategy: RoutingStrategy = "dari"
     custom_config: RouterCustomConfigBody | None = None
     role_models: RouterRoleModelsBody | None = None
@@ -299,17 +293,11 @@ class CreateRouterPayload(ProviderCredentialSelectionMixin):
         ge=0,
         le=ROUTER_PRIMARY_RETRIES_MAX,
     )
-    # Providers served by the attributed user's personal subscription. Their
-    # provider key source is the API credential behind the subscription.
-    subscription_providers: list[str] | None = None
-    # Enabled models that keep running on that API credential while the
-    # subscription is unavailable; the rest leave routing until it is back.
-    subscription_api_fallback_models: list[str] | None = None
-    # Enabled models of subscription providers that the subscription serves;
-    # the providers' other models run on their API credential. Omitted:
-    # every model of a subscription provider. A model enabled later is served
-    # by the subscription until a list leaves it out.
-    subscription_models: list[str] | None = None
+    # Per enabled model, where it is served from, tried in order: "plan",
+    # "reset", "key", "managed". A model left out gets ["plan"].
+    model_sources: dict[str, list[str]] | None = None
+    # Spend a banked reset only when a plan would stay out this long.
+    reset_min_hours: int = Field(default=24, ge=0)
     eval_score_imputation: bool = True
     image_capability_filtering: bool = True
     allow_long_context: bool = False
@@ -333,7 +321,6 @@ class UpdateRouterPayload(ProviderCredentialSelectionMixin):
         min_length=1, max_length=ROUTER_ENABLED_MODELS_MAX_COUNT
     )
     model_providers: dict[str, str] | None = None
-    provider_key_sources: ProviderKeySources | None = None
     routing_strategy: RoutingStrategy | None = None
     custom_config: RouterCustomConfigBody | None = None
     # Replaces both roles when sent; omitted keeps them.
@@ -350,10 +337,10 @@ class UpdateRouterPayload(ProviderCredentialSelectionMixin):
         ge=0,
         le=ROUTER_PRIMARY_RETRIES_MAX,
     )
-    subscription_providers: list[str] | None = None
-    subscription_api_fallback_models: list[str] | None = None
-    # Omitted keeps the current choice; a list replaces it.
-    subscription_models: list[str] | None = None
+    # Listed models get the given sources; others keep theirs, and a newly
+    # enabled model gets ["plan"].
+    model_sources: dict[str, list[str]] | None = None
+    reset_min_hours: int | None = Field(default=None, ge=0)
     eval_score_imputation: bool | None = None
     image_capability_filtering: bool | None = None
     allow_long_context: bool | None = None
@@ -494,7 +481,6 @@ class RouterResponseBody(BaseModel):
     enabled_models: list[str]
     model_providers: dict[str, str]
     providers: list[str]
-    provider_key_sources: ResolvedProviderKeySources
     provider_credential_ids: ProviderCredentialIds
     provider_auth: dict[str, ProviderAuthSummaryBody]
     zdr: bool
@@ -502,11 +488,9 @@ class RouterResponseBody(BaseModel):
     session_pinning: bool
     native_compaction: bool
     primary_retries: int
-    subscription_providers: list[str]
-    subscription_api_fallback_models: list[str]
-    # Enabled models the subscription serves, resolved: when none were chosen,
-    # every model of a subscription provider.
-    subscription_models: list[str]
+    # Every enabled model's sources, in order.
+    model_sources: dict[str, list[str]]
+    reset_min_hours: int
     eval_score_imputation: bool
     image_capability_filtering: bool
     allow_long_context: bool = False

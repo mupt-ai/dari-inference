@@ -50,12 +50,40 @@ When a subscription hits its usage limit, Dari pauses it until the provider's re
 
 - **Your next subscription of the same kind**, in the order you connected them.
 - **Your other plans that serve the model**, in the order above.
-- **An API key or Dari credits**, once no plan can serve the model, for models with **API Fallback** turned on. Models without it pause too.
+- **Your key or Dari credits**, once no plan can serve the model, for models that list **Key** or **Managed** after **Plan** in their sources. Models without either pause too.
 - **Your other models.** If a plan caps one model, such as a weekly Opus limit, only that model pauses.
 
-Turn on **API Fallback** per model on the router's **Models & Keys** tab, or with `dari router update <router_id> --api-fallback <model>`.
+## Model Sources
 
-To serve only some of a provider's models from your subscriptions, list them with `dari router update <router_id> --subscription-model <model>`; that provider's other models run on its API key or Dari credits.
+Each model on a router lists where it is served from, in order:
+
+- **Plan**: your subscriptions that serve the model.
+- **Reset**: when those plans are all at their limit, spend one of their banked limit resets to bring one back. It comes right after **Plan**.
+- **Key**: the router's saved key for the model's provider, billed by the provider. A router has one saved key per provider.
+- **Managed**: Dari's key for the provider, billed to your Dari credits.
+
+A new model starts with **Plan**. Typical lists:
+
+- **Plan**: only your subscriptions; the model pauses when they are all at their limit.
+- **Plan, Reset**: your subscriptions, then a banked reset.
+- **Plan, Key**: your subscriptions first, then your key.
+- **Plan, Reset, Key, Managed**: your subscriptions, a banked reset, your key, then Dari credits.
+- **Key** or **Managed**: never a subscription.
+
+**Reset** spends a banked reset only when the plan would otherwise be out for at least the router's reset threshold, 24 hours by default, or when the reset would expire before the plan comes back. A shorter wait is left to the next source.
+
+A source that can't serve the model is skipped, such as **Key** when the router has no saved key for the provider. **Managed** is offered only for providers Dari has a key for.
+
+Set sources on the router's **Models & Keys** tab, or from the CLI:
+
+```bash
+dari router update rtr_123 \
+  --sources anthropic/claude-opus-5-5=plan,reset,key \
+  --sources openai/gpt-5.6-sol=managed \
+  --reset-min-hours 12
+```
+
+`--reset-min-hours` sets the reset threshold in hours.
 
 Paused subscriptions show in `dari accounts` and on **Subscriptions & Keys**. **Mark Available** in a subscription's menu ends a pause early.
 
@@ -63,7 +91,7 @@ Paused subscriptions show in `dari accounts` and on **Subscriptions & Keys**. **
 
 <AccordionGroup>
   <Accordion title="Banked resets">
-    Some plans grant limit resets. With **Use Banked Resets** on in a subscription's menu, Dari spends one when every subscription is paused. It is off by default. From the CLI: `dari accounts subscription auto-reset <provider> on`.
+    Some plans grant limit resets. Dari spends one only for models with **Reset** in their sources; see [Model Sources](#model-sources).
 
     A subscription's page in `dari accounts` lists its banked resets with their expiry, and choosing one spends it now. From the CLI: `dari accounts subscription resets <provider>` lists them and `dari accounts subscription use-reset <provider> [reset-id]` spends one.
   </Accordion>
@@ -71,7 +99,7 @@ Paused subscriptions show in `dari accounts` and on **Subscriptions & Keys**. **
     Dari reads Codex's usage report, so a pause lasts until the window that blocked it resets, such as the weekly window rather than the five-hour one.
   </Accordion>
   <Accordion title="When no model is left">
-    If every subscription is paused and no model has API Fallback, the request fails with `424 personal_subscription_unavailable`. Requests that aren't attributed to a person never use a subscription.
+    If every subscription is paused and no model lists **Key** or **Managed** as a source, the request fails with `424 personal_subscription_unavailable`. Requests that aren't attributed to a person never use a subscription.
   </Accordion>
   <Accordion title="Change or remove a key">
     `dari accounts provider update <credential_id> <name> --value-stdin` replaces a key's value. Every router using it picks up the change. `dari accounts provider remove <credential_id>` deletes a key that no router uses.
@@ -80,6 +108,6 @@ Paused subscriptions show in `dari accounts` and on **Subscriptions & Keys**. **
     Meta limits a Muse Code subscription to Muse Code itself ([Muse Code subscriptions](https://dev.meta.ai/docs/muse-code/subscriptions)). Dari recognizes Muse Code by the `x-client-id` header it sends.
   </Accordion>
   <Accordion title="Command-line reference">
-    `dari accounts subscription connect <codex|claude-code|grok|muse-code|opencode-go|vercel-token-pass>` connects a subscription. `dari accounts subscription mark-available <provider>` ends a pause. To choose subscriptions and fallback in a router file, see [Router YAML](/router/create-a-router#router-spec).
+    `dari accounts subscription connect <codex|claude-code|grok|muse-code|opencode-go|vercel-token-pass>` connects a subscription. `dari accounts subscription mark-available <provider>` ends a pause. To choose each model's sources in a router file, see [Router YAML](/router/create-a-router#router-spec).
   </Accordion>
 </AccordionGroup>

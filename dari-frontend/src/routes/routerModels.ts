@@ -1,5 +1,4 @@
 import type {
-  ProviderKeySource,
   RouterModel,
   RouterModelGroup,
   RoutingStrategy,
@@ -31,15 +30,6 @@ export function providerLabel(
 
 export function routerStrategyLabel(strategy: RoutingStrategy): string {
   return ROUTER_STRATEGY_LABELS[strategy];
-}
-
-export function providerSupportsManagedKey(
-  provider: string,
-  groups?: RouterModelGroup[] | null,
-  selectedModels?: readonly string[],
-): boolean {
-  const models = providerModels(provider, groups, selectedModels);
-  return models.length > 0 && models.every((model) => model.supports_managed_key);
 }
 
 export function providerCredentialId(
@@ -76,17 +66,6 @@ function providerModels(
   return selected
     ? group.models.filter((model) => selected.has(model.id))
     : group.models;
-}
-
-// Resolves the effective key source for a provider from the user's selection
-// and managed-key availability (null while the catalog is still loading, which
-// keeps a stored "managed" selection until availability is known).
-export function resolveProviderKeySource(
-  selected: ProviderKeySource | undefined,
-  managedSupported: boolean | null,
-): ProviderKeySource {
-  if (selected === "managed" && managedSupported === false) return "user";
-  return selected ?? (managedSupported ? "managed" : "user");
 }
 
 export function shortModelName(model: string): string {

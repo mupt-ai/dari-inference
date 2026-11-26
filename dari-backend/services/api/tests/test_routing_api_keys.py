@@ -1,8 +1,6 @@
 from __future__ import annotations
 
 
-
-
 from tests.helpers import build_test_client, install_test_supabase_user
 
 
@@ -22,10 +20,6 @@ def _bootstrap_org(client, *, token: str, subject: str, email: str) -> tuple[str
     return auth_token, bootstrapped.json()["organizations"][0]["id"]
 
 
-
-
-
-
 def test_router_management_accepts_platform_api_key() -> None:
     headers = _auth_headers("platform-router-key")
     with build_test_client() as client:
@@ -38,7 +32,7 @@ def test_router_management_accepts_platform_api_key() -> None:
             json={
                 "name": "API key router",
                 "enabled_models": ["openai/gpt-5.6-sol"],
-                "provider_key_sources": {"openai": "managed"},
+                "model_sources": {"openai/gpt-5.6-sol": ["managed"]},
             },
         )
         assert created.status_code == 201
@@ -53,7 +47,7 @@ def test_router_management_accepts_platform_api_key() -> None:
             json={
                 "name": "API key router renamed",
                 "enabled_models": ["openai/gpt-5.6-sol"],
-                "provider_key_sources": {"openai": "managed"},
+                "model_sources": {"openai/gpt-5.6-sol": ["managed"]},
             },
         )
         deleted = client.delete(
@@ -62,7 +56,7 @@ def test_router_management_accepts_platform_api_key() -> None:
 
     assert catalog.status_code == 200
     assert any(group["provider"] == "openai" for group in catalog.json()["groups"])
-    assert created.json()["provider_key_sources"] == {"openai": "managed"}
+    assert created.json()["model_sources"] == {"openai/gpt-5.6-sol": ["managed"]}
     assert listed.status_code == 200
     assert listed.json()["routers"][0]["id"] == router_id
     assert fetched.status_code == 200
@@ -71,12 +65,6 @@ def test_router_management_accepts_platform_api_key() -> None:
     assert updated.json()["name"] == "API key router renamed"
     assert deleted.status_code == 200
     assert deleted.json()["deleted_at"] is not None
-
-
-
-
-
-
 
 
 def test_bedrock_assume_role_credentials_require_a_configured_principal() -> None:
@@ -109,10 +97,6 @@ def test_bedrock_assume_role_credentials_require_a_configured_principal() -> Non
     assert listed.json()["aws_assume_role"] is None
     assert credential.status_code == 400
     assert "not enabled" in credential.json()["detail"]
-
-
-
-
 
 
 def test_router_create_rejects_misspelled_eval_import_field() -> None:
@@ -149,33 +133,6 @@ def test_router_create_rejects_misspelled_eval_import_field() -> None:
     assert created.json()["errors"][0]["loc"] == ["body", "eval_id"]
 
 
-
-
-
-
-def test_router_rejects_managed_source_with_provider_key() -> None:
-    with build_test_client() as client:
-        token, organization_id = _bootstrap_org(
-            client,
-            token="header.routing.managed_conflict_user",
-            subject="sup_routing_managed_conflict_user",
-            email="routing-managed-conflict@example.test",
-        )
-        created = client.post(
-            f"/v1/organizations/{organization_id}/routers",
-            headers=_auth_headers(token),
-            json={
-                "name": "Managed router",
-                "enabled_models": ["openai/gpt-5.6-sol"],
-                "provider_keys": {"openai": "sk-user-openai"},
-                "provider_key_sources": {"openai": "managed"},
-            },
-        )
-
-    assert created.status_code == 400
-    assert "must be omitted" in created.json()["detail"]
-
-
 def test_managed_provider_keys_require_configured_managed_key() -> None:
     with build_test_client(openai_api_key=None) as client:
         token, organization_id = _bootstrap_org(
@@ -191,27 +148,18 @@ def test_managed_provider_keys_require_configured_managed_key() -> None:
                 "name": "Managed router",
                 "enabled_models": ["openai/gpt-5.6-sol"],
                 "provider_keys": {},
-                "provider_key_sources": {"openai": "managed"},
+                "model_sources": {"openai/gpt-5.6-sol": ["managed"]},
             },
         )
 
     assert created.status_code == 400
-    assert "Dari-managed OpenAI" in created.json()["detail"]
+    assert "Dari-managed key" in created.json()["detail"]
 
 
-
-
-
-
-
-
-
-
-
-
-
-
-def test_router_subscription_models_round_trip() -> None:
+def test_router_model_sources_round_trip() -> None:
+    opus = "anthropic/claude-opus-5"
+    sonnet = "anthropic/claude-sonnet-5"
+    sol = "openai/gpt-5.6-sol"
     with build_test_client() as client:
         token, organization_id = _bootstrap_org(
             client,
@@ -221,68 +169,54 @@ def test_router_subscription_models_round_trip() -> None:
         )
         routers_url = f"/v1/organizations/{organization_id}/routers"
         base = {
-            "name": "Subscription models router",
-            "enabled_models": [
-                "anthropic/claude-opus-5",
-                "anthropic/claude-sonnet-5",
-                "openai/gpt-5.6-sol",
-            ],
-            "provider_keys": {"anthropic": "sk-ant", "openai": "sk-openai"},
-            "subscription_providers": ["anthropic"],
+            "name": "Model sources router",
+            "enabled_models": [opus, sonnet, sol],
+            "provider_keys": {"anthropic": "sk-ant"},
         }
-        derived = client.post(routers_url, headers=_auth_headers(token), json=base)
-        not_enabled = client.post(
-            routers_url,
-            headers=_auth_headers(token),
-            json={**base, "subscription_models": ["anthropic/claude-haiku-5"]},
+
+        def post(**fields: object):
+            return client.post(
+                routers_url, headers=_auth_headers(token), json={**base, **fields}
+            )
+
+        created = post(
+            model_sources={opus: ["plan", "reset", "key"], sonnet: ["key"]},
+            reset_min_hours=12,
         )
-        not_subscription = client.post(
-            routers_url,
-            headers=_auth_headers(token),
-            json={**base, "subscription_models": ["openai/gpt-5.6-sol"]},
-        )
-        created = client.post(
-            routers_url,
-            headers=_auth_headers(token),
-            json={**base, "subscription_models": ["anthropic/claude-opus-5"]},
-        )
+        invalid = [
+            post(model_sources={opus: ["plan", "plan"]}),
+            post(model_sources={opus: ["api"]}),
+            post(model_sources={opus: ["key", "reset"]}),
+        ]
+        legacy = post(subscription_providers=["anthropic"])
+        negative = post(reset_min_hours=-1)
         router_url = f"{routers_url}/{created.json()['id']}"
-        update = {
-            "name": base["name"],
-            "enabled_models": base["enabled_models"],
-            "provider_keys": {},
-        }
+        update = {**base, "provider_keys": {}}
         kept = client.put(router_url, headers=_auth_headers(token), json=update)
-        fallback_off_subscription = client.put(
-            router_url,
-            headers=_auth_headers(token),
-            json={
-                **update,
-                "subscription_api_fallback_models": ["anthropic/claude-sonnet-5"],
-            },
-        )
         replaced = client.put(
             router_url,
             headers=_auth_headers(token),
-            json={**update, "subscription_models": ["anthropic/claude-sonnet-5"]},
+            json={**update, "model_sources": {sol: []}, "reset_min_hours": 0},
         )
 
-    assert derived.status_code == 201
-    assert derived.json()["subscription_models"] == [
-        "anthropic/claude-opus-5",
-        "anthropic/claude-sonnet-5",
-    ]
-    assert not_enabled.status_code == 400
-    assert "enabled models" in not_enabled.json()["detail"]
-    assert not_subscription.status_code == 400
-    assert "not from a subscription provider" in not_subscription.json()["detail"]
-    assert created.status_code == 201
-    assert created.json()["subscription_models"] == ["anthropic/claude-opus-5"]
+    assert created.status_code == 201, created.text
+    body = created.json()
+    # An unlisted model gets the plan; OpenAI needs no key for it.
+    assert body["model_sources"] == {
+        opus: ["plan", "reset", "key"],
+        sonnet: ["key"],
+        sol: ["plan"],
+    }
+    assert body["reset_min_hours"] == 12
+    assert body["providers"] == ["anthropic"]
+    assert "subscription_providers" not in body
+    for rejected in invalid:
+        assert rejected.status_code == 400
+    assert legacy.status_code == 422
+    assert negative.status_code == 422
     assert kept.status_code == 200
-    assert kept.json()["subscription_models"] == ["anthropic/claude-opus-5"]
-    assert fallback_off_subscription.status_code == 400
-    assert (
-        "is not served by a subscription" in fallback_off_subscription.json()["detail"]
-    )
+    assert kept.json()["model_sources"] == body["model_sources"]
+    assert kept.json()["reset_min_hours"] == 12
     assert replaced.status_code == 200
-    assert replaced.json()["subscription_models"] == ["anthropic/claude-sonnet-5"]
+    assert replaced.json()["model_sources"][sol] == []
+    assert replaced.json()["reset_min_hours"] == 0

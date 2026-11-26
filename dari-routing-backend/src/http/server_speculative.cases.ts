@@ -10,6 +10,7 @@ import {
   DEFAULT_SELECTOR_MODEL,
   postChat,
   postResponses,
+  managedCredentials,
   routerBase,
   routerFetchMock,
   testState,
@@ -490,7 +491,11 @@ function twoModelRouter(overrides: Record<string, unknown>): Record<string, unkn
       openai: "sk-managed-openai",
       anthropic: "sk-managed-anthropic",
     },
-    provider_key_sources: { openai: "managed", anthropic: "managed" },
+    provider_key_sources: { openai: "user", anthropic: "user" },
+    provider_credentials: managedCredentials({
+      "openai/gpt-4.1-mini": "sk-managed-openai",
+      "anthropic/claude-sonnet-4-6": "sk-managed-anthropic",
+    }),
     evals: [],
     ...overrides,
   };

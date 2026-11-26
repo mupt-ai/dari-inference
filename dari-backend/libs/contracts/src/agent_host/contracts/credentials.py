@@ -163,7 +163,6 @@ class OrganizationCredentialSummary:
     model_holds: tuple[SubscriptionModelHold, ...] = ()
     # The one subscription for its provider that routing currently uses.
     subscription_active: bool = False
-    auto_redeem_resets: bool = False
     deleted_at: datetime | None = None
     usage: SubscriptionUsage | None = None
 

@@ -19,8 +19,6 @@ def _bootstrap_org(client, *, token: str, subject: str, email: str) -> tuple[str
     return auth_token, bootstrapped.json()["organizations"][0]["id"]
 
 
-
-
 def test_org_router_model_catalog_hides_deprecated_by_default() -> None:
     with build_test_client() as client:
         token, organization_id = _bootstrap_org(
@@ -144,8 +142,6 @@ def test_org_router_model_suggestions_are_shared_and_hide_deprecated() -> None:
         assert "xai/grok-4.6" not in item["models"]
 
 
-
-
 def test_delete_org_custom_router_model_prunes_routers() -> None:
     with build_test_client() as client:
         token, organization_id = _bootstrap_org(
@@ -183,7 +179,6 @@ def test_delete_org_custom_router_model_prunes_routers() -> None:
             json={
                 "name": "Custom Delete Router",
                 "enabled_models": ["acme/qwen3-delete"],
-                "provider_key_sources": {"acme": "user"},
             },
         )
         deleted = client.delete(
@@ -205,10 +200,11 @@ def test_delete_org_custom_router_model_prunes_routers() -> None:
 
     assert created.status_code == 200
     assert router.status_code == 201
+    # A custom model defaults to its own key; no saved router key is needed.
+    assert router.json()["model_sources"] == {"acme/qwen3-delete": ["key"]}
     assert deleted.status_code == 204
     assert all(group["provider"] != "acme" for group in catalog.json()["groups"])
     assert pruned_router.status_code == 200
     assert pruned_router.json()["enabled_models"] == []
     assert pruned_router.json()["providers"] == []
-    assert pruned_router.json()["provider_key_sources"] == {}
     assert missing.status_code == 404

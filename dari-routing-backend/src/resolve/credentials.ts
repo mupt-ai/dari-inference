@@ -188,23 +188,6 @@ export function credentialsForProviders(
   return new Map(required.map((provider) => [provider, credentials.get(provider)!]));
 }
 
-export function validateManagedKeySources(
-  credentials: Map<string, StoredCredential>,
-  configs: Record<string, ExecutionConfig>,
-): void {
-  const support = new Map<string, boolean>();
-  for (const config of Object.values(configs)) {
-    support.set(config.provider, (support.get(config.provider) ?? true) && Boolean(config.supports_managed_key));
-  }
-  for (const [provider, credential] of credentials) {
-    if (credential.source === "managed" && !(support.get(provider) ?? false)) {
-      throw new ResolveConfigError(
-        `Dari-managed ${providerLabel(provider)} provider keys are not available for one or more enabled models.`,
-      );
-    }
-  }
-}
-
 export function modelConfigForOauth(
   config: ExecutionConfig,
   oauthProviders: Map<string, string>,
@@ -271,25 +254,15 @@ export function managedProviderKey(provider: string, env: Record<string, string 
   return value ? value : null;
 }
 
-export function providerKeys(
-  credentials: Map<string, StoredCredential>,
-  env: Record<string, string | undefined>,
-): Record<string, string> {
+/** The router's saved keys (AWS credentials travel as provider auth instead). */
+export function providerKeys(credentials: Map<string, StoredCredential>): Record<string, string> {
   const keys: Record<string, string> = {};
   for (const [provider, credential] of credentials) {
     if (awsAuth(credential) !== null) continue;
-    if (credential.source !== "managed") {
-      if (credential.key === null) {
-        throw new ResolveConfigError(`Stored router provider key for ${providerLabel(provider)} is missing.`);
-      }
-      keys[provider] = credential.key;
-      continue;
+    if (credential.key === null) {
+      throw new ResolveConfigError(`Stored router provider key for ${providerLabel(provider)} is missing.`);
     }
-    const managed = managedProviderKey(provider, env);
-    if (managed === null) {
-      throw new ResolveConfigError(`Dari-managed ${providerLabel(provider)} provider key is not configured.`);
-    }
-    keys[provider] = managed;
+    keys[provider] = credential.key;
   }
   return keys;
 }

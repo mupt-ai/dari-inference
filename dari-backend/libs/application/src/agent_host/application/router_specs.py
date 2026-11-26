@@ -1,9 +1,8 @@
 """Routers as specs: read a router as one document, and set one up from it.
 
-A spec names no credentials. Setting one up binds how each model is paid for:
-the person's subscription, then the organization's own key, then Dari
-credits, within what the spec's `payment.allow` permits. Updating a router
-keeps the choices it already made wherever the spec still allows them.
+A spec names no credentials. Each model's sources say how it is paid for,
+within what the spec's `payment.allow` permits; a model listing "key" uses
+the router's saved key, or else the organization's own.
 """
 
 from __future__ import annotations
@@ -26,12 +25,11 @@ from agent_host.contracts.router_spec_api import (
 from agent_host.contracts.routing_api import RouterCustomRuleBody
 from agent_host.db import ModelRouter, OrganizationCredential
 
+from . import router_sources
 from .errors import RouterClientKeyConflictError
 from .routing import (
-    SUBSCRIPTION_ONLY_PROVIDERS,
     ModelRouterService,
     ModelRouterSummary,
-    subscription_capable_providers,
 )
 from .routing_model_catalog import (
     normalize_model_provider_bindings,
@@ -181,6 +179,7 @@ async def spec_from_router(
     )
     return RouterSpecBody(
         name=router.name,
+        reset_min_hours=router.reset_min_hours,
         models=[
             RouterSpecModelBody(
                 id=model,
@@ -194,6 +193,7 @@ async def spec_from_router(
                     else None
                 ),
                 fast=model in router.fast_models,
+                sources=list(router.model_sources[model]),
             )
             for model in models
         ],
@@ -259,79 +259,61 @@ async def _router_config(
         organization_id=organization_id,
         model_providers={model.id: model.provider or "" for model in spec.models},
     )
-    allow = set(spec.payment.allow)
-    providers = list(dict.fromkeys(served_by.values()))
-    subscriptions = (
-        subscription_capable_providers(served_by) if "subscription" in allow else set()
+    # payment.allow limits the sources: subscription allows plan and reset,
+    # key allows key, credits allows managed.
+    allowed = set()
+    if "subscription" in spec.payment.allow:
+        allowed |= {"plan", "reset"}
+    if "key" in spec.payment.allow:
+        allowed.add("key")
+    if "credits" in spec.payment.allow:
+        allowed.add("managed")
+    configs = await router_model_execution_configs(
+        session, models, organization_id=organization_id, model_providers=served_by
     )
-    own_keys = (
-        await _own_provider_credentials(session, organization_id)
-        if "key" in allow
-        else {}
-    )
-    kept_keys = current.provider_credential_ids if current and "key" in allow else {}
-    kept_credits = (
-        {
-            provider
-            for provider, source in current.provider_key_sources.items()
-            if source == "managed"
-        }
-        if current and "credits" in allow
-        else set()
-    )
+    custom = router_sources.custom_models(configs)
+    model_sources: dict[str, list[str]] = {}
+    for model in spec.models:
+        requested = router_sources.default_sources(model.id, custom)
+        if model.sources is not None:
+            requested = router_sources.check_sources(model.sources)
+        kept = []
+        for source in requested:
+            if source in allowed:
+                kept.append(source)
+        model_sources[model.id] = kept
+        if requested and not kept:
+            raise RouterPaymentRequiredError(
+                f"Nothing {spec.name} allows can serve {model.id}."
+            )
+    # Each provider a model lists "key" for takes the router's saved key, or
+    # else the organization's own.
+    kept_keys: dict[str, str] = {}
+    if current is not None:
+        kept_keys = current.provider_credential_ids
+    own_keys = {}
+    # A custom model's key comes with its catalog entry, so only the other
+    # models listing "key" need the router's.
+    catalog_models = {}
+    for model, sources in model_sources.items():
+        if model not in custom:
+            catalog_models[model] = sources
+    key_providers = router_sources.key_providers(catalog_models, served_by)
+    if key_providers:
+        own_keys = await _own_provider_credentials(session, organization_id)
     provider_credential_ids: dict[str, object] = {}
-    provider_key_sources: dict[str, object] = {}
-    subscription_only: set[str] = set()
-    for provider in providers:
-        if provider in SUBSCRIPTION_ONLY_PROVIDERS:
-            if provider not in subscriptions:
-                raise ValueError(
-                    f"{provider_label(provider)} runs only on a subscription; "
-                    "payment.allow needs subscription."
-                )
+    for provider in sorted(key_providers):
+        if provider in router_sources.SUBSCRIPTION_ONLY_PROVIDERS:
             continue
         if provider in kept_keys:
             provider_credential_ids[provider] = kept_keys[provider]
-        elif provider in kept_credits:
-            provider_key_sources[provider] = "managed"
         elif provider in own_keys:
             provider_credential_ids[provider] = own_keys[provider]
-        elif "credits" in allow:
-            provider_key_sources[provider] = "managed"
-        elif provider in subscriptions:
-            # Every router binds an API source; with none allowed, the
-            # subscription is all that serves it.
-            provider_key_sources[provider] = "managed"
-            subscription_only.add(provider)
         else:
             label = provider_label(provider)
-            ways = []
-            if "key" in allow:
-                ways.append(f"add your own {label} key")
-            if "credits" in allow:
-                ways.append("use Dari credits")
             raise RouterPaymentRequiredError(
-                f"No subscription serves {label} in {spec.name}; "
-                + (" or ".join(ways) + "." if ways else "it cannot run.")
+                f"{spec.name} uses your own {label} key; add one first."
             )
-
-    # Models the router already took off the subscription, or off the API
-    # fallback, stay off.
-    def turned_off(chosen: tuple[str, ...]) -> set[str]:
-        if current is None:
-            return set()
-        return {
-            model
-            for model in current.enabled_models
-            if current.model_providers.get(model) in current.subscription_providers
-            and model not in chosen
-        }
-
-    off_subscription = turned_off(current.subscription_models) if current else set()
-    off_fallback = (
-        turned_off(current.subscription_api_fallback_models) if current else set()
-    )
-    on_subscription = [model for model in models if served_by[model] in subscriptions]
     supported = await _supported_levels(session, organization_id, served_by, models)
     rules = [rule.model_dump() for rule in spec.routing.rules]
     return dict(
@@ -339,7 +321,6 @@ async def _router_config(
         enabled_models=models,
         provider_keys={},
         provider_credential_ids=provider_credential_ids,
-        provider_key_sources=provider_key_sources,
         model_providers=served_by,
         routing_strategy="custom" if rules else "dari",
         custom_config={"rules": rules} if rules else None,
@@ -361,19 +342,8 @@ async def _router_config(
         session_pinning=spec.routing.session_pinning,
         native_compaction=spec.native_compaction,
         primary_retries=spec.routing.retries,
-        subscription_providers=sorted(subscriptions),
-        subscription_api_fallback_models=[
-            model
-            for model in on_subscription
-            if served_by[model] not in subscription_only
-            and served_by[model] not in SUBSCRIPTION_ONLY_PROVIDERS
-            and model not in off_fallback
-        ],
-        subscription_models=(
-            [model for model in on_subscription if model not in off_subscription]
-            if off_subscription
-            else None
-        ),
+        model_sources=model_sources,
+        reset_min_hours=spec.reset_min_hours,
         eval_score_imputation=spec.hosted.eval_score_imputation,
         image_capability_filtering=spec.hosted.image_capability_filtering,
         allow_long_context=spec.hosted.allow_long_context,

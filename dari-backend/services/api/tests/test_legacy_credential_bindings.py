@@ -34,7 +34,7 @@ def test_existing_legacy_bindings_can_be_saved_without_allowing_new_bindings() -
             "name": "Legacy Router",
             "enabled_models": ["openai/gpt-5.6-sol"],
             "provider_credential_ids": {"openai": credential_id},
-            "provider_key_sources": {"openai": "user"},
+            "model_sources": {"openai/gpt-5.6-sol": ["key"]},
         }
         model_payload = {
             "id": "acme/legacy-model",
@@ -73,15 +73,28 @@ def test_existing_legacy_bindings_can_be_saved_without_allowing_new_bindings() -
         )
         assert updated_router.status_code == 200
         assert updated_model.status_code == 200
-        assert client.post(
-            f"{base}/routers", headers=headers, json=router_payload
-        ).status_code == 400
+        assert (
+            client.post(
+                f"{base}/routers", headers=headers, json=router_payload
+            ).status_code
+            == 400
+        )
         model_payload["id"] = "acme/new-model"
-        assert client.post(
-            f"{base}/routers/model-catalog/custom", headers=headers, json=model_payload
-        ).status_code == 400
+        assert (
+            client.post(
+                f"{base}/routers/model-catalog/custom",
+                headers=headers,
+                json=model_payload,
+            ).status_code
+            == 400
+        )
         model_payload["id"] = "acme/legacy-model"
         model_payload["provider"] = "other"
-        assert client.post(
-            f"{base}/routers/model-catalog/custom", headers=headers, json=model_payload
-        ).status_code == 400
+        assert (
+            client.post(
+                f"{base}/routers/model-catalog/custom",
+                headers=headers,
+                json=model_payload,
+            ).status_code
+            == 400
+        )

@@ -69,9 +69,6 @@ mock.module("@/components/ui/dropdown-select", () => ({
 const utils = await import("../src/lib/utils");
 mock.module("@/lib/utils", () => utils);
 
-const logo = await import("../src/components/SubscriptionLogo");
-mock.module("@/components/SubscriptionLogo", () => logo);
-
 const actualReasoning = await import("../src/lib/reasoning");
 mock.module("@/lib/reasoning", () => actualReasoning);
 
@@ -133,7 +130,7 @@ const openRouterCredential: OrganizationCredential = {
   deleted_at: null,
 };
 
-test("renders saved credential selection on its own row", async () => {
+test("renders the saved key picker on its own row for a Key model", async () => {
   const { RouterModelChecklist } = await import("../src/components/RouterModelChecklist");
   const markup = renderToStaticMarkup(
     <RouterModelChecklist
@@ -144,23 +141,23 @@ test("renders saved credential selection on its own row", async () => {
       onModelProvidersChange={() => undefined}
       credentials={[openRouterCredential]}
       providerCredentialIds={{ openrouter: openRouterCredential.id }}
-      providerKeyModes={{ openrouter: "existing" }}
       onProviderCredentialChange={() => undefined}
-      onProviderKeyModeChange={() => undefined}
-      onProviderSubscriptionChange={() => undefined}
+      modelSources={{ "openai/gpt-5.6-terra": ["key"] }}
+      onModelSourcesChange={() => undefined}
     />,
   );
 
   expect(markup).not.toContain("<table");
-  expect(markup).toContain("Credential Source");
-  expect(markup).toContain("Managed");
-  expect(markup).toContain(">Saved<");
+  expect(markup).not.toContain("API Credential");
+  expect(markup).not.toContain(">Saved<");
+  // OpenRouter has no managed key, so Managed is not offered.
+  expect(markup).not.toContain("Add Managed to GPT-5.6 Terra");
+  expect(markup).toContain('aria-label="Add Plan to GPT-5.6 Terra"');
   expect(markup).toContain("Saved Credential");
   expect(markup).toContain('aria-label="GPT-5.6 Terra Saved Credential"');
   expect(markup).toContain("Router Key · OpenRouter");
-  expect(markup).not.toContain("Execution Provider");
-  expect(markup).not.toContain('aria-label="Provider for GPT-5.6 Terra"');
-  expect(markup).toContain('aria-pressed="true"');
+  // Two offerings: the provider is its own choice.
+  expect(markup).toMatch(/aria-label="Provider for GPT-5.6 Terra".*aria-pressed="true"[^>]*>OpenRouter</);
   expect(markup).toContain("$3<span class=\"mx-1 text-muted-foreground/60\">·</span>$18<span class=\"ml-1 text-muted-foreground/60\">/M</span>");
   expect(markup).toContain("Cached Input: $0.3 /M");
 });
@@ -224,13 +221,12 @@ const kimiGroups: RouterModelGroup[] = [
   { provider: "vercel-token-pass", provider_label: "Vercel Token Pass", models: [{ ...kimiModel, provider: "vercel-token-pass" }] },
 ];
 
+type Source = "plan" | "reset" | "key" | "managed";
+
 function renderCredentialEditing(props: {
   value: Record<string, ("medium" | "high")[]>;
   modelProviders: Record<string, string>;
-  subscriptionProviders?: string[];
-  connectedSubscriptionProviders?: Set<string> | null;
-  apiFallbackModels?: string[];
-  providerKeyModes?: Record<string, "managed" | "existing">;
+  modelSources?: Record<string, Source[]>;
   providerCredentialIds?: Record<string, string>;
 }) {
   return import("../src/components/RouterModelChecklist").then(({ RouterModelChecklist }) =>
@@ -244,107 +240,147 @@ function renderCredentialEditing(props: {
           onModelProvidersChange={() => undefined}
           credentials={[]}
           providerCredentialIds={props.providerCredentialIds ?? {}}
-          providerKeyModes={props.providerKeyModes ?? { anthropic: "managed", fireworks: "managed" }}
           onProviderCredentialChange={() => undefined}
-          onProviderKeyModeChange={() => undefined}
-          subscriptionProviders={props.subscriptionProviders ?? []}
-          connectedSubscriptionProviders={props.connectedSubscriptionProviders ?? null}
-          onProviderSubscriptionChange={() => undefined}
-          apiFallbackModels={props.apiFallbackModels ?? []}
-          onApiFallbackModelChange={() => undefined}
+          modelSources={props.modelSources}
+          onModelSourcesChange={() => undefined}
         />
       </MemoryRouter>,
     ),
   );
 }
 
-test("offers Subscription only for models with a plan offering", async () => {
-  const anthropic = await renderCredentialEditing({
+test("a model defaults to Plan; the saved key picker shows once a model lists Key", async () => {
+  const markup = await renderCredentialEditing({
     value: { "anthropic/claude-opus-5": ["high"] },
     modelProviders: { "anthropic/claude-opus-5": "anthropic" },
   });
-  const fireworks = await renderCredentialEditing({
-    value: { "zai-org/glm-5.3": ["medium"] },
-    modelProviders: { "zai-org/glm-5.3": "fireworks" },
-  });
-
-  expect(anthropic).toMatch(/aria-pressed="false"[^>]*>Subscription</);
-  expect(anthropic).toMatch(/aria-pressed="true"[^>]*>Managed</);
-  expect(anthropic).not.toContain("API Fallback");
-  expect(anthropic).not.toContain("Claude Opus 5 Plans");
-  expect(fireworks).not.toContain(">Subscription<");
-  expect(fireworks).toContain(">Saved<");
-  expect(fireworks).toContain(">Managed<");
-});
-
-test("a subscribed model lists its plans in order and picks its API fallback: None, Managed, or Saved", async () => {
-  const subscribed = {
-    value: { "anthropic/claude-opus-5": ["high"] as ("high")[] },
+  const withKey = await renderCredentialEditing({
+    value: { "anthropic/claude-opus-5": ["high"] },
     modelProviders: { "anthropic/claude-opus-5": "anthropic" },
-    subscriptionProviders: ["anthropic"],
-  };
-  const notConnected = await renderCredentialEditing({
-    ...subscribed,
-    connectedSubscriptionProviders: new Set(),
-  });
-  const connected = await renderCredentialEditing({
-    ...subscribed,
-    connectedSubscriptionProviders: new Set(["anthropic"]),
-    apiFallbackModels: ["anthropic/claude-opus-5"],
-    providerKeyModes: { anthropic: "existing" },
-  });
-  const noFallbackMissingSavedKey = await renderCredentialEditing({
-    ...subscribed,
-    connectedSubscriptionProviders: new Set(["anthropic"]),
-    providerKeyModes: { anthropic: "existing" },
-  });
-  const noFallbackWithSavedKey = await renderCredentialEditing({
-    ...subscribed,
-    connectedSubscriptionProviders: new Set(["anthropic"]),
-    providerKeyModes: { anthropic: "existing" },
-    providerCredentialIds: { anthropic: "cred_anthropic" },
+    modelSources: { "anthropic/claude-opus-5": ["plan", "key"] },
   });
 
-  expect(notConnected).toMatch(/aria-pressed="true"[^>]*>Subscription</);
-  expect(notConnected).toContain('aria-label="Claude Opus 5 API Fallback"');
-  expect(notConnected).not.toContain("API Fallback Credential");
-  expect(notConnected).toMatch(/aria-label="Claude Opus 5 Plans".*Claude Code<\/li><\/ol>/);
-  expect(notConnected).toContain("Claude Code plans only serve Claude Code.");
-  expect(notConnected).toContain("You have no plan connected that serves this model.");
-  expect(notConnected).toContain('href="/credentials"');
-  expect(notConnected).toMatch(/aria-pressed="true"[^>]*>None</);
-  expect(notConnected).toContain("pauses until a plan is");
-  expect(notConnected).not.toContain("Saved Credential");
-
-  expect(connected).not.toContain("no plan connected");
-  expect(connected).toMatch(/aria-pressed="false"[^>]*>None</);
-  expect(connected).toMatch(/aria-pressed="true"[^>]*>Saved</);
-  // The fallback credential is the subscription provider's own saved key.
-  expect(connected).toContain('aria-label="Claude Opus 5 Saved Credential"');
-
-  // With None, a required saved key stays pickable until one is chosen, so
-  // save is never blocked by a hidden control.
-  expect(noFallbackMissingSavedKey).toMatch(/aria-pressed="true"[^>]*>None</);
-  expect(noFallbackMissingSavedKey).toContain('aria-label="Claude Opus 5 Saved Credential"');
-  expect(noFallbackWithSavedKey).toMatch(/aria-pressed="true"[^>]*>None</);
-  expect(noFallbackWithSavedKey).not.toContain("Saved Credential");
+  expect(markup).toContain('aria-label="Claude Opus 5 Sources"');
+  expect(markup).toContain('aria-label="Remove Plan from Claude Opus 5"');
+  expect(markup).toContain('aria-label="Add Key to Claude Opus 5"');
+  expect(markup).toContain('aria-label="Add Managed to Claude Opus 5"');
+  expect(markup).not.toContain("Swap");
+  expect(markup).toContain("Claude Code plans only serve Claude Code.");
+  expect(markup).not.toContain("Saved Credential");
+  expect(markup).not.toContain("Nothing serves this model");
+  expect(withKey).toContain('aria-label="Claude Opus 5 Saved Credential"');
+  expect(withKey).toContain('aria-label="Swap Plan and Key for Claude Opus 5"');
 });
 
-test("Subscription keeps a model on its own provider and tries the plans that offer it", async () => {
-  const markup = await renderCredentialEditing({
-    value: { "moonshotai/kimi-k3": ["medium"] },
-    modelProviders: { "moonshotai/kimi-k3": "fireworks" },
-    subscriptionProviders: ["fireworks"],
-    connectedSubscriptionProviders: new Set(["opencode-go"]),
-  });
+test("notes a model whose sources cannot serve it", async () => {
+  const note = async (
+    model: string,
+    provider: string,
+    sources: Source[],
+    providerCredentialIds?: Record<string, string>,
+  ) => {
+    const markup = await renderCredentialEditing({
+      value: { [model]: ["medium"] },
+      modelProviders: { [model]: provider },
+      modelSources: { [model]: sources },
+      providerCredentialIds,
+    });
+    return markup.match(/Nothing serves this model\.[^<]*/)?.[0] ?? null;
+  };
 
-  expect(markup).toMatch(/aria-pressed="true"[^>]*>Subscription</);
-  expect(markup).toMatch(
-    /aria-label="Kimi K3 Plans".*OpenCode Go<\/li>.*Vercel Token Pass<\/li><\/ol>/,
+  expect(await note("anthropic/claude-opus-5", "anthropic", [], { anthropic: "cred_anthropic" })).toBe(
+    "Nothing serves this model. Add Plan, Key, or Managed.",
   );
-  expect(markup).not.toContain("no plan connected");
-  // Fireworks has its own key, so the API fallback still applies.
-  expect(markup).toContain('aria-label="Kimi K3 API Fallback"');
+  // No saved key yet, so Key is not suggested.
+  expect(await note("anthropic/claude-opus-5", "anthropic", [])).toBe(
+    "Nothing serves this model. Add Plan or Managed.",
+  );
+  // No plan kind offers GLM.
+  expect(await note("zai-org/glm-5.3", "fireworks", ["plan"])).toBe(
+    "Nothing serves this model. Add Managed.",
+  );
+  expect(await note("anthropic/claude-opus-5", "anthropic", ["key"])).toBe(
+    "Nothing serves this model. Choose a saved key.",
+  );
+  // OpenCode Go has no key, saved or managed.
+  expect(await note("moonshotai/kimi-k3", "opencode-go", ["key"])).toBe(
+    "Nothing serves this model. Add Plan.",
+  );
+  expect(await note("moonshotai/kimi-k3", "fireworks", ["plan", "key"])).toBeNull();
+  expect(await note("anthropic/claude-opus-5", "anthropic", ["managed"])).toBeNull();
+  expect(await note("anthropic/claude-opus-5", "anthropic", ["key"], { anthropic: "cred_anthropic" })).toBeNull();
+});
+
+function editorControls(name: string, sources: Source[], edits: Source[][], offered?: ("plan" | "key" | "managed")[]) {
+  return import("../src/components/RouterModelChecklist").then(({ ModelSourcesEditor }) => {
+    const found: Record<string, { checked?: boolean; onClick?: () => void; onChange?: () => void }> = {};
+    const visit = (node: unknown): void => {
+      if (Array.isArray(node)) return node.forEach(visit);
+      if (!node || typeof node !== "object" || !("props" in node)) return;
+      const props = (node as { props: Record<string, unknown> }).props;
+      if (typeof props["aria-label"] === "string") found[props["aria-label"]] = props as never;
+      visit(props.children);
+    };
+    visit(ModelSourcesEditor({ name, sources, offered, onChange: (next) => edits.push(next) }));
+    return found;
+  });
+}
+
+test("the sources editor adds and removes Plan, Key, and Managed", async () => {
+  const edits: Source[][] = [];
+  const planOnly = await editorControls("Kimi K3", ["plan"], edits);
+  expect(Object.keys(planOnly).filter((label) => label.startsWith("Add")).sort()).toEqual([
+    "Add Key to Kimi K3",
+    "Add Managed to Kimi K3",
+  ]);
+  planOnly["Add Key to Kimi K3"]!.onClick!();
+  planOnly["Add Managed to Kimi K3"]!.onClick!();
+  planOnly["Remove Plan from Kimi K3"]!.onClick!();
+  // A provider without managed keys does not offer Managed.
+  const noManaged = await editorControls("Kimi K3", [], edits, ["plan", "key"]);
+  expect(noManaged["Add Managed to Kimi K3"]).toBeUndefined();
+  noManaged["Add Plan to Kimi K3"]!.onClick!();
+
+  expect(edits).toEqual([["plan", "key"], ["plan", "managed"], [], ["plan"]]);
+});
+
+test("the sources editor reorders Key and Managed", async () => {
+  const edits: Source[][] = [];
+  const all = await editorControls("GPT", ["plan", "reset", "key", "managed"], edits);
+  all["Swap Key and Managed for GPT"]!.onClick!();
+  all["Swap Plan and Key for GPT"]!.onClick!();
+  const keyFirst = await editorControls("GPT", ["key", "managed"], edits);
+  keyFirst["Swap Key and Managed for GPT"]!.onClick!();
+
+  expect(edits).toEqual([
+    ["plan", "reset", "managed", "key"],
+    ["key", "plan", "reset", "managed"],
+    ["managed", "key"],
+  ]);
+});
+
+test("Use Banked Resets keeps reset right after Plan", async () => {
+  const edits: Source[][] = [];
+  const off = await editorControls("GPT", ["key", "plan"], edits);
+  expect(off["Use Banked Resets for GPT"]!.checked).toBe(false);
+  off["Use Banked Resets for GPT"]!.onChange!();
+
+  const on = await editorControls("GPT", ["plan", "reset", "managed"], edits);
+  expect(on["Use Banked Resets for GPT"]!.checked).toBe(true);
+  on["Use Banked Resets for GPT"]!.onChange!();
+  on["Swap Plan and Managed for GPT"]!.onClick!();
+  on["Remove Plan from GPT"]!.onClick!();
+  on["Remove Managed from GPT"]!.onClick!();
+
+  // The switch exists only while Plan is listed.
+  expect((await editorControls("GPT", ["key"], edits))["Use Banked Resets for GPT"]).toBeUndefined();
+  expect(edits).toEqual([
+    ["key", "plan", "reset"],
+    ["plan", "managed"],
+    ["managed", "plan", "reset"],
+    ["managed"],
+    ["plan", "reset"],
+  ]);
 });
 
 test("surfaces an unavailable saved provider binding with repair controls", async () => {

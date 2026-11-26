@@ -9,6 +9,7 @@ import { DropdownSelect } from "@/components/ui/dropdown-select";
 import { Input } from "@/components/ui/input";
 import { Separator } from "@/components/ui/separator";
 import type {
+  ModelSource,
   OrganizationCredential,
   RouterModelGroup,
   RouterModelSuggestion,
@@ -16,7 +17,6 @@ import type {
   RouterRolePrompts,
 } from "@/lib/auth";
 import { type RouterModelSuggestionId } from "@/lib/routerModelSuggestions";
-import type { ProviderKeyMode } from "@/lib/routerProviderCredentials";
 import {
   CUSTOM_RULES_MAX_COUNT,
   ROLE_PROMPT_MAX_LENGTH,
@@ -308,6 +308,49 @@ export function RouterPrimaryRetriesField({
   );
 }
 
+export function RouterResetMinHoursField({
+  value,
+  onValueChange,
+  disabled,
+  id = "router-reset-min-hours",
+}: {
+  value: number;
+  onValueChange: (next: number) => void;
+  disabled?: boolean;
+  id?: string;
+}) {
+  return (
+    <div
+      className={`grid max-w-xl gap-2 sm:grid-cols-[minmax(0,1fr)_max-content] sm:items-center ${
+        disabled ? "opacity-60" : ""
+      }`}
+    >
+      <div className="inline-flex items-center gap-1.5">
+        <label htmlFor={id} className="text-sm font-medium text-foreground">
+          Banked Reset Threshold (Hours)
+        </label>
+        <HelpTooltip label="Banked Reset Threshold Help">
+          A model that uses banked resets spends one only when its plan would
+          otherwise be out at least this many hours, or when the reset would
+          expire first.
+        </HelpTooltip>
+      </div>
+      <Input
+        id={id}
+        type="number"
+        min={0}
+        step={1}
+        value={value}
+        onChange={(event) =>
+          onValueChange(Math.max(0, Math.floor(Number(event.target.value) || 0)))
+        }
+        disabled={disabled}
+        className="h-8 w-36 px-2 text-xs"
+      />
+    </div>
+  );
+}
+
 export function RouterModelSuggestionPicker({
   suggestions,
   value,
@@ -378,14 +421,9 @@ export function RouterModelsKeysSection({
   credentials,
   credentialsError,
   providerCredentialIds,
-  providerKeyModes,
   onProviderCredentialChange,
-  onProviderKeyModeChange,
-  subscriptionProviders,
-  connectedSubscriptionProviders,
-  onProviderSubscriptionChange,
-  apiFallbackModels,
-  onApiFallbackModelChange,
+  modelSources,
+  onModelSourcesChange,
   missingUserKeyProviders,
   missingKeysAction,
   disabled,
@@ -403,14 +441,9 @@ export function RouterModelsKeysSection({
   credentials: OrganizationCredential[] | null;
   credentialsError: string | null;
   providerCredentialIds: Record<string, string>;
-  providerKeyModes: Record<string, ProviderKeyMode>;
   onProviderCredentialChange: (provider: string, credentialId: string) => void;
-  onProviderKeyModeChange: (provider: string, mode: ProviderKeyMode) => void;
-  subscriptionProviders: string[];
-  connectedSubscriptionProviders: Set<string> | null;
-  onProviderSubscriptionChange: (provider: string, enabled: boolean) => void;
-  apiFallbackModels: string[];
-  onApiFallbackModelChange: (model: string, enabled: boolean) => void;
+  modelSources: Record<string, ModelSource[]>;
+  onModelSourcesChange: (model: string, sources: ModelSource[]) => void;
   missingUserKeyProviders: string[];
   missingKeysAction: string;
   disabled: boolean;
@@ -437,14 +470,9 @@ export function RouterModelsKeysSection({
           credentials={credentials}
           credentialsError={credentialsError}
           providerCredentialIds={providerCredentialIds}
-          providerKeyModes={providerKeyModes}
           onProviderCredentialChange={onProviderCredentialChange}
-          onProviderKeyModeChange={onProviderKeyModeChange}
-          subscriptionProviders={subscriptionProviders}
-          connectedSubscriptionProviders={connectedSubscriptionProviders}
-          onProviderSubscriptionChange={onProviderSubscriptionChange}
-          apiFallbackModels={apiFallbackModels}
-          onApiFallbackModelChange={onApiFallbackModelChange}
+          modelSources={modelSources}
+          onModelSourcesChange={onModelSourcesChange}
           disabled={disabled}
         />
       )}
@@ -465,6 +493,8 @@ export function RouterAdvancedSettings({
   idPrefix,
   primaryRetries,
   onPrimaryRetriesChange,
+  resetMinHours,
+  onResetMinHoursChange,
   speculativeRouting,
   onSpeculativeRoutingChange,
   sessionPinning,
@@ -487,6 +517,8 @@ export function RouterAdvancedSettings({
   idPrefix: string;
   primaryRetries: number;
   onPrimaryRetriesChange: (next: number) => void;
+  resetMinHours: number;
+  onResetMinHoursChange: (next: number) => void;
   speculativeRouting: boolean;
   onSpeculativeRoutingChange: (next: boolean) => void;
   sessionPinning: boolean;
@@ -522,6 +554,12 @@ export function RouterAdvancedSettings({
           onValueChange={onPrimaryRetriesChange}
           disabled={disabled}
           id={`${idPrefix}-primary-retries`}
+        />
+        <RouterResetMinHoursField
+          value={resetMinHours}
+          onValueChange={onResetMinHoursChange}
+          disabled={disabled}
+          id={`${idPrefix}-reset-min-hours`}
         />
         <RouterSpeculativeRoutingField
           checked={speculativeRouting}

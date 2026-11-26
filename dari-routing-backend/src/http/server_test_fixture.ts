@@ -618,14 +618,21 @@ export function routerFetchMock(args: {
 
 // The router envelope every resolve response shares; tests spread this and
 // override only the field under test.
+/** Models served by Dari's managed key, as resolve sends them (per model, billed as managed). */
+export function managedCredentials(keys: Record<string, string>): Record<string, { apiKey: string; managed: true }> {
+  return Object.fromEntries(Object.entries(keys).map(([model, apiKey]) => [model, { apiKey, managed: true as const }]));
+}
+
 export const routerBase = {
   router_id: "rtr_managed",
   organization_id: "org_1",
   api_key_id: "oak_1",
   attributed_user_id: "usr_attributed",
   enabled_models: ["openai/gpt-4.1-mini"],
+  // A saved OpenAI key for other models; the default model on Dari's managed key.
   provider_keys: { openai: "sk-managed-openai" },
-  provider_key_sources: { openai: "managed" },
+  provider_key_sources: { openai: "user" },
+  provider_credentials: managedCredentials({ "openai/gpt-4.1-mini": "sk-managed-openai" }),
 };
 
 export const DEFAULT_SELECTOR_MODEL = "openai/gpt-5.6-luna";

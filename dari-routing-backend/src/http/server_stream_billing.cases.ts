@@ -281,6 +281,7 @@ test("user-key API requests are not billed to organization credits", async () =>
       ...routerBase,
       provider_keys: { openai: "sk-user-openai" },
       provider_key_sources: { openai: "user" },
+      provider_credentials: {},
       evals: [],
     },
   });

@@ -478,6 +478,7 @@ test("retries ordinary primary failures up to the configured retries", async () 
   globalThis.fetch = routerFetchMock({
     resolveResponse: twoProviderRouter({
       provider_keys: { openai: "sk-fail", anthropic: "sk-anthropic" },
+      provider_credentials: {},
       primary_retries: 2,
     }),
   });

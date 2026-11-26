@@ -19,7 +19,6 @@ from .routing_model_catalog import (
 )
 from .routing_model_catalog.providers import endpoint_from_credential
 
-ProviderKeySource = Literal["user", "managed"]
 ResolvedProviderKeySource = Literal["user", "managed", "subscription"]
 
 
@@ -218,12 +217,6 @@ def normalize_aws_assume_role_auth(value: object) -> _AwsAssumeRoleProviderAuth:
     )
 
 
-def provider_key_sources(
-    credentials: dict[str, StoredProviderCredential],
-) -> dict[str, ResolvedProviderKeySource]:
-    return {provider: credentials[provider].source for provider in sorted(credentials)}
-
-
 def provider_credential_ids(
     credentials: dict[str, StoredProviderCredential],
 ) -> dict[str, str]:
@@ -253,17 +246,6 @@ def provider_auth_summaries(
     return summaries
 
 
-def provider_managed_key_support(
-    model_configs: dict[str, RouterModelExecutionConfig],
-) -> dict[str, bool]:
-    support: dict[str, bool] = {}
-    for config in model_configs.values():
-        support[config.provider] = support.get(config.provider, True) and bool(
-            config.supports_managed_key
-        )
-    return support
-
-
 def custom_provider_credential_ids(
     model_configs: dict[str, RouterModelExecutionConfig],
 ) -> dict[str, str]:
@@ -278,26 +260,6 @@ def custom_provider_credential_ids(
             )
         credentials[config.provider] = config.credential_id
     return credentials
-
-
-def selected_provider_key_source(
-    *,
-    key_update: str | None,
-    credential_update: StoredProviderCredential | None,
-    source_update: ProviderKeySource | None,
-    current: StoredProviderCredential | None,
-) -> ProviderKeySource:
-    if source_update is not None:
-        return source_update
-    if (
-        key_update is not None
-        or credential_update is not None
-        or (current is not None and current.aws_auth is not None)
-    ):
-        return "user"
-    if current is not None:
-        return current.source
-    return "user"
 
 
 def serialize_aws_sigv4_credential_payload(

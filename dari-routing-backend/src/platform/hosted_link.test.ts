@@ -86,9 +86,15 @@ test("a hold under a Link grant asks about the grant's plans only", async () => 
     credentialId: "cred_a",
     linkGrantId: "lgr_1",
     limit: { oauthProvider: "anthropic_claude_code", resetsAt: new Date("2026-11-14T00:00:00Z"), reason: "limit" },
+    sources: ["plan", "reset", "key"],
+    resetMinHours: 12,
   } as SubscriptionHold);
   expect(next).toBe(false);
-  expect(holds).toEqual([expect.objectContaining({ credentialId: "cred_a", linkGrantId: "lgr_1" })]);
+  expect(holds).toEqual([expect.objectContaining({
+    credentialId: "cred_a",
+    linkGrantId: "lgr_1",
+    resetPolicy: { sources: ["plan", "reset", "key"], resetMinHours: 12 },
+  })]);
 });
 
 test("without its cookie secret or the app to sign in on, the deployment connects nothing", () => {

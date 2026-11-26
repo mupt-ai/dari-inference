@@ -42,7 +42,7 @@ def test_organization_publishes_router_that_other_organizations_set_up() -> None
                 "name": "DeepSeek Subagent Source",
                 "enabled_models": [GPT, DEEPSEEK],
                 "provider_keys": {"openai": "sk-admin-only"},
-                "provider_key_sources": {"fireworks": "managed"},
+                "model_sources": {GPT: ["plan", "key"], DEEPSEEK: ["managed"]},
                 "role_models": {"main": None, "subagent": DEEPSEEK},
                 "role_prompts": {"main": None, "subagent": "Be brief."},
                 "session_pinning": True,
@@ -93,7 +93,6 @@ def test_organization_publishes_router_that_other_organizations_set_up() -> None
             json={
                 "name": "Mine",
                 "enabled_models": [GPT],
-                "provider_key_sources": {"openai": "managed"},
             },
         )
         assert user_router.status_code == 201, user_router.text
@@ -151,12 +150,10 @@ def test_organization_publishes_router_that_other_organizations_set_up() -> None
         assert router["role_models"] == {"main": None, "subagent": DEEPSEEK}
         assert router["role_prompts"]["subagent"] == "Be brief."
         assert router["session_pinning"] is True
-        # OpenAI runs on the user's subscription first, then their key.
-        assert router["subscription_providers"] == ["openai"]
-        assert router["subscription_api_fallback_models"] == [GPT]
-        sources = router["provider_key_sources"]
-        assert sources.pop("openai") == "user"
-        assert set(sources.values()) == {"managed"}
+        # The template's sources carry over: OpenAI on the user's plan, then
+        # their own key; DeepSeek on Dari credits.
+        assert router["model_sources"] == {GPT: ["plan", "key"], DEEPSEEK: ["managed"]}
+        assert set(router["provider_credential_ids"]) == {"openai"}
         # Applying does not move any coding agent onto it; the CLI asks first.
         assert router["coding_agents"] == []
 
@@ -180,8 +177,8 @@ def test_organization_publishes_router_that_other_organizations_set_up() -> None
         assert reapplied.json()["id"] == router["id"]
         assert reapplied.json()["session_pinning"] is False
 
-        # With BYOK and Dari credits both blocked, a provider no subscription
-        # serves has nothing to run on.
+        # With BYOK and Dari credits both blocked, DeepSeek has nothing to
+        # run on.
         client.post(
             publish_url,
             headers=_headers(admin_token),

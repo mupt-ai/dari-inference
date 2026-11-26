@@ -377,12 +377,12 @@ async function storeSubscription(
       id, organization_id, owner_user_id, scope, name, created_by_user_id,
       credential_kind, oauth_provider, ciphertext, kms_key_name, value_fingerprint, safe_metadata, updated_by_user_id,
       created_at, updated_at, last_used_at, unavailable_until, unavailable_reason, model_holds,
-      subscription_activated_at, auto_redeem_resets, label, deleted_at
+      subscription_activated_at, label, deleted_at
     ) VALUES (
       ${id}, NULL, ${userId}, 'user', ${name}, ${userId},
       'oauth', ${tokens.provider}, ${stored.ciphertext}, ${stored.keyName}, ${fingerprint}, ${metadata}::jsonb, ${userId},
       now(), now(), NULL, NULL, NULL, '{}'::jsonb,
-      NULL, false, NULL, NULL
+      NULL, NULL, NULL
     )
     ON CONFLICT (id) DO UPDATE SET
       credential_kind = excluded.credential_kind, oauth_provider = excluded.oauth_provider,
@@ -390,7 +390,7 @@ async function storeSubscription(
       value_fingerprint = excluded.value_fingerprint, safe_metadata = excluded.safe_metadata,
       updated_by_user_id = excluded.updated_by_user_id, created_at = excluded.created_at,
       updated_at = excluded.updated_at, last_used_at = NULL, unavailable_until = NULL, unavailable_reason = NULL,
-      model_holds = excluded.model_holds, subscription_activated_at = NULL, auto_redeem_resets = false,
+      model_holds = excluded.model_holds, subscription_activated_at = NULL,
       label = NULL, deleted_at = NULL
   `;
   return id;

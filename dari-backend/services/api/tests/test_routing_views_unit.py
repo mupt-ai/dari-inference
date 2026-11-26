@@ -51,10 +51,6 @@ class FakeRouterService:
         return method
 
 
-
-
-
-
 def _router_summary(*, deleted: bool = False) -> ModelRouterSummary:
     return ModelRouterSummary(
         id="rtr_123",
@@ -65,7 +61,6 @@ def _router_summary(*, deleted: bool = False) -> ModelRouterSummary:
         enabled_models=("openai/gpt-5.6-sol",),
         model_providers={"openai/gpt-5.6-sol": "openai"},
         providers=("openai",),
-        provider_key_sources={"openai": "managed"},
         provider_credential_ids={},
         provider_auth={},
         zdr=False,
@@ -183,24 +178,20 @@ async def test_router_request_views_translate_successes_and_errors() -> None:
 async def test_router_views_translate_successes_and_errors() -> None:
     summary = replace(
         _router_summary(),
-        subscription_providers=("openai",),
-        subscription_api_fallback_models=("openai/gpt-5.6-sol",),
+        model_sources={"openai/gpt-5.6-sol": ["plan", "key"]},
         session_pinning=True,
         native_compaction=True,
     )
     payload = CreateRouterPayload(
         name="Router",
         enabled_models=["openai/gpt-5.6-sol"],
-        provider_key_sources={"openai": "managed"},
-        subscription_providers=["openai"],
-        subscription_api_fallback_models=["openai/gpt-5.6-sol"],
+        model_sources={"openai/gpt-5.6-sol": ["plan", "key"]},
         session_pinning=True,
         native_compaction=True,
     )
     update_payload = UpdateRouterPayload(
         name="Router",
         enabled_models=["openai/gpt-5.6-sol"],
-        provider_key_sources={"openai": "managed"},
         session_pinning=True,
         native_compaction=True,
     )
@@ -268,7 +259,6 @@ async def test_router_views_translate_successes_and_errors() -> None:
 
     assert response.status_code == 201
     assert created.client_key is None
-    assert created.provider_key_sources == {"openai": "managed"}
     assert created.provider_credential_ids == {}
     assert "evals" not in created.model_dump()
     assert created.routing_strategy == "dari"
@@ -279,11 +269,9 @@ async def test_router_views_translate_successes_and_errors() -> None:
     create_kwargs = create_service.calls[0][1]
     assert create_kwargs["session_pinning"] is True
     assert create_kwargs["native_compaction"] is True
-    assert create_kwargs["subscription_providers"] == ["openai"]
-    assert create_kwargs["subscription_api_fallback_models"] == ["openai/gpt-5.6-sol"]
-    assert created.subscription_providers == ["openai"]
-    assert created.subscription_api_fallback_models == ["openai/gpt-5.6-sol"]
-    assert listed.routers[0].subscription_providers == ["openai"]
+    assert create_kwargs["model_sources"] == {"openai/gpt-5.6-sol": ["plan", "key"]}
+    assert created.model_sources == {"openai/gpt-5.6-sol": ["plan", "key"]}
+    assert listed.routers[0].model_sources == {"openai/gpt-5.6-sol": ["plan", "key"]}
     assert listed.routers[0].id == "rtr_123"
     assert found.id == "rtr_123"
     assert updated.id == "rtr_123"

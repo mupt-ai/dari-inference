@@ -200,7 +200,6 @@ def test_organization_tables_track_memberships_invitations_and_api_keys() -> Non
         "unavailable_reason",
         "model_holds",
         "subscription_activated_at",
-        "auto_redeem_resets",
         "deleted_at",
     } == set(credential_table.c.keys())
     assert {
@@ -231,7 +230,6 @@ def test_router_provider_credential_bindings_enforce_source_references() -> None
         "router_id",
         "provider",
         "source",
-        "subscription",
         "credential_id",
         "created_at",
         "updated_at",

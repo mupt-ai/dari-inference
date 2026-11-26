@@ -171,9 +171,6 @@ export type OrganizationCredential = {
   // The one subscription for its provider that routing uses now; the next one
   // in connection order takes over when it reaches its usage limit.
   subscription_active: boolean;
-  // Codex and Claude Code only: when every subscription for the provider is
-  // exhausted, Dari may spend one of this account's banked limit resets.
-  auto_redeem_resets: boolean;
   deleted_at: string | null;
   // How much of its quota the plan last reported used (0 to 1), until its
   // tightest window resets.
@@ -283,7 +280,11 @@ export type OrganizationApiKey = {
 
 export type IssuedOrganizationApiKey = OrganizationApiKey & { api_key: string };
 
-export type ProviderKeySource = "user" | "managed";
+
+// "plan": the attributed user's plans that serve the model; "reset": spend a
+// banked reset when those plans run out (right after "plan"); "key": the
+// router's saved key for the provider; "managed": Dari's managed key.
+export type ModelSource = "plan" | "reset" | "key" | "managed";
 
 export type AwsSigV4ProviderAuth = {
   type: "aws_sigv4";
@@ -301,7 +302,7 @@ export type ProviderAuthSummary = {
 // What served a request. A router is configured with a user or managed key,
 // but a personal Codex/Claude Code plan can serve the call instead, and that
 // traffic is not billed per token.
-export type ResolvedProviderKeySource = ProviderKeySource | "subscription";
+export type ResolvedProviderKeySource = "user" | "managed" | "subscription";
 
 type RouterModelCost = {
   input: number;
@@ -374,7 +375,6 @@ export type Router = {
   enabled_models: string[];
   model_providers: Record<string, string>;
   providers: string[];
-  provider_key_sources: Record<string, ResolvedProviderKeySource>;
   provider_credential_ids: Record<string, string>;
   provider_auth?: Record<string, ProviderAuthSummary>;
   zdr: boolean;
@@ -382,12 +382,11 @@ export type Router = {
   session_pinning: boolean;
   native_compaction: boolean;
   primary_retries: number;
-  // Providers served by the attributed user's personal subscription; their
-  // provider key source is the API credential behind it.
-  subscription_providers: string[];
-  // Models that keep running on that API credential while the subscription
-  // is unavailable; the rest pause until it is back.
-  subscription_api_fallback_models: string[];
+  // Where each enabled model is served from, tried in order.
+  model_sources: Record<string, ModelSource[]>;
+  // A banked reset is spent only when the plan would otherwise be out at
+  // least this many hours, or when the reset would expire first.
+  reset_min_hours: number;
   eval_score_imputation: boolean;
   image_capability_filtering: boolean;
   allow_long_context?: boolean;
@@ -627,17 +626,6 @@ export async function markCredentialAvailable(
   );
 }
 
-export async function setSubscriptionAutoReset(
-  organizationId: string,
-  name: string,
-  enabled: boolean,
-): Promise<OrganizationCredential> {
-  return apiFetch<OrganizationCredential>(
-    `/v1/organizations/${organizationId}/credentials/${encodeURIComponent(name)}/auto-reset`,
-    { method: "PUT", body: { enabled } },
-  );
-}
-
 // An empty label clears the subscription's name.
 export async function renameSubscription(
   organizationId: string,
@@ -847,7 +835,6 @@ export type CreateRouterInput = {
   provider_keys?: Record<string, string>;
   provider_credential_ids?: Record<string, string>;
   provider_auth?: Record<string, AwsSigV4ProviderAuth>;
-  provider_key_sources?: Record<string, ProviderKeySource>;
   routing_strategy?: RoutingStrategy;
   custom_config?: RouterCustomConfig;
   role_models?: RouterRoleModels;
@@ -865,8 +852,8 @@ export type CreateRouterInput = {
   eval_score_imputation?: boolean;
   image_capability_filtering?: boolean;
   allow_long_context?: boolean;
-  subscription_providers?: string[];
-  subscription_api_fallback_models?: string[];
+  model_sources?: Record<string, ModelSource[]>;
+  reset_min_hours?: number;
 };
 
 export async function createRouter(
@@ -889,8 +876,7 @@ export async function updateRouter(
     provider_keys?: Record<string, string>;
     provider_credential_ids?: Record<string, string>;
     provider_auth?: Record<string, AwsSigV4ProviderAuth>;
-    provider_key_sources?: Record<string, ProviderKeySource>;
-    routing_strategy?: RoutingStrategy;
+      routing_strategy?: RoutingStrategy;
     custom_config?: RouterCustomConfig;
     role_models?: RouterRoleModels;
     role_prompts?: RouterRolePrompts;
@@ -904,8 +890,8 @@ export async function updateRouter(
     session_pinning?: boolean;
     native_compaction?: boolean;
     primary_retries?: number;
-    subscription_providers?: string[];
-    subscription_api_fallback_models?: string[];
+    model_sources?: Record<string, ModelSource[]>;
+    reset_min_hours?: number;
     eval_score_imputation?: boolean;
     image_capability_filtering?: boolean;
     allow_long_context?: boolean;

@@ -31,7 +31,7 @@ mock.module("@/lib/routerCustomRules", () => routerCustomRules);
 mock.module("@/lib/routerModelSuggestions", () => routerModelSuggestions);
 mock.module("@/routes/routerModels", () => routerModels);
 
-const { RouterAdvancedSettings, RouterRoutingSection } = await import(
+const { RouterAdvancedSettings, RouterResetMinHoursField, RouterRoutingSection } = await import(
   "../src/components/RouterFormSections"
 );
 
@@ -41,6 +41,8 @@ test("advanced settings collapse runtime options", () => {
       idPrefix="router-test"
       primaryRetries={1}
       onPrimaryRetriesChange={() => {}}
+      resetMinHours={24}
+      onResetMinHoursChange={() => {}}
       speculativeRouting={true}
       onSpeculativeRoutingChange={() => {}}
       sessionPinning={false}
@@ -63,6 +65,7 @@ test("advanced settings collapse runtime options", () => {
   expect(markup).toContain("<details");
   expect(markup).toContain("Advanced Settings");
   expect(markup).toContain("Primary Retries");
+  expect(markup).toContain("Banked Reset Threshold (Hours)");
   expect(markup).toContain("Speculative Routing");
   expect(markup).toContain("Pin Model Per Session");
   expect(markup).toContain("Each subagent is routed on its own when it starts");
@@ -72,6 +75,27 @@ test("advanced settings collapse runtime options", () => {
   expect(markup).toContain("Allow Long Context");
   expect(markup).toContain("Off by default");
   expect(markup).toContain("entire request");
+});
+
+test("the banked reset threshold sends whole, non-negative hours", () => {
+  const sent: number[] = [];
+  const field = RouterResetMinHoursField({ value: 24, onValueChange: (next) => sent.push(next) });
+  let input: { value: number; min: number; onChange: (event: unknown) => void } | null = null;
+  const visit = (node: unknown): void => {
+    if (Array.isArray(node)) return node.forEach(visit);
+    if (!node || typeof node !== "object" || !("props" in node)) return;
+    const props = (node as { props: Record<string, unknown> }).props;
+    if (props.type === "number") input = props as unknown as typeof input;
+    visit(props.children);
+  };
+  visit(field);
+
+  expect(input!.value).toBe(24);
+  expect(input!.min).toBe(0);
+  for (const value of ["6", "0", "-3", "2.7", ""]) {
+    input!.onChange({ target: { value } });
+  }
+  expect(sent).toEqual([6, 0, 0, 2, 0]);
 });
 
 function renderRoutingSection(rules: number) {

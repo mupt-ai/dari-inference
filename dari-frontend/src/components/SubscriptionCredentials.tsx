@@ -28,7 +28,6 @@ import {
 } from "@/components/ui/dialog-classes";
 import {
   DropdownMenu,
-  DropdownMenuCheckboxItem,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
@@ -39,7 +38,6 @@ import { SubscriptionLogo } from "@/components/SubscriptionLogo";
 import {
   markCredentialAvailable,
   renameSubscription,
-  setSubscriptionAutoReset,
   type LocalSubscription,
   type OrganizationCredential,
   type SubscriptionModelHold,
@@ -318,8 +316,6 @@ function SubscriptionRow({
     }
   }
 
-  const resetPool =
-    credential.oauth_provider === "openai_codex" ? "Codex" : "Claude Code";
   const limits = usageLimits(
     activeWindows(credential.usage),
     heldUntil ? credential.unavailable_reason : null,
@@ -334,11 +330,6 @@ function SubscriptionRow({
             <span className="truncate text-sm font-medium text-foreground">
               {displayName}
             </span>
-            {credential.auto_redeem_resets ? (
-              <span className="rounded-sm border border-border px-1.5 py-px text-xs text-faint">
-                Banked Resets
-              </span>
-            ) : null}
             {plan || workspaceName ? (
               <span
                 className="max-w-56 truncate rounded-sm border border-border px-1.5 py-px text-xs text-faint"
@@ -408,28 +399,6 @@ function SubscriptionRow({
                 <CircleCheck className="size-3.5" aria-hidden="true" />
                 Mark Available
               </DropdownMenuItem>
-            ) : null}
-            {credential.oauth_provider === "openai_codex" ||
-            credential.oauth_provider === "anthropic_claude_code" ? (
-              <DropdownMenuCheckboxItem
-                checked={credential.auto_redeem_resets}
-                title={`When every ${resetPool} subscription is exhausted, spend one of this account's banked resets instead of waiting.`}
-                onCheckedChange={(enabled) =>
-                  update(
-                    () =>
-                      setSubscriptionAutoReset(
-                        organizationId,
-                        credential.name,
-                        enabled,
-                      ),
-                    enabled
-                      ? `${displayName} will use banked resets when every ${resetPool} subscription is exhausted.`
-                      : `${displayName} will not use banked resets.`,
-                  )
-                }
-              >
-                Use Banked Resets
-              </DropdownMenuCheckboxItem>
             ) : null}
             <DropdownMenuSeparator />
             <DropdownMenuItem

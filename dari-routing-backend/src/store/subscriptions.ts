@@ -31,7 +31,6 @@ export type SubscriptionRow = {
   createdAt: number;
   activatedAt: number | null;
   unavailableUntil: number | null;
-  autoRedeemResets: boolean;
   modelHolds: Record<string, { until: string; reason: string }>;
   safeMetadata: Record<string, unknown>;
   lastUsedAt: number | null;
@@ -407,7 +406,7 @@ function us(column: string): string {
 }
 
 const SELECT_ROW = `
-  SELECT id, oauth_provider, ciphertext, kms_key_name, auto_redeem_resets, model_holds, safe_metadata,
+  SELECT id, oauth_provider, ciphertext, kms_key_name, model_holds, safe_metadata,
     ${us("created_at")} AS created_at, ${us("subscription_activated_at")} AS activated_at,
     ${us("unavailable_until")} AS unavailable_until, ${us("last_used_at")} AS last_used_at
   FROM organization_credentials`;
@@ -417,7 +416,6 @@ type RawRow = {
   oauth_provider: SubscriptionOAuthProvider;
   ciphertext: string;
   kms_key_name: string;
-  auto_redeem_resets: boolean;
   model_holds: unknown;
   safe_metadata: unknown;
   created_at: number;
@@ -435,7 +433,6 @@ function toRow(raw: RawRow): SubscriptionRow {
     createdAt: Number(raw.created_at),
     activatedAt: raw.activated_at === null ? null : Number(raw.activated_at),
     unavailableUntil: raw.unavailable_until === null ? null : Number(raw.unavailable_until),
-    autoRedeemResets: raw.auto_redeem_resets,
     modelHolds: json(raw.model_holds),
     safeMetadata: json(raw.safe_metadata),
     lastUsedAt: raw.last_used_at === null ? null : Number(raw.last_used_at),

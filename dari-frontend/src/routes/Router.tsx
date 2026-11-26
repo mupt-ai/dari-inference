@@ -856,7 +856,6 @@ function routerMatchesQuery(router: ModelRouter, query: string): boolean {
   const providerTerms = router.providers.flatMap((provider) => [
     provider,
     providerLabel(provider),
-    providerKeySourceLabel(router.provider_key_sources[provider]),
   ]);
   return [
     router.name,
@@ -898,13 +897,6 @@ function compareNames(a: ModelRouter, b: ModelRouter): number {
 
 function compareTime(leftIso: string, rightIso: string): number {
   return getTime(leftIso) - getTime(rightIso);
-}
-
-function providerKeySourceLabel(
-  source: ModelRouter["provider_key_sources"][string] | undefined
-): string {
-  if (source === "subscription") return "Subscription";
-  return source === "managed" ? "Managed" : "Your Key";
 }
 
 function getTime(iso: string): number {

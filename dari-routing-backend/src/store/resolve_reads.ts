@@ -1,3 +1,4 @@
+import type { Source } from "@mupt-ai/dari-gateway/models/sources";
 import type { SQL } from "bun";
 import { isoTimestamp } from "../db/client";
 
@@ -27,7 +28,6 @@ export type RouterRow = {
   role_prompts: unknown;
   model_thinking_levels: unknown;
   model_output_token_overrides: unknown;
-  subscription_excluded_models: string[] | null;
   speculative_routing: boolean;
   session_pinning: boolean;
   native_compaction: boolean;
@@ -38,13 +38,14 @@ export type RouterRow = {
   lease_context_enabled: boolean;
   selector_image_input_enabled: boolean;
   zdr: boolean;
+  reset_min_hours: number;
 };
 
 const ROUTER_COLUMNS = `
   id, organization_id, provider_names, routing_strategy, custom_config_json, role_models, role_prompts,
-  model_thinking_levels, model_output_token_overrides, subscription_excluded_models, speculative_routing,
+  model_thinking_levels, model_output_token_overrides, speculative_routing,
   session_pinning, native_compaction, primary_retries, eval_score_imputation, image_capability_filtering,
-  allow_long_context, lease_context_enabled, selector_image_input_enabled, zdr`;
+  allow_long_context, lease_context_enabled, selector_image_input_enabled, zdr, reset_min_hours`;
 
 function routerRow(raw: Record<string, unknown>): RouterRow {
   return {
@@ -55,7 +56,6 @@ function routerRow(raw: Record<string, unknown>): RouterRow {
     role_prompts: parsedJson(raw.role_prompts),
     model_thinking_levels: parsedJson(raw.model_thinking_levels),
     model_output_token_overrides: parsedJson(raw.model_output_token_overrides),
-    subscription_excluded_models: parsedJson(raw.subscription_excluded_models) as string[] | null,
   };
 }
 
@@ -147,25 +147,16 @@ export async function routerBindings(sql: SQL, routerId: string): Promise<Bindin
   }));
 }
 
-export type ModelSettingRow = { model_id: string; provider: string; fast_mode: boolean; api_fallback: boolean };
+export type ModelSettingRow = { model_id: string; provider: string; fast_mode: boolean; sources: Source[] };
 
 export async function modelSettings(sql: SQL, routerId: string): Promise<ModelSettingRow[]> {
-  return (await sql`
-    SELECT model_id, provider, fast_mode, subscription_api_fallback AS api_fallback
+  const rows = (await sql`
+    SELECT model_id, provider, fast_mode, sources
     FROM model_router_enabled_models
     WHERE router_id = ${routerId}
     ORDER BY row_index ASC, model_id ASC
-  `) as ModelSettingRow[];
-}
-
-/** Providers whose bindings let the user's plans serve first. */
-export async function subscriptionProviders(sql: SQL, routerId: string): Promise<string[]> {
-  const rows = (await sql`
-    SELECT provider FROM model_router_provider_credential_bindings
-    WHERE router_id = ${routerId} AND subscription IS true
-    ORDER BY provider
-  `) as Array<{ provider: string }>;
-  return rows.map((row) => row.provider);
+  `) as Array<Record<string, any>>;
+  return rows.map((row) => ({ ...row, sources: parsedJson(row.sources) as Source[] }) as ModelSettingRow);
 }
 
 /**

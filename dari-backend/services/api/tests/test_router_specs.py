@@ -10,7 +10,10 @@ GPT = "openai/gpt-5.6-sol"
 
 SPEC = {
     "name": "Spec Router",
-    "models": [GPT, {"id": DEEPSEEK, "thinking": ["high"]}],
+    "models": [
+        {"id": GPT, "sources": ["plan", "key"]},
+        {"id": DEEPSEEK, "thinking": ["high"], "sources": ["managed"]},
+    ],
     "roles": {"subagent": {"model": DEEPSEEK, "prompt": "Be brief."}},
     "routing": {"session_pinning": True, "retries": 2},
     "hosted": {"speculative_routing": False},
@@ -49,16 +52,19 @@ def test_router_spec_round_trips_and_reapplies_in_place() -> None:
         )
         assert created.status_code == 200, created.text
         router = created.json()
-        # OpenAI runs on the subscription, then the org's key; DeepSeek on credits.
-        assert router["subscription_providers"] == ["openai"]
-        assert router["provider_key_sources"]["openai"] == "user"
-        assert set(router["provider_key_sources"].values()) == {"user", "managed"}
+        # OpenAI runs on the plan, then the org's own key; DeepSeek on credits.
+        assert router["model_sources"] == {GPT: ["plan", "key"], DEEPSEEK: ["managed"]}
+        assert set(router["provider_credential_ids"]) == {"openai"}
 
         spec = client.get(f"{routers}/{router['id']}/spec", headers=_headers(token))
         assert spec.status_code == 200, spec.text
         assert spec.json() == {
             "name": "Spec Router",
-            "models": [{"id": GPT}, {"id": DEEPSEEK, "thinking": ["high"]}],
+            "reset_min_hours": 24,
+            "models": [
+                {"id": GPT, "sources": ["plan", "key"]},
+                {"id": DEEPSEEK, "thinking": ["high"], "sources": ["managed"]},
+            ],
             "roles": {"subagent": {"model": DEEPSEEK, "prompt": "Be brief."}},
             "routing": {"session_pinning": True, "retries": 2},
             "hosted": {"speculative_routing": False},
@@ -69,21 +75,12 @@ def test_router_spec_round_trips_and_reapplies_in_place() -> None:
         )
         assert as_yaml.headers["content-type"].startswith("application/yaml")
         assert as_yaml.text.startswith(
-            f"name: Spec Router\nmodels:\n  - id: {GPT}\n  - id: {DEEPSEEK}\n    thinking: [high]\n"
+            f"name: Spec Router\nmodels:\n  - id: {GPT}\n    sources: [plan, key]\n"
+            f"  - id: {DEEPSEEK}\n    thinking: [high]\n    sources: [managed]\n"
+            "reset_min_hours: 24\n"
         ), as_yaml.text
 
-        # The person moves OpenAI to Dari credits; applying the spec again
-        # updates the same router and keeps that choice.
-        client.put(
-            f"{routers}/{router['id']}",
-            headers=_headers(token),
-            json={
-                "name": "Spec Router",
-                "enabled_models": [GPT, DEEPSEEK],
-                "provider_keys": {},
-                "provider_key_sources": {"openai": "managed"},
-            },
-        ).raise_for_status()
+        # Applying the spec again updates the same router and keeps its key.
         reapplied = client.post(
             f"{routers}/apply",
             headers=_headers(token),
@@ -92,7 +89,10 @@ def test_router_spec_round_trips_and_reapplies_in_place() -> None:
         assert reapplied.status_code == 200, reapplied.text
         assert reapplied.json()["id"] == router["id"]
         assert reapplied.json()["session_pinning"] is False
-        assert reapplied.json()["provider_credential_ids"].get("openai") is None
+        assert (
+            reapplied.json()["provider_credential_ids"]
+            == router["provider_credential_ids"]
+        )
 
         # The YAML file's text applies the same way; a bad file says why.
         from_file = client.post(
@@ -133,9 +133,14 @@ def test_router_spec_round_trips_and_reapplies_in_place() -> None:
         # client answers by connecting a subscription or key.
         refused = {
             "per-agent models": (400, {**SPEC, "agents": {"codex": [GPT]}}),
-            "no way to pay": (
+            "no key yet": (
                 424,
-                {**SPEC, "name": "Keys Only", "payment": {"allow": ["subscription"]}},
+                {
+                    **SPEC,
+                    "name": "Keys Only",
+                    "models": [{"id": DEEPSEEK, "sources": ["key"]}],
+                    "roles": {},
+                },
             ),
         }
         for case, (status, body) in refused.items():
@@ -151,7 +156,6 @@ def test_router_spec_round_trips_and_reapplies_in_place() -> None:
             json={
                 "name": "Spec Router",
                 "enabled_models": [GPT],
-                "provider_key_sources": {"openai": "managed"},
             },
         ).raise_for_status()
         ambiguous = client.post(
@@ -164,3 +168,52 @@ def test_router_spec_round_trips_and_reapplies_in_place() -> None:
             json={"spec": SPEC, "router_id": router["id"]},
         )
         assert by_id.status_code == 200, by_id.text
+
+
+def test_router_spec_model_sources_apply_and_keep() -> None:
+    with build_test_client() as client:
+        token = install_test_supabase_user(
+            client.app,
+            token="header.spec_sources.sig",
+            subject="sup_spec_sources",
+            email="spec-sources@example.test",
+            display_name="User",
+        )
+        org = client.post("/v1/me/bootstrap", headers=_headers(token)).json()[
+            "organizations"
+        ][0]["id"]
+        routers = f"/v1/organizations/{org}/routers"
+
+        def apply(spec_yaml: str, **fields: object):
+            return client.post(
+                f"{routers}/apply",
+                headers=_headers(token),
+                json={"spec_yaml": spec_yaml, **fields},
+            )
+
+        created = apply(
+            f"name: Sources\nmodels:\n  - id: {GPT}\n    sources: [managed, plan]\n"
+            f"  - id: {DEEPSEEK}\n"
+        )
+        assert created.status_code == 200, created.text
+        router = created.json()
+        # A model without sources gets the plan, and needs no key.
+        assert router["model_sources"] == {GPT: ["managed", "plan"], DEEPSEEK: ["plan"]}
+        assert router["reset_min_hours"] == 24
+
+        reapplied = apply(
+            f"name: Sources\nreset_min_hours: 3\nmodels:\n  - id: {GPT}\n"
+            f"    sources: [plan, reset]\n  - id: {DEEPSEEK}\n",
+            router_id=router["id"],
+        )
+        assert reapplied.status_code == 200, reapplied.text
+        assert reapplied.json()["model_sources"] == {
+            GPT: ["plan", "reset"],
+            DEEPSEEK: ["plan"],
+        }
+        assert reapplied.json()["reset_min_hours"] == 3
+
+        repeated = apply(
+            f"name: Sources\nmodels:\n  - id: {GPT}\n    sources: [plan, plan]\n"
+        )
+        assert repeated.status_code == 400, repeated.text

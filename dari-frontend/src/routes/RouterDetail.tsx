@@ -77,6 +77,7 @@ export default function RouterDetail() {
   const [fastModels, setFastModels] = useState<string[]>([]);
   const [modelProviders, setModelProviders] = useState<Record<string, string>>({});
   const [primaryRetries, setPrimaryRetries] = useState(1);
+  const [resetMinHours, setResetMinHours] = useState(0);
   const [speculativeRouting, setSpeculativeRouting] = useState(true);
   const [sessionPinning, setSessionPinning] = useState(false);
   const [nativeCompaction, setNativeCompaction] = useState(false);
@@ -124,6 +125,7 @@ export default function RouterDetail() {
         setFastModels(item.fast_models);
         setModelProviders(item.model_providers);
         setPrimaryRetries(item.primary_retries);
+        setResetMinHours(item.reset_min_hours);
         setSpeculativeRouting(item.speculative_routing);
         setSessionPinning(item.session_pinning);
         setNativeCompaction(item.native_compaction);
@@ -173,21 +175,15 @@ export default function RouterDetail() {
 
   const models = Object.keys(modelThinkingLevels);
   const {
-    connectedSubscriptionProviders,
     credentials,
     credentialsError,
-    handleApiFallbackModelChange,
+    handleModelSourcesChange,
     handleProviderCredentialChange,
-    handleProviderKeyModeChange,
-    handleProviderSubscriptionChange,
     hasChanges: providerCredentialsHaveChanges,
     missingUserKeyProviders,
+    modelSources,
     providerCredentialIds,
     providerCredentialIdUpdates,
-    providerKeyModes,
-    providerKeySources,
-    subscriptionApiFallbackModels,
-    subscriptionProviders,
   } = useRouterProviderCredentials({
     organizationId: ctx.currentOrg.id,
     models,
@@ -230,6 +226,7 @@ export default function RouterDetail() {
       !sameIdSet(fastModels, router.fast_models) ||
       JSON.stringify(modelProviders) !== JSON.stringify(router.model_providers) ||
       primaryRetries !== router.primary_retries ||
+      resetMinHours !== router.reset_min_hours ||
       speculativeRouting !== router.speculative_routing ||
       sessionPinning !== router.session_pinning ||
       nativeCompaction !== router.native_compaction ||
@@ -304,7 +301,6 @@ export default function RouterDetail() {
         enabled_models: models,
         model_providers: modelProviders,
         provider_credential_ids: providerCredentialIdUpdates,
-        provider_key_sources: providerKeySources,
         ...routing,
         model_thinking_levels: modelThinkingLevels,
         model_output_token_overrides: prunedOutputTokenOverrides(
@@ -317,8 +313,8 @@ export default function RouterDetail() {
         speculative_routing: speculativeRouting,
         session_pinning: sessionPinning,
         native_compaction: nativeCompaction,
-        subscription_providers: subscriptionProviders,
-        subscription_api_fallback_models: subscriptionApiFallbackModels,
+        model_sources: modelSources,
+        reset_min_hours: resetMinHours,
         eval_score_imputation: evalScoreImputation,
         image_capability_filtering: imageCapabilityFiltering,
         allow_long_context: allowLongContext,
@@ -332,6 +328,7 @@ export default function RouterDetail() {
       setImageCapabilityFiltering(updated.image_capability_filtering);
       setAllowLongContext(updated.allow_long_context ?? false);
       setPrimaryRetries(updated.primary_retries);
+      setResetMinHours(updated.reset_min_hours);
       setSpeculativeRouting(updated.speculative_routing);
       setSessionPinning(updated.session_pinning);
       setNativeCompaction(updated.native_compaction);
@@ -586,14 +583,9 @@ export default function RouterDetail() {
           credentials={credentials}
           credentialsError={credentialsError}
           providerCredentialIds={providerCredentialIds}
-          providerKeyModes={providerKeyModes}
-          onProviderCredentialChange={handleProviderCredentialChange}
-          onProviderKeyModeChange={handleProviderKeyModeChange}
-          subscriptionProviders={subscriptionProviders}
-          connectedSubscriptionProviders={connectedSubscriptionProviders}
-          onProviderSubscriptionChange={handleProviderSubscriptionChange}
-          apiFallbackModels={subscriptionApiFallbackModels}
-          onApiFallbackModelChange={handleApiFallbackModelChange}
+                    onProviderCredentialChange={handleProviderCredentialChange}
+                    modelSources={modelSources}
+          onModelSourcesChange={handleModelSourcesChange}
           missingUserKeyProviders={missingUserKeyProviders}
           missingKeysAction="save this router"
           disabled={saving}
@@ -618,6 +610,8 @@ export default function RouterDetail() {
             idPrefix="router-detail"
             primaryRetries={primaryRetries}
             onPrimaryRetriesChange={setPrimaryRetries}
+            resetMinHours={resetMinHours}
+            onResetMinHoursChange={setResetMinHours}
             speculativeRouting={speculativeRouting}
             onSpeculativeRoutingChange={setSpeculativeRouting}
             sessionPinning={sessionPinning}

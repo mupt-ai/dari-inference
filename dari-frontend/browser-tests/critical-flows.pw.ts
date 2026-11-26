@@ -253,7 +253,6 @@ test("manages each personal subscription from its menu", async ({ page, request 
     unavailable_until: null,
     unavailable_reason: null,
     subscription_active: true,
-    auto_redeem_resets: false,
     deleted_at: null,
   };
   const heldUntil = new Date(Date.now() + 3 * 3600_000).toISOString();
@@ -315,11 +314,9 @@ test("manages each personal subscription from its menu", async ({ page, request 
 
   await page.getByRole("button", { name: "Manage max@example.test" }).click();
   await expect(page.getByRole("menuitem", { name: "Mark Available" })).toBeVisible();
-  await expect(page.getByRole("menuitemcheckbox", { name: "Use Banked Resets" })).toBeVisible();
   await page.keyboard.press("Escape");
 
   await page.getByRole("button", { name: "Manage plus@example.test" }).click();
-  await expect(page.getByRole("menuitemcheckbox", { name: "Use Banked Resets" })).toBeVisible();
   await page.screenshot({ path: "browser-test-results/personal-subscription-menu.png" });
   await page.getByRole("menuitem", { name: "Rename" }).click();
   const rename = page.getByRole("dialog", { name: "Rename Subscription" });
@@ -479,30 +476,11 @@ test("saves and selects Bedrock credentials", async ({ page, request }) => {
   await page.getByRole("checkbox", { name: "Select Claude Sonnet 5.5" }).check();
   await page.getByRole("button", { name: "Add Selected Models" }).click();
 
-  const credentialSource = page.getByRole("group", {
-    name: "Claude Sonnet 5.5 Credential Source",
-  });
-  await credentialSource.getByRole("button", { name: "Subscription" }).click();
-  const apiFallback = page.getByRole("group", {
-    name: "Claude Sonnet 5.5 API Fallback",
-  });
-  await expect(apiFallback.getByRole("button", { name: "None" })).toHaveAttribute(
-    "aria-pressed",
-    "true",
-  );
+  // A plan-only model asks for no saved key until it lists Key.
   await expect(
-    page.getByText("You have no plan connected that serves this model."),
-  ).toBeVisible();
-  await apiFallback.getByRole("button", { name: "Saved" }).click();
-  await expect(apiFallback.getByRole("button", { name: "Saved" })).toHaveAttribute(
-    "aria-pressed",
-    "true",
-  );
-
-  await credentialSource.getByRole("button", { name: "Saved" }).click();
-  await expect(
-    page.getByRole("checkbox", { name: /API Fallback for Claude Sonnet 5.5/ }),
+    page.getByRole("button", { name: "Claude Sonnet 5.5 Saved Credential" }),
   ).toHaveCount(0);
+  await page.getByRole("button", { name: "Add Key to Claude Sonnet 5.5" }).click();
   await page
     .getByRole("button", { name: "Claude Sonnet 5.5 Saved Credential" })
     .click();
@@ -543,18 +521,16 @@ test("saves subscription credential sources and API fallback", async ({ page, re
   await page.getByRole("checkbox", { name: "Select Claude Sonnet 5.5" }).check();
   await page.getByRole("button", { name: "Add Selected Models" }).click();
 
-  const credentialSource = page.getByRole("group", {
-    name: "Claude Sonnet 5.5 Credential Source",
-  });
-  await credentialSource.getByRole("button", { name: "Subscription" }).click();
-  const apiFallback = page.getByRole("group", { name: "Claude Sonnet 5.5 API Fallback" });
-  await apiFallback.getByRole("button", { name: "Saved" }).click();
-  await page.getByRole("button", { name: "Claude Sonnet 5.5 Saved Credential" }).click();
+  // The model starts on Plan; its saved Key after it is the fallback.
+  const sources = page.getByRole("group", { name: "Claude Sonnet 5.5 Sources" });
+  await expect(
+    sources.getByRole("button", { name: "Remove Plan from Claude Sonnet 5.5" }),
+  ).toBeVisible();
+  await sources.getByRole("button", { name: "Add Key to Claude Sonnet 5.5" }).click();
+  const savedKey = page.getByRole("button", { name: "Claude Sonnet 5.5 Saved Credential" });
+  await savedKey.click();
   await page.getByRole("menuitemradio", { name: /Browser Anthropic Key/ }).click();
-  await expect(apiFallback.getByRole("button", { name: "Saved" })).toHaveAttribute(
-    "aria-pressed",
-    "true",
-  );
+  await expect(savedKey).toHaveText(/Browser Anthropic Key/);
 
   await page.getByRole("button", { name: "Next" }).click();
   await expect(page.getByText("Step 2 of 3: Routing")).toBeVisible();
@@ -571,30 +547,19 @@ test("saves subscription credential sources and API fallback", async ({ page, re
   );
   expect(response.status()).toBe(200);
   const router = (await response.json()) as {
-    subscription_providers: string[];
-    subscription_api_fallback_models: string[];
-    provider_key_sources: Record<string, string>;
+    model_sources: Record<string, string[]>;
     provider_credential_ids: Record<string, string>;
   };
-  expect(router.subscription_providers).toEqual(["anthropic"]);
-  expect(router.subscription_api_fallback_models).toEqual(["anthropic/claude-sonnet-5-5"]);
-  expect(router.provider_key_sources.anthropic).toBe("user");
+  expect(router.model_sources["anthropic/claude-sonnet-5-5"]).toEqual(["plan", "key"]);
   expect(router.provider_credential_ids.anthropic).toBe(credentialId);
 
   await page.reload();
   await page.getByRole("button", { name: "Models & Keys", exact: true }).click();
-  const reloadedSource = page.getByRole("group", {
-    name: "Claude Sonnet 5.5 Credential Source",
-  });
-  await expect(reloadedSource.getByRole("button", { name: "Subscription" })).toHaveAttribute(
-    "aria-pressed",
-    "true",
-  );
+  const reloadedSources = page.getByRole("group", { name: "Claude Sonnet 5.5 Sources" });
+  await expect(reloadedSources).toHaveText(/^1\s*Plan.*2\s*Key/);
   await expect(
-    page
-      .getByRole("group", { name: "Claude Sonnet 5.5 API Fallback" })
-      .getByRole("button", { name: "Saved" }),
-  ).toHaveAttribute("aria-pressed", "true");
+    page.getByRole("button", { name: "Claude Sonnet 5.5 Saved Credential" }),
+  ).toHaveText(/Browser Anthropic Key/);
 });
 
 test("saves and selects Microsoft Azure credentials", async ({ page, request }) => {
@@ -654,10 +619,7 @@ test("saves and selects Microsoft Azure credentials", async ({ page, request }) 
     .check();
   await page.getByRole("button", { name: "Add Selected Models" }).click();
 
-  const credentialSource = page.getByRole("group", {
-    name: "Claude Sonnet 5.5 Credential Source",
-  });
-  await credentialSource.getByRole("button", { name: "Saved" }).click();
+  await page.getByRole("button", { name: "Add Key to Claude Sonnet 5.5" }).click();
   await page
     .getByRole("button", { name: "Claude Sonnet 5.5 Saved Credential" })
     .click();
@@ -1247,8 +1209,10 @@ async function createRouterFixture(
       data: {
         name: "Browser Activity Router",
         enabled_models: ["openai/gpt-5.6-sol", "openai/gpt-5.6-terra"],
-        provider_keys: {},
-        provider_key_sources: { openai: "managed" },
+        model_sources: {
+          "openai/gpt-5.6-sol": ["managed"],
+          "openai/gpt-5.6-terra": ["managed"],
+        },
       },
     },
   );

@@ -375,7 +375,7 @@ describeWithDatabase("hosted Dari Link users", () => {
     };
     const row = async (id: string) => (await admin`
       SELECT name, credential_kind, oauth_provider, ciphertext, value_fingerprint, safe_metadata, created_at, deleted_at,
-        unavailable_until, model_holds, auto_redeem_resets, label
+        unavailable_until, model_holds, label
       FROM organization_credentials WHERE id = ${id}
     `)[0];
 
@@ -394,7 +394,6 @@ describeWithDatabase("hosted Dari Link users", () => {
         workspace_name: "Personal",
       },
       model_holds: {},
-      auto_redeem_resets: false,
       label: null,
       deleted_at: null,
     });

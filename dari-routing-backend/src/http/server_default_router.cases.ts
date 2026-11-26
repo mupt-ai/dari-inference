@@ -4,6 +4,7 @@ import { expect, test } from "bun:test";
 import { createGrpoPolicySelectorBackend } from "../strategies/grpo_policy";
 import {
   handleRequest,
+  managedCredentials,
   postDefaultChat,
   routerFetchMock,
   testModelConfig,
@@ -41,9 +42,14 @@ test("standard /v1 uses the org-scoped default GRPO policy router", async () => 
         openai: "sk-managed-openai",
       },
       provider_key_sources: {
-        fireworks: "managed",
-        openai: "managed",
+        fireworks: "user",
+        openai: "user",
       },
+      provider_credentials: managedCredentials({
+        "openai/gpt-5.6-sol": "sk-managed-openai",
+        "zai-org/GLM-5.2": "sk-managed-fireworks",
+        "fireworks/deepseek-ai/DeepSeek-V4-Flash": "sk-managed-fireworks",
+      }),
       routing_strategy: "dari",
       speculative_routing: true,
       model_thinking_levels: defaultThinkingLevels,

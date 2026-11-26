@@ -189,9 +189,8 @@ function expectedResolutionError(
 
 /**
  * Persist that a user's personal subscription is exhausted so the next
- * resolve serves their next connected subscription, or the model's API
- * credential when none is left and the router allows subscription API
- * fallback for it. A model hold tries the other subscriptions for that model
+ * resolve serves their next connected subscription, or the model's next
+ * source when none is left. A model hold tries the other subscriptions for that model
  * without moving the provider's other models off the active plan.
  */
 function markSubscriptionUnavailable(subscriptions: HostedSubscriptions) {
@@ -206,6 +205,7 @@ function markSubscriptionUnavailable(subscriptions: HostedSubscriptions) {
       ...(hold.limit.model !== undefined ? { model: hold.limit.model } : {}),
       // A Link grant fails over only among the plans the user granted.
       ...(hold.linkGrantId !== undefined ? { linkGrantId: hold.linkGrantId } : {}),
+      resetPolicy: { sources: hold.sources, resetMinHours: hold.resetMinHours },
     });
 }
 

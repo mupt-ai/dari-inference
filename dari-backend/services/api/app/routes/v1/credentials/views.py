@@ -33,7 +33,6 @@ from agent_host.contracts import (
     OrganizationCredentialsResponseBody,
     ProviderCredentialBody,
     RenameSubscriptionPayload,
-    SetSubscriptionAutoResetPayload,
     StartSubscriptionOAuthPayload,
     StartSubscriptionOAuthResponseBody,
     SubscriptionResetBody,
@@ -462,45 +461,6 @@ async def rename_subscription(
             name,
             user_id=org.user_id,
             label=payload.label,
-        )
-    except LocalSubscriptionReadOnlyError as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
-    except (OrganizationCredentialNotFoundError, OrganizationNotFoundError) as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
-    except (OrganizationAccessError, OrganizationPermissionError) as exc:
-        raise HTTPException(status_code=403, detail=str(exc)) from exc
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    return OrganizationCredentialResponseBody.model_validate(
-        credential,
-        from_attributes=True,
-    )
-
-
-@router.put(
-    "/{name}/auto-reset",
-    response_model=OrganizationCredentialResponseBody,
-)
-async def set_subscription_auto_reset(
-    name: str,
-    payload: SetSubscriptionAutoResetPayload,
-    session: AsyncSession = Depends(get_db_session),
-    org: OrganizationRouteAuthContext = Depends(get_organization_route_auth_context),
-    credential_service: OrganizationCredentialService = Depends(
-        get_organization_credential_service
-    ),
-) -> OrganizationCredentialResponseBody:
-    """Let Dari spend the caller's ChatGPT or Claude Code subscription's banked resets."""
-    try:
-        await credential_service.refuse_local_subscription(
-            session, name, user_id=org.user_id
-        )
-        credential = await credential_service.set_auto_redeem_resets(
-            session,
-            org.organization_id,
-            name,
-            user_id=org.user_id,
-            enabled=payload.enabled,
         )
     except LocalSubscriptionReadOnlyError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 import hashlib
@@ -47,6 +47,7 @@ from .organizations import (
     OrganizationService,
     _require_admin_membership,
 )
+from .router_sources import SUBSCRIPTION_ONLY_PROVIDERS
 from .routing_model_catalog import (
     RouterModelCatalogEntry,
     RouterModelCatalogGroup,
@@ -64,13 +65,12 @@ from .routing_model_catalog import (
     router_model_ids,
     upsert_custom_router_model,
 )
-from .routing_model_catalog.loader import built_in_router_model_offerings
 from .routing_model_catalog.providers import endpoint_from_credential
 from .routing_model_catalog.schemas import RouterModelSuggestionsFile
 from .routing_request_blobs import routing_request_blob_format
+import agent_host.application.router_sources as router_sources
 import agent_host.application.routing_credentials as routing_credentials
 
-SUPPORTED_PROVIDER_KEY_SOURCES = {"user", "managed", "subscription"}
 
 # Provider prompt caches expire after ~5 minutes; older prefix entries are
 # useless for warmth prediction. The routing runtime applies this window
@@ -102,7 +102,6 @@ class ModelRouterSummary:
     enabled_models: tuple[str, ...]
     model_providers: dict[str, str]
     providers: tuple[str, ...]
-    provider_key_sources: dict[str, routing_credentials.ProviderKeySource]
     provider_credential_ids: dict[str, str]
     provider_auth: dict[str, dict[str, str]]
     zdr: bool
@@ -123,15 +122,9 @@ class ModelRouterSummary:
     session_pinning: bool = False
     native_compaction: bool = False
     primary_retries: int = ROUTER_PRIMARY_RETRIES_DEFAULT
-    # Providers served by the attributed user's personal subscription; their
-    # provider key source is the API credential behind it.
-    subscription_providers: tuple[str, ...] = ()
-    # Models that stay on that API credential while the subscription is
-    # unavailable; the rest leave routing until it is back.
-    subscription_api_fallback_models: tuple[str, ...] = ()
-    # Models the subscription serves; the subscription providers' other models
-    # run on their API credential. Resolved: every one when none were chosen.
-    subscription_models: tuple[str, ...] = ()
+    # Each enabled model's sources, in order ("plan", "api").
+    model_sources: dict[str, list[str]] = field(default_factory=dict)
+    reset_min_hours: int = router_sources.DEFAULT_RESET_MIN_HOURS
     eval_score_imputation: bool = True
     image_capability_filtering: bool = True
     allow_long_context: bool = False
@@ -151,9 +144,6 @@ SUBSCRIPTION_OAUTH_PROVIDERS = {
     "opencode-go": SubscriptionOAuthProvider.OPENCODE_GO,
     "vercel-token-pass": SubscriptionOAuthProvider.VERCEL_TOKEN_PASS,
 }
-# Providers only a personal subscription serves: flat plans with no
-# pay-as-you-go API behind them to fall back to.
-SUBSCRIPTION_ONLY_PROVIDERS = frozenset({"opencode-go", "vercel-token-pass"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -426,7 +416,6 @@ class ModelRouterService:
         coding_agent: CodingAgent | None = None,
         provider_credential_ids: dict[str, object] | None = None,
         provider_auth: dict[str, object] | None = None,
-        provider_key_sources: dict[str, object] | None = None,
         model_providers: dict[str, str] | None = None,
         routing_strategy: str | None = None,
         custom_config: dict[str, object] | None = None,
@@ -439,9 +428,8 @@ class ModelRouterService:
         session_pinning: bool | None = None,
         native_compaction: bool | None = None,
         primary_retries: int | None = None,
-        subscription_providers: list[str] | None = None,
-        subscription_api_fallback_models: list[str] | None = None,
-        subscription_models: list[str] | None = None,
+        model_sources: dict[str, list[str]] | None = None,
+        reset_min_hours: int | None = None,
         eval_score_imputation: bool | None = True,
         image_capability_filtering: bool | None = None,
         allow_long_context: bool | None = None,
@@ -488,30 +476,11 @@ class ModelRouterService:
             model_configs=model_configs,
         )
         credential_providers = tuple(dict.fromkeys(normalized_model_providers.values()))
-        subscription_capable = subscription_capable_providers(
-            normalized_model_providers
-        )
-        normalized_subscription_providers = _normalize_subscription_providers(
-            subscription_providers,
-            providers=subscription_capable,
-        )
-        normalized_subscription_models = _normalize_subscription_models(
-            subscription_models,
+        normalized_sources = router_sources.requested_sources(
+            model_sources,
             models=normalized_models,
-            model_providers=normalized_model_providers,
-            subscription_providers=normalized_subscription_providers,
-        )
-        subscription_served = _subscription_served_models(
-            normalized_subscription_models,
-            models=normalized_models,
-            model_providers=normalized_model_providers,
-            subscription_providers=normalized_subscription_providers,
-        )
-        normalized_api_fallback_models = _normalize_subscription_api_fallback_models(
-            subscription_api_fallback_models,
-            models=normalized_models,
-            model_providers=normalized_model_providers,
-            subscription_served=subscription_served,
+            custom_models=router_sources.custom_models(model_configs),
+            current={},
         )
         credential_model_configs = model_configs
         strategy, custom_config = _resolve_routing_strategy_config(
@@ -540,14 +509,14 @@ class ModelRouterService:
             provider_credential_ids=provider_credential_ids,
             provider_auth=provider_auth,
         )
+        self._check_managed_sources(normalized_sources, credential_model_configs)
         provider_credentials = self._build_provider_credentials(
             credential_providers,
-            direct_provider_keys,
-            provider_key_sources,
-            provider_credential_updates=selected_provider_credentials,
-            managed_key_support=routing_credentials.provider_managed_key_support(
-                credential_model_configs
+            router_sources.key_providers(
+                normalized_sources, normalized_model_providers
             ),
+            direct_provider_keys,
+            provider_credential_updates=selected_provider_credentials,
             custom_key_providers=custom_key_providers,
             current_credentials=None,
         )
@@ -567,11 +536,7 @@ class ModelRouterService:
             role_prompts=RouterRolePrompts.from_storage(role_prompts).to_storage(),
             model_thinking_levels=normalized_model_thinking_levels,
             model_output_token_overrides=(normalized_output_token_overrides or None),
-            subscription_excluded_models=(
-                None
-                if normalized_subscription_models is None
-                else list(normalized_subscription_models)
-            ),
+            reset_min_hours=_stored_reset_min_hours(reset_min_hours, current=None),
             speculative_routing=_stored_speculative_routing(
                 requested=speculative_routing,
                 current=None,
@@ -619,7 +584,6 @@ class ModelRouterService:
             record=record,
             credentials=provider_credentials,
             user_id=user_id,
-            subscription_providers=normalized_subscription_providers,
         )
         await _replace_router_enabled_models(
             session,
@@ -627,7 +591,7 @@ class ModelRouterService:
             model_ids=normalized_models,
             model_providers=normalized_model_providers,
             fast_model_ids=normalized_fast_models,
-            api_fallback_model_ids=normalized_api_fallback_models,
+            model_sources=normalized_sources,
         )
         if coding_agent is not None:
             await _assign_coding_agent(
@@ -657,10 +621,10 @@ class ModelRouterService:
                 "session_pinning": record.session_pinning,
                 "native_compaction": record.native_compaction,
                 "primary_retries": record.primary_retries,
-                "subscription_providers": list(normalized_subscription_providers),
-                "subscription_api_fallback_model_count": len(
-                    normalized_api_fallback_models
-                ),
+                "model_sources": {
+                    model: list(sources)
+                    for model, sources in normalized_sources.items()
+                },
                 "eval_score_imputation": record.eval_score_imputation,
                 "image_capability_filtering": record.image_capability_filtering,
                 "allow_long_context": record.allow_long_context,
@@ -682,7 +646,6 @@ class ModelRouterService:
         provider_keys: dict[str, object],
         provider_credential_ids: dict[str, object] | None = None,
         provider_auth: dict[str, object] | None = None,
-        provider_key_sources: dict[str, object] | None = None,
         model_providers: dict[str, str] | None = None,
         routing_strategy: str | None = None,
         custom_config: dict[str, object] | None = None,
@@ -695,9 +658,8 @@ class ModelRouterService:
         session_pinning: bool | None = None,
         native_compaction: bool | None = None,
         primary_retries: int | None = None,
-        subscription_providers: list[str] | None = None,
-        subscription_api_fallback_models: list[str] | None = None,
-        subscription_models: list[str] | None = None,
+        model_sources: dict[str, list[str]] | None = None,
+        reset_min_hours: int | None = None,
         eval_score_imputation: bool | None = None,
         image_capability_filtering: bool | None = None,
         allow_long_context: bool | None = None,
@@ -770,41 +732,11 @@ class ModelRouterService:
             current=current_fast_models,
         )
         credential_providers = tuple(dict.fromkeys(normalized_model_providers.values()))
-        subscription_capable = subscription_capable_providers(
-            normalized_model_providers
-        )
-        (
-            current_subscription_providers,
-            current_api_fallback_models,
-        ) = await _router_subscription_settings(session, record.id)
-        normalized_subscription_providers = _normalize_subscription_providers(
-            subscription_providers,
-            providers=subscription_capable,
-            current=current_subscription_providers,
-        )
-        normalized_subscription_models = _normalize_subscription_models(
-            subscription_models,
+        normalized_sources = router_sources.requested_sources(
+            model_sources,
             models=normalized_models,
-            model_providers=normalized_model_providers,
-            subscription_providers=normalized_subscription_providers,
-            current=(
-                None
-                if record.subscription_excluded_models is None
-                else tuple(record.subscription_excluded_models)
-            ),
-        )
-        subscription_served = _subscription_served_models(
-            normalized_subscription_models,
-            models=normalized_models,
-            model_providers=normalized_model_providers,
-            subscription_providers=normalized_subscription_providers,
-        )
-        normalized_api_fallback_models = _normalize_subscription_api_fallback_models(
-            subscription_api_fallback_models,
-            models=normalized_models,
-            model_providers=normalized_model_providers,
-            subscription_served=subscription_served,
-            current=current_api_fallback_models,
+            custom_models=router_sources.custom_models(model_configs),
+            current=await _current_model_sources(session, record),
         )
         credential_model_configs = model_configs
         strategy, custom_config = _resolve_routing_strategy_config(
@@ -838,14 +770,14 @@ class ModelRouterService:
                 current=current_provider_credentials,
             ),
         )
+        self._check_managed_sources(normalized_sources, credential_model_configs)
         provider_credentials = self._build_provider_credentials(
             credential_providers,
-            direct_provider_keys,
-            provider_key_sources,
-            provider_credential_updates=selected_provider_credentials,
-            managed_key_support=routing_credentials.provider_managed_key_support(
-                credential_model_configs
+            router_sources.key_providers(
+                normalized_sources, normalized_model_providers
             ),
+            direct_provider_keys,
+            provider_credential_updates=selected_provider_credentials,
             custom_key_providers=custom_key_providers,
             current_credentials=current_provider_credentials,
         )
@@ -856,7 +788,7 @@ class ModelRouterService:
             model_ids=normalized_models,
             model_providers=normalized_model_providers,
             fast_model_ids=normalized_fast_models,
-            api_fallback_model_ids=normalized_api_fallback_models,
+            model_sources=normalized_sources,
         )
         record.provider_names = sorted(set(credential_providers))
         provider_credentials = await self._replace_provider_credential_bindings(
@@ -864,7 +796,6 @@ class ModelRouterService:
             record=record,
             credentials=provider_credentials,
             user_id=user_id,
-            subscription_providers=normalized_subscription_providers,
         )
         record.routing_strategy = strategy
         record.custom_config_json = (
@@ -877,10 +808,8 @@ class ModelRouterService:
             ).to_storage()
         record.model_thinking_levels = normalized_model_thinking_levels
         record.model_output_token_overrides = normalized_output_token_overrides or None
-        record.subscription_excluded_models = (
-            None
-            if normalized_subscription_models is None
-            else list(normalized_subscription_models)
+        record.reset_min_hours = _stored_reset_min_hours(
+            reset_min_hours, current=record.reset_min_hours
         )
         record.speculative_routing = _stored_speculative_routing(
             requested=speculative_routing,
@@ -1066,12 +995,7 @@ class ModelRouterService:
             for provider in sorted(set(model_providers.values()))
             if provider in all_credentials
         }
-        subscription_providers = tuple(
-            binding.provider for binding, _ in rows.bindings if binding.subscription
-        )
-        api_fallback_models = tuple(
-            model.model_id for model in rows.models if model.subscription_api_fallback
-        )
+        model_sources = _stored_model_sources(rows)
         model_thinking_levels = _normalize_model_thinking_levels(
             None,
             models=enabled_models,
@@ -1099,9 +1023,6 @@ class ModelRouterService:
             enabled_models=enabled_models,
             model_providers=model_providers,
             providers=tuple(sorted(active_credentials)),
-            provider_key_sources=routing_credentials.provider_key_sources(
-                active_credentials
-            ),
             provider_credential_ids=routing_credentials.provider_credential_ids(
                 active_credentials
             ),
@@ -1128,16 +1049,8 @@ class ModelRouterService:
             session_pinning=record.session_pinning,
             native_compaction=record.native_compaction,
             primary_retries=record.primary_retries,
-            subscription_providers=subscription_providers,
-            subscription_api_fallback_models=api_fallback_models,
-            subscription_models=_subscription_served_models(
-                None
-                if record.subscription_excluded_models is None
-                else tuple(record.subscription_excluded_models),
-                models=enabled_models,
-                model_providers=model_providers,
-                subscription_providers=subscription_providers,
-            ),
+            model_sources=model_sources,
+            reset_min_hours=record.reset_min_hours,
             eval_score_imputation=record.eval_score_imputation,
             image_capability_filtering=record.image_capability_filtering,
             allow_long_context=record.allow_long_context,
@@ -1153,17 +1066,11 @@ class ModelRouterService:
     ) -> dict[str, routing_credentials.StoredProviderCredential]:
         if binding_rows is None:
             binding_rows = (await _router_rows(session, [record]))[record.id].bindings
-        if not binding_rows:
-            return {
-                provider: routing_credentials.StoredProviderCredential(source="managed")
-                for provider in record.provider_names
-            }
         credentials: dict[str, routing_credentials.StoredProviderCredential] = {}
         for binding, credential in binding_rows:
-            if binding.source in ("managed", "subscription"):
-                credentials[binding.provider] = (
-                    routing_credentials.StoredProviderCredential(source=binding.source)
-                )
+            # Only saved keys; older "managed" and "subscription" rows are
+            # ignored.
+            if binding.source != "credential":
                 continue
             if credential is None or credential.deleted_at is not None:
                 raise ValueError(
@@ -1220,10 +1127,8 @@ class ModelRouterService:
         record: ModelRouter,
         credentials: dict[str, routing_credentials.StoredProviderCredential],
         user_id: str,
-        subscription_providers: tuple[str, ...],
     ) -> dict[str, routing_credentials.StoredProviderCredential]:
         """Persist references only, translating legacy inline inputs atomically."""
-        subscriptions = set(subscription_providers)
         await session.execute(
             delete(ModelRouterProviderCredentialBinding).where(
                 ModelRouterProviderCredentialBinding.router_id == record.id
@@ -1232,35 +1137,6 @@ class ModelRouterService:
         now = datetime.now(tz=UTC)
         stored: dict[str, routing_credentials.StoredProviderCredential] = {}
         for provider, credential in sorted(credentials.items()):
-            if credential.source == "subscription":
-                session.add(
-                    ModelRouterProviderCredentialBinding(
-                        router_id=record.id,
-                        provider=provider,
-                        source="subscription",
-                        credential_id=None,
-                        subscription=True,
-                        created_at=now,
-                        updated_at=now,
-                    )
-                )
-                stored[provider] = credential
-                continue
-            if credential.source == "managed":
-                session.add(
-                    ModelRouterProviderCredentialBinding(
-                        router_id=record.id,
-                        provider=provider,
-                        source="managed",
-                        credential_id=None,
-                        subscription=provider in subscriptions,
-                        created_at=now,
-                        updated_at=now,
-                    )
-                )
-                stored[provider] = credential
-                continue
-
             credential_id = credential.credential_id
             if credential_id is None:
                 persisted = await self._upsert_inline_provider_credential(
@@ -1278,7 +1154,6 @@ class ModelRouterService:
                     provider=provider,
                     source="credential",
                     credential_id=credential_id,
-                    subscription=provider in subscriptions,
                     created_at=now,
                     updated_at=now,
                 )
@@ -1373,108 +1248,67 @@ class ModelRouterService:
     def _build_provider_credentials(
         self,
         providers: tuple[str, ...],
+        key_providers: set[str],
         provider_keys: dict[str, object],
-        provider_key_sources: dict[str, object] | None,
         *,
         provider_credential_updates: dict[
             str, routing_credentials.StoredProviderCredential
         ],
-        managed_key_support: dict[str, bool],
         custom_key_providers: set[str],
         current_credentials: dict[str, routing_credentials.StoredProviderCredential]
         | None,
     ) -> dict[str, routing_credentials.StoredProviderCredential]:
+        """The router's saved key per provider: required where a model lists
+        "key", and kept where one is sent."""
         provider_key_updates = _normalize_provider_key_updates(provider_keys)
-        source_updates = _normalize_provider_key_sources(provider_key_sources)
-        subscription_only = set(providers) & SUBSCRIPTION_ONLY_PROVIDERS
-        # Summaries report these as source "subscription", so clients may echo
-        # it back; anything else configures a key they cannot take.
-        configured_subscription_only = subscription_only & (
-            set(provider_key_updates)
-            | set(provider_credential_updates)
-            | {p for p, source in source_updates.items() if source != "subscription"}
-        )
-        source_updates = {
-            provider: source
-            for provider, source in source_updates.items()
-            if provider not in subscription_only
-        }
-        stray_subscription_sources = {
-            p for p, source in source_updates.items() if source == "subscription"
-        }
-        if stray_subscription_sources:
-            provider = provider_label(sorted(stray_subscription_sources)[0])
-            raise ValueError(
-                f"Provider key source for {provider} must be 'user' or 'managed'."
-            )
-        if configured_subscription_only:
-            provider = provider_label(sorted(configured_subscription_only)[0])
-            raise ValueError(
-                f"{provider} models are served only by personal {provider} "
-                "subscriptions, so they take no provider key."
-            )
-        required_providers = set(providers) - custom_key_providers - subscription_only
-        if (
-            required_providers
-            and current_credentials is None
-            and not provider_key_updates
-            and not provider_credential_updates
-            and not source_updates
-        ):
-            raise ValueError("At least one provider key is required.")
-
-        custom_source_updates = set(source_updates) & custom_key_providers
-        for provider in sorted(custom_source_updates):
-            if source_updates[provider] != "user":
+        sent = set(provider_key_updates) | set(provider_credential_updates)
+        for provider in sorted(sent):
+            label = provider_label(provider)
+            if provider not in providers:
                 raise ValueError(
-                    f"Dari-managed {provider_label(provider)} provider keys are not available for custom models."
+                    f"Provider credentials for {label} do not match any enabled model."
                 )
-        custom_key_updates = set(provider_key_updates) & custom_key_providers
-        if custom_key_updates:
-            provider = sorted(custom_key_updates)[0]
-            raise ValueError(
-                f"Provider key for {provider_label(provider)} is configured by the custom model credential."
-            )
-        custom_credential_updates = (
-            set(provider_credential_updates) & custom_key_providers
-        )
-        if custom_credential_updates:
-            provider = sorted(custom_credential_updates)[0]
-            raise ValueError(
-                f"Provider credential for {provider_label(provider)} is configured by the custom model credential."
-            )
-
-        unused_providers = (
-            (
-                set(provider_key_updates)
-                | set(provider_credential_updates)
-                | set(source_updates)
-            )
-            - required_providers
-            - custom_source_updates
-        )
-        if unused_providers:
-            provider = sorted(unused_providers)[0]
-            raise ValueError(
-                f"Provider credentials for {provider_label(provider)} do not match any enabled model."
-            )
-
+            if provider in custom_key_providers:
+                raise ValueError(
+                    f"Provider key for {label} is configured by the custom model credential."
+                )
+            if provider in SUBSCRIPTION_ONLY_PROVIDERS:
+                raise ValueError(
+                    f"{label} models are served only by personal {label} "
+                    "subscriptions, so they take no provider key."
+                )
+        required = (key_providers | sent) - custom_key_providers
+        required -= SUBSCRIPTION_ONLY_PROVIDERS
         current = current_credentials or {}
         credentials: dict[str, routing_credentials.StoredProviderCredential] = {}
-        for provider in sorted(required_providers):
+        for provider in sorted(required):
             credentials[provider] = self._credential_from_input(
                 provider,
                 key_update=provider_key_updates.get(provider),
                 credential_update=provider_credential_updates.get(provider),
-                source_update=source_updates.get(provider),
-                managed_key_supported=managed_key_support.get(provider, False),
                 current=current.get(provider),
             )
-        for provider in sorted(subscription_only):
-            credentials[provider] = routing_credentials.StoredProviderCredential(
-                source="subscription"
-            )
         return credentials
+
+    def _check_managed_sources(
+        self,
+        sources: Mapping[str, list[str]],
+        model_configs: Mapping[str, RouterModelExecutionConfig],
+    ) -> None:
+        """Reject "managed" on a model Dari has no managed key for."""
+        for model, model_sources in sources.items():
+            if "managed" not in model_sources:
+                continue
+            config = model_configs[model]
+            if (
+                not config.supports_managed_key
+                or config.credential_id is not None
+                or self._managed_provider_key(config.provider) is None
+            ):
+                raise ValueError(
+                    f"{model} cannot use a Dari-managed key: none is available "
+                    f"for {provider_label(config.provider)}."
+                )
 
     def _credential_from_input(
         self,
@@ -1482,29 +1316,8 @@ class ModelRouterService:
         *,
         key_update: str | None,
         credential_update: routing_credentials.StoredProviderCredential | None,
-        source_update: routing_credentials.ProviderKeySource | None,
-        managed_key_supported: bool,
         current: routing_credentials.StoredProviderCredential | None,
     ) -> routing_credentials.StoredProviderCredential:
-        source = routing_credentials.selected_provider_key_source(
-            key_update=key_update,
-            credential_update=credential_update,
-            source_update=source_update,
-            current=current,
-        )
-        if source == "managed":
-            if not managed_key_supported:
-                raise ValueError(
-                    f"Dari-managed {provider_label(provider)} provider keys are not available for one or more enabled models."
-                )
-            if key_update is not None or credential_update is not None:
-                raise ValueError(
-                    f"Provider credential for {provider_label(provider)} must be omitted "
-                    "when using a Dari-managed key source."
-                )
-            if current is None or current.source != "managed":
-                self._require_managed_provider_key(provider)
-            return routing_credentials.StoredProviderCredential(source="managed")
         if credential_update is not None and credential_update.aws_sigv4 is not None:
             if provider != "amazon-bedrock":
                 raise ValueError(
@@ -1633,14 +1446,6 @@ class ModelRouterService:
             direct_provider_keys,
             selected_provider_credentials | structured_provider_credentials,
         )
-
-    def _require_managed_provider_key(self, provider: str) -> str:
-        managed_key = self._managed_provider_key(provider)
-        if managed_key is None:
-            raise ValueError(
-                f"Dari-managed {provider_label(provider)} provider key is not configured."
-            )
-        return managed_key
 
     def _managed_provider_key(self, provider: str) -> str | None:
         if self._managed_key_resolver is None:
@@ -2225,172 +2030,28 @@ async def _router_model_settings_for(
     )
 
 
-async def _router_subscription_settings(
-    session: AsyncSession, router_id: str
-) -> tuple[tuple[str, ...], tuple[str, ...]]:
-    """The router's subscription providers and its models with API fallback."""
-    providers = await session.scalars(
-        select(ModelRouterProviderCredentialBinding.provider)
-        .where(
-            ModelRouterProviderCredentialBinding.router_id == router_id,
-            ModelRouterProviderCredentialBinding.subscription.is_(True),
-        )
-        .order_by(ModelRouterProviderCredentialBinding.provider)
-    )
-    models = await session.scalars(
-        select(ModelRouterEnabledModel.model_id)
-        .where(
-            ModelRouterEnabledModel.router_id == router_id,
-            ModelRouterEnabledModel.subscription_api_fallback.is_(True),
-        )
-        .order_by(
-            ModelRouterEnabledModel.row_index.asc(),
-            ModelRouterEnabledModel.model_id.asc(),
-        )
-    )
-    return tuple(providers), tuple(models)
+def _stored_model_sources(rows: _RouterRows) -> dict[str, list[str]]:
+    sources: dict[str, list[str]] = {}
+    for model in rows.models:
+        sources[model.model_id] = list(model.sources)
+    return sources
 
 
-def model_plan_providers(model: str) -> tuple[str, ...]:
-    """The plan providers with an offering of ``model``, in failover order."""
-    offered = {
-        entry.provider
-        for entry in built_in_router_model_offerings()
-        if entry.id == model
-    }
-    return tuple(p for p in SUBSCRIPTION_OAUTH_PROVIDERS if p in offered)
+def _stored_reset_min_hours(requested: int | None, *, current: int | None) -> int:
+    if requested is not None:
+        if requested < 0:
+            raise ValueError("reset_min_hours must be at least 0.")
+        return requested
+    if current is not None:
+        return current
+    return router_sources.DEFAULT_RESET_MIN_HOURS
 
 
-def subscription_capable_providers(model_providers: Mapping[str, str]) -> set[str]:
-    """The providers some of whose enabled models a personal plan can serve:
-    the ones ``subscription_providers`` may name."""
-    return {
-        provider
-        for model, provider in model_providers.items()
-        if model_plan_providers(model)
-    }
-
-
-def _normalize_subscription_providers(
-    value: list[str] | None,
-    *,
-    providers: Iterable[str],
-    current: tuple[str, ...] = (),
-) -> tuple[str, ...]:
-    """Providers whose models try the user's plans first, of ``providers``
-    (those with an enabled model a plan serves); stored ones that lost every
-    such model drop out. Providers only a subscription serves are always
-    included."""
-    capable = set(providers)
-    required = {
-        provider for provider in capable if provider in SUBSCRIPTION_ONLY_PROVIDERS
-    }
-    if value is None:
-        kept = {provider for provider in current if provider in capable}
-        return tuple(sorted(kept | required))
-    selected: set[str] = set(required)
-    for raw in value:
-        provider = normalize_provider_name(raw)
-        if provider not in capable:
-            raise ValueError(
-                f"Subscription provider {provider_label(provider)} has no enabled "
-                "models a personal subscription serves on this router."
-            )
-        selected.add(provider)
-    return tuple(sorted(selected))
-
-
-def _normalize_subscription_models(
-    value: list[str] | None,
-    *,
-    models: tuple[str, ...],
-    model_providers: Mapping[str, str],
-    subscription_providers: tuple[str, ...],
-    current: tuple[str, ...] | None = None,
-) -> tuple[str, ...] | None:
-    """The stored choice: the enabled models of subscription providers kept
-    off the subscription, None when there are none.
-
-    Storing what is kept off, not what is served, keeps the default for a
-    model enabled later (served) the same whether or not a choice was made.
-    `value` is the request's list of served models; omitted, the current
-    choice stands. Models of providers only a subscription serves are never
-    kept off."""
-    optional = tuple(
-        model
-        for model in models
-        if model_providers[model] in subscription_providers
-        and model_providers[model] not in SUBSCRIPTION_ONLY_PROVIDERS
-    )
-    if value is None:
-        kept_off = set(current or ())
-    else:
-        served = set()
-        for raw in value:
-            model = raw.strip() if isinstance(raw, str) else ""
-            if model not in model_providers:
-                raise ValueError(
-                    f"Subscription model {raw!r} must be one of the router's "
-                    "enabled models."
-                )
-            if model_providers[model] not in subscription_providers:
-                raise ValueError(
-                    f"Subscription model {model!r} is not from a subscription provider."
-                )
-            served.add(model)
-        kept_off = set(optional) - served
-    excluded = tuple(model for model in optional if model in kept_off)
-    return excluded or None
-
-
-def _subscription_served_models(
-    excluded: tuple[str, ...] | None,
-    *,
-    models: tuple[str, ...],
-    model_providers: Mapping[str, str],
-    subscription_providers: tuple[str, ...],
-) -> tuple[str, ...]:
-    """Enabled models the subscription serves: every model of a subscription
-    provider but the ones kept off it."""
-    kept_off = set(excluded or ())
-    return tuple(
-        model
-        for model in models
-        if model_providers[model] in subscription_providers and model not in kept_off
-    )
-
-
-def _normalize_subscription_api_fallback_models(
-    value: list[str] | None,
-    *,
-    models: tuple[str, ...],
-    model_providers: Mapping[str, str],
-    subscription_served: tuple[str, ...],
-    current: tuple[str, ...] = (),
-) -> tuple[str, ...]:
-    """Enabled models that keep running on the API credential while their
-    subscription is unavailable."""
-    served = set(subscription_served)
-    if value is None:
-        kept = set(current)
-        return tuple(model for model in models if model in kept and model in served)
-    selected: set[str] = set()
-    for raw in value:
-        model = raw.strip() if isinstance(raw, str) else ""
-        if model not in model_providers:
-            raise ValueError(
-                f"API fallback model {raw!r} must be one of the router's enabled models."
-            )
-        if model not in served:
-            raise ValueError(
-                f"API fallback model {model!r} is not served by a subscription."
-            )
-        if model_providers[model] in SUBSCRIPTION_ONLY_PROVIDERS:
-            raise ValueError(
-                f"API fallback model {model!r} has no API credential to fall back to."
-            )
-        selected.add(model)
-    return tuple(model for model in models if model in selected)
+async def _current_model_sources(
+    session: AsyncSession, record: ModelRouter
+) -> dict[str, list[str]]:
+    rows = (await _router_rows(session, [record]))[record.id]
+    return _stored_model_sources(rows)
 
 
 async def _replace_router_enabled_models(
@@ -2400,7 +2061,7 @@ async def _replace_router_enabled_models(
     model_ids: tuple[str, ...],
     model_providers: Mapping[str, str],
     fast_model_ids: tuple[str, ...],
-    api_fallback_model_ids: tuple[str, ...] = (),
+    model_sources: Mapping[str, list[str]],
 ) -> None:
     await session.execute(
         delete(ModelRouterEnabledModel).where(
@@ -2408,7 +2069,6 @@ async def _replace_router_enabled_models(
         )
     )
     fast_models = set(fast_model_ids)
-    api_fallback_models = set(api_fallback_model_ids)
     for index, model_id in enumerate(model_ids):
         session.add(
             ModelRouterEnabledModel(
@@ -2417,7 +2077,7 @@ async def _replace_router_enabled_models(
                 provider=model_providers[model_id],
                 row_index=index,
                 fast_mode=model_id in fast_models,
-                subscription_api_fallback=model_id in api_fallback_models,
+                sources=list(model_sources[model_id]),
             )
         )
 
@@ -2524,25 +2184,4 @@ def _normalize_provider_credential_ids(
                 f"Existing credential for {provider_label(name)} was provided more than once."
             )
         normalized[name] = value.strip()
-    return normalized
-
-
-def _normalize_provider_key_sources(
-    provider_key_sources: dict[str, object] | None,
-) -> dict[str, routing_credentials.ProviderKeySource]:
-    if provider_key_sources is None:
-        return {}
-    normalized: dict[str, routing_credentials.ProviderKeySource] = {}
-    for provider, value in provider_key_sources.items():
-        name = normalize_provider_name(provider)
-        if not isinstance(value, str):
-            raise ValueError(
-                f"Provider key source for {provider_label(name)} must be 'user' or 'managed'."
-            )
-        source = value.strip().lower()
-        if source not in SUPPORTED_PROVIDER_KEY_SOURCES:
-            raise ValueError(
-                f"Provider key source for {provider_label(name)} must be 'user' or 'managed'."
-            )
-        normalized[name] = source
     return normalized

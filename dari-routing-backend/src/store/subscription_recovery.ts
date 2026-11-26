@@ -1,6 +1,7 @@
 import {
   claimClaudeReset as claimProviderClaudeReset,
   claudeOrganizationUuid,
+  claudeResetsFromReport,
   claudeUsageReport,
   codexResets,
   codexUsage,
@@ -10,6 +11,7 @@ import {
   type CodexUsage,
 } from "@mupt-ai/dari-gateway/providers/subscription_resets";
 import type { OAuthFetch } from "@mupt-ai/dari-gateway/self_host/subscriptions/oauth";
+import { shouldSpendReset, type Source } from "@mupt-ai/dari-gateway/models/sources";
 
 import {
   activateUserSubscription,
@@ -40,11 +42,18 @@ const CLAUDE_CLAIM_NAMESPACE = "9b6e2f4a-3c1d-4e8b-a7f0-2d5c8e1b6a93";
 
 type Outcome = "skipped" | "spent" | "restored";
 
+/** The held model's sources and its router's threshold: whether a reset may be spent. */
+export type ResetPolicy = { sources: Source[]; resetMinHours: number };
+
+function spendReset(policy: ResetPolicy, returnsAtUs: number, resets: ReadonlyArray<{ expiresAt: Date | null }>): boolean {
+  return shouldSpendReset({ ...policy, returnsAt: new Date(returnsAtUs / 1000), resets, now: new Date() });
+}
+
 /**
  * Correct a held ChatGPT subscription's return time from Codex's usage
  * report (holds only grow), and when every ChatGPT subscription is held,
  * readmit one Codex already allows or redeem one banked reset on the plan
- * that would stay out longest, among those whose owner turned it on.
+ * that would stay out longest, when the model's sources allow it.
  * Returns whether a ChatGPT subscription now serves this user.
  */
 export async function reconcileCodex(
@@ -52,6 +61,7 @@ export async function reconcileCodex(
   deps: SubscriptionAccessDeps,
   userId: string,
   heldCredentialId: string,
+  policy: ResetPolicy,
 ): Promise<boolean> {
   const rows = await db.run((sql) => liveUserSubscriptions(sql, userId, "openai_codex"));
   const usages = new Map<string, CodexUsage | null>();
@@ -64,7 +74,7 @@ export async function reconcileCodex(
       await db.run((sql) => extendHold(sql, held, new Date(recovery / 1000), null));
     }
   }
-  if (activeUserSubscription(rows) === null) await recoverCodexPool(db, deps, rows, usages, heldCredentialId);
+  if (activeUserSubscription(rows) === null) await recoverCodexPool(db, deps, rows, usages, heldCredentialId, policy);
   return await activateCurrent(db, userId, "openai_codex");
 }
 
@@ -74,6 +84,7 @@ async function recoverCodexPool(
   rows: SubscriptionRow[],
   usages: Map<string, CodexUsage | null>,
   heldCredentialId: string,
+  policy: ResetPolicy,
 ): Promise<void> {
   const now = nowUs();
   const candidates: Array<{ recovery: number; row: SubscriptionRow }> = [];
@@ -87,12 +98,12 @@ async function recoverCodexPool(
       return;
     }
     const recovery = naturalRecovery(usage, now);
-    if (row.autoRedeemResets && recovery !== null && usage.availableResets > 0) candidates.push({ recovery, row });
+    if (policy.sources.includes("reset") && recovery !== null && usage.availableResets > 0) candidates.push({ recovery, row });
   }
   // The subscription that would stay out longest gains the most from a reset.
   candidates.sort((a, b) => b.recovery - a.recovery || (a.row.id < b.row.id ? 1 : a.row.id > b.row.id ? -1 : 0));
   for (const { recovery, row } of candidates) {
-    const outcome = await redeemCodexReset(db, deps, row, recovery);
+    const outcome = await redeemCodexReset(db, deps, row, recovery, policy);
     if (outcome === "restored") await db.run((sql) => readmit(sql, row));
     // At most one credit per outage, even when Codex has not caught up.
     if (outcome !== "skipped") return;
@@ -114,17 +125,19 @@ async function redeemCodexReset(
   deps: SubscriptionAccessDeps,
   row: SubscriptionRow,
   recovery: number,
+  policy: ResetPolicy,
 ): Promise<Outcome> {
   let access: { accessToken: string; accountId: string | null };
-  let creditIds: string[];
+  let credits: Awaited<ReturnType<typeof codexResets>>;
   try {
     access = await subscriptionAccess(db, row, deps);
-    creditIds = (await codexResets(deps.fetch, access)).map((credit) => credit.id);
+    credits = await codexResets(deps.fetch, access);
   } catch (error) {
     console.error("codex reset credit read failed", error);
     return "skipped";
   }
-  if (creditIds.length === 0) return "skipped";
+  if (!spendReset(policy, recovery, credits)) return "skipped";
+  const creditIds = credits.map((credit) => credit.id);
   let outcome: string;
   try {
     // One outage is one exhausted window, so its reset names it.
@@ -167,18 +180,24 @@ async function codexUsageOf(db: RoutingDb, deps: SubscriptionAccessDeps, row: Su
 
 /**
  * When every Claude Code subscription of the user is held, claim one banked
- * limit reset on the plan that would stay out longest, among those whose
- * owner turned resets on. Returns whether a Claude Code subscription now serves.
+ * limit reset on the plan that would stay out longest, when the model's
+ * sources allow it. Returns whether a Claude Code subscription now serves.
  */
-export async function reconcileClaude(db: RoutingDb, deps: SubscriptionAccessDeps, userId: string): Promise<boolean> {
+export async function reconcileClaude(
+  db: RoutingDb,
+  deps: SubscriptionAccessDeps,
+  userId: string,
+  policy: ResetPolicy,
+): Promise<boolean> {
   const rows = await db.run((sql) => liveUserSubscriptions(sql, userId, "anthropic_claude_code"));
-  if (activeUserSubscription(rows) === null) {
+  // Without "reset" in the model's sources, no reset is ever spent: skip the provider calls.
+  if (activeUserSubscription(rows) === null && policy.sources.includes("reset")) {
     const now = nowUs();
     const candidates = rows
-      .filter((row) => row.autoRedeemResets && (row.unavailableUntil ?? -Infinity) > now)
+      .filter((row) => (row.unavailableUntil ?? -Infinity) > now)
       .sort((a, b) => b.unavailableUntil! - a.unavailableUntil! || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0));
     for (const row of candidates) {
-      const outcome = await claimClaudeReset(db, deps, row, row.unavailableUntil!);
+      const outcome = await claimClaudeReset(db, deps, row, row.unavailableUntil!, policy);
       if (outcome === "restored") await db.run((sql) => readmit(sql, row));
       // At most one reset per outage.
       if (outcome !== "skipped") break;
@@ -192,12 +211,18 @@ async function activateCurrent(db: RoutingDb, userId: string, provider: "openai_
   return await db.run(async (sql) => (await activateUserSubscription(sql, await liveUserSubscriptions(sql, userId, provider))) !== null);
 }
 
-async function claimClaudeReset(db: RoutingDb, deps: SubscriptionAccessDeps, row: SubscriptionRow, until: number): Promise<Outcome> {
+async function claimClaudeReset(
+  db: RoutingDb,
+  deps: SubscriptionAccessDeps,
+  row: SubscriptionRow,
+  until: number,
+  policy: ResetPolicy,
+): Promise<Outcome> {
   let token: string;
   let grant: { organizationUuid: string; grantId: string } | null;
   try {
     token = (await subscriptionAccess(db, row, deps)).accessToken;
-    grant = await usableClaudeGrant(deps.fetch, token);
+    grant = await usableClaudeGrant(deps.fetch, token, (report) => spendReset(policy, until, claudeResetsFromReport(report)));
   } catch (error) {
     console.error("claude reset grant read failed", error);
     return "skipped";
@@ -226,8 +251,14 @@ async function claimClaudeReset(db: RoutingDb, deps: SubscriptionAccessDeps, row
   return "spent";
 }
 
-async function usableClaudeGrant(fetch: OAuthFetch, token: string): Promise<{ organizationUuid: string; grantId: string } | null> {
-  const grantId = nextClaudeGrant(await claudeUsageReport(fetch, token));
+async function usableClaudeGrant(
+  fetch: OAuthFetch,
+  token: string,
+  spend: (report: Record<string, unknown>) => boolean,
+): Promise<{ organizationUuid: string; grantId: string } | null> {
+  const report = await claudeUsageReport(fetch, token);
+  if (!spend(report)) return null;
+  const grantId = nextClaudeGrant(report);
   if (grantId === null) return null;
   const organizationUuid = await claudeOrganizationUuid(fetch, token);
   return organizationUuid === null ? null : { organizationUuid, grantId };

@@ -345,7 +345,7 @@ def test_legacy_provider_less_secrets_cannot_be_bound_but_can_be_deleted() -> No
                 "name": "Legacy Router",
                 "enabled_models": ["openai/gpt-5.6-sol"],
                 "provider_credential_ids": {"openai": "cred_legacy"},
-                "provider_key_sources": {"openai": "user"},
+                "model_sources": {"openai/gpt-5.6-sol": ["key"]},
             },
         )
         custom_model = client.post(
@@ -601,7 +601,9 @@ def test_listing_with_refresh_usage_reads_opencode_go_plans() -> None:
             return SubscriptionUsage(
                 utilization=0.19,
                 resets_at=now + timedelta(days=3),
-                windows=(SubscriptionUsageWindow(10080, 0.19, now + timedelta(days=3)),),
+                windows=(
+                    SubscriptionUsageWindow(10080, 0.19, now + timedelta(days=3)),
+                ),
             )
 
         reader._read_claude_usage = read_claude_usage
@@ -700,11 +702,22 @@ class FakeResetClients:
         self.spent: list[tuple[str, str]] = []
         self.expires_at = datetime(2099, 12, 1, tzinfo=UTC)
 
-    async def resets(self, token: str, account_id: str | None = None) -> list[SubscriptionReset]:
+    async def resets(
+        self, token: str, account_id: str | None = None
+    ) -> list[SubscriptionReset]:
         spent = {reset_id for _, reset_id in self.spent}
-        return [
-            SubscriptionReset(id=f"{token}-reset", label="Full reset", expires_at=self.expires_at, usable=True)
-        ] if f"{token}-reset" not in spent else []
+        return (
+            [
+                SubscriptionReset(
+                    id=f"{token}-reset",
+                    label="Full reset",
+                    expires_at=self.expires_at,
+                    usable=True,
+                )
+            ]
+            if f"{token}-reset" not in spent
+            else []
+        )
 
     async def consume_reset(
         self, token: str, account_id: str | None, *, request_id: str, credit_id: str
@@ -718,12 +731,16 @@ class FakeResetClients:
     async def organization_uuid(self, token: str) -> str:
         return "org-uuid"
 
-    async def claim(self, token: str, grant: ClaudeResetGrant, *, request_id: str) -> str:
+    async def claim(
+        self, token: str, grant: ClaudeResetGrant, *, request_id: str
+    ) -> str:
         assert grant.organization_uuid == "org-uuid"
         self.spent.append((token, grant.grant_id))
         return "cooldown"
 
-    async def subscription_usage(self, token: str, account_id: str | None = None) -> SubscriptionUsage:
+    async def subscription_usage(
+        self, token: str, account_id: str | None = None
+    ) -> SubscriptionUsage:
         resets_at = datetime.now(tz=UTC) + timedelta(days=7)
         return SubscriptionUsage(
             utilization=0.0,
@@ -757,22 +774,29 @@ def test_subscription_resets_list_and_spend_on_request() -> None:
                 headers=_auth_headers(token),
                 json={"provider": provider},
             )
-            assert client.post(
-                f"/v1/organizations/{organization_id}/credentials/oauth/sessions/complete",
-                headers=_auth_headers(token),
-                json={
-                    "session_token": started.json()["session_token"],
-                    "authorization_response": (
-                        "anthropic_claude_code-code" if provider == "anthropic_claude_code" else ""
-                    ),
-                },
-            ).status_code == 200
+            assert (
+                client.post(
+                    f"/v1/organizations/{organization_id}/credentials/oauth/sessions/complete",
+                    headers=_auth_headers(token),
+                    json={
+                        "session_token": started.json()["session_token"],
+                        "authorization_response": (
+                            "anthropic_claude_code-code"
+                            if provider == "anthropic_claude_code"
+                            else ""
+                        ),
+                    },
+                ).status_code
+                == 200
+            )
         base = f"/v1/organizations/{organization_id}/credentials"
 
         async def hold_codex() -> None:
             async with client.app.state.db_session_factory() as session:
                 [record] = await live_user_subscriptions(
-                    session, user_id=user_id, provider=SubscriptionOAuthProvider.OPENAI_CODEX
+                    session,
+                    user_id=user_id,
+                    provider=SubscriptionOAuthProvider.OPENAI_CODEX,
                 )
                 record.unavailable_until = datetime.now(tz=UTC) + timedelta(hours=5)
                 record.unavailable_reason = "ChatGPT usage limit reached."
@@ -780,7 +804,9 @@ def test_subscription_resets_list_and_spend_on_request() -> None:
 
         asyncio.run(hold_codex())
 
-        listed = client.get(f"{base}/OPENAI_CODEX_OAUTH_TOKEN/resets", headers=_auth_headers(token))
+        listed = client.get(
+            f"{base}/OPENAI_CODEX_OAUTH_TOKEN/resets", headers=_auth_headers(token)
+        )
         assert listed.status_code == 200
         live = {
             "id": "openai_codex-access-reset",
@@ -792,15 +818,20 @@ def test_subscription_resets_list_and_spend_on_request() -> None:
         # A refused list shows the last one, saying when it was read.
         refusing = fake.resets
 
-        async def refused(token: str, account_id: str | None = None) -> list[SubscriptionReset]:
+        async def refused(
+            token: str, account_id: str | None = None
+        ) -> list[SubscriptionReset]:
             raise RuntimeError("Claude is limiting how often this account can be read.")
 
         fake.resets = refused
-        stale = client.get(f"{base}/OPENAI_CODEX_OAUTH_TOKEN/resets", headers=_auth_headers(token))
+        stale = client.get(
+            f"{base}/OPENAI_CODEX_OAUTH_TOKEN/resets", headers=_auth_headers(token)
+        )
         assert stale.json()["resets"] == [live] and stale.json()["read_at"] is not None
         fake.resets = refusing
         unknown = client.post(
-            f"{base}/OPENAI_CODEX_OAUTH_TOKEN/resets/nope/use", headers=_auth_headers(token)
+            f"{base}/OPENAI_CODEX_OAUTH_TOKEN/resets/nope/use",
+            headers=_auth_headers(token),
         )
         assert unknown.json() == {"result": "unavailable"}
         used = client.post(
@@ -817,17 +848,23 @@ def test_subscription_resets_list_and_spend_on_request() -> None:
         assert len(fake.spent) == 1
         # The spend dropped the stored list: a refused list now fails plainly.
         fake.resets = refused
-        gone = client.get(f"{base}/OPENAI_CODEX_OAUTH_TOKEN/resets", headers=_auth_headers(token))
+        gone = client.get(
+            f"{base}/OPENAI_CODEX_OAUTH_TOKEN/resets", headers=_auth_headers(token)
+        )
         assert gone.status_code == 502
         fake.resets = refusing
         [codex] = [
             c
-            for c in client.get(base, headers=_auth_headers(token)).json()["credentials"]
+            for c in client.get(base, headers=_auth_headers(token)).json()[
+                "credentials"
+            ]
             if c["oauth_provider"] == "openai_codex"
         ]
         # The spent reset readmits the plan with its fresh usage.
         assert codex["unavailable_until"] is None
-        assert [(w["label"], w["utilization"]) for w in codex["usage"]["windows"]] == [("Weekly", 0)]
+        assert [(w["label"], w["utilization"]) for w in codex["usage"]["windows"]] == [
+            ("Weekly", 0)
+        ]
 
         # Claude declined: its answer is passed through and nothing changes.
         declined = client.post(
@@ -836,5 +873,7 @@ def test_subscription_resets_list_and_spend_on_request() -> None:
         )
         assert declined.json() == {"result": "cooldown"}
 
-        go = client.get(f"{base}/OPENCODE_GO_OAUTH_TOKEN/resets", headers=_auth_headers(token))
+        go = client.get(
+            f"{base}/OPENCODE_GO_OAUTH_TOKEN/resets", headers=_auth_headers(token)
+        )
         assert go.status_code == 400

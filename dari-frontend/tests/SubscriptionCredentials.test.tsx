@@ -57,7 +57,6 @@ mock.module("@/lib/auth", () => ({
   listCredentials: () => undefined,
   markCredentialAvailable: () => undefined,
   renameSubscription: () => undefined,
-  setSubscriptionAutoReset: () => undefined,
   startSubscriptionOAuth: () => undefined,
   updateProviderCredential: () => undefined,
 }));
@@ -92,7 +91,6 @@ const CREDENTIAL: OrganizationCredential = {
   unavailable_reason: null,
   model_holds: [],
   subscription_active: true,
-  auto_redeem_resets: false,
   deleted_at: null,
   usage: null,
 };
@@ -353,7 +351,7 @@ test("groups subscriptions by plan in switching order with held ones at their li
   expect(markup.slice(second)).not.toContain("bg-destructive");
 });
 
-test("shows plan badges beside the account name, after banked resets", () => {
+test("shows plan badges beside the account name", () => {
   const markup = render([
     {
       ...CREDENTIAL,
@@ -366,16 +364,11 @@ test("shows plan badges beside the account name, after banked resets", () => {
       safe_metadata: { account_email: "plus@example.test", plan: "Plus" },
       provider: "openai",
       oauth_provider: "openai_codex",
-      auto_redeem_resets: true,
     },
   ]);
 
-  // Claude Code and Codex subscriptions can both spend banked resets.
-  expect(markup.split("Use Banked Resets")).toHaveLength(3);
-  expect(markup.split('aria-checked="true">Use Banked Resets')).toHaveLength(2);
-  // The row shows the setting without opening the menu.
-  expect(markup.split(">Banked Resets</span>")).toHaveLength(2);
-  expect(markup).toMatch(/Banked Resets<\/span><span[^>]*>Plus Plan<\/span>/);
+  expect(markup).not.toContain("Banked Resets");
+  expect(markup).toMatch(/plus@example.test<\/span><span[^>]*>Plus Plan<\/span>/);
   expect(markup).toMatch(/first@example.test<\/span><span[^>]*>Max Plan<\/span>/);
   expect(markup).not.toMatch(/<p[^>]*>[^<]*(?:Plus|Max) Plan/);
 });

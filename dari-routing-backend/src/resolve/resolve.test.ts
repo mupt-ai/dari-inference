@@ -82,7 +82,7 @@ describeWithDatabase("resolve composed from Postgres", () => {
   };
 
   type RouterSeed = {
-    models: Array<[string, string] | [string, string, { fast?: boolean; apiFallback?: boolean }]>;
+    models: Array<[string, string] | [string, string, { fast?: boolean; sources?: string[] }]>;
     providerNames?: string[];
     isDefault?: boolean;
     columns?: Record<string, unknown>;
@@ -104,16 +104,17 @@ describeWithDatabase("resolve composed from Postgres", () => {
     }
     for (const [index, [model, provider, options]] of seed.models.entries()) {
       await admin`
-        INSERT INTO model_router_enabled_models (router_id, model_id, row_index, provider, fast_mode, subscription_api_fallback)
-        VALUES (${id}, ${model}, ${index}, ${provider}, ${options?.fast ?? false}, ${options?.apiFallback ?? false})
+        INSERT INTO model_router_enabled_models (router_id, model_id, row_index, provider, fast_mode, sources)
+        VALUES (${id}, ${model}, ${index}, ${provider}, ${options?.fast ?? false},
+          ${JSON.stringify(options?.sources ?? ["managed"])}::jsonb)
       `;
     }
     return id;
   };
 
-  const binding = (routerId: string, provider: string, source: string, credentialId: string | null = null, subscription = false) => admin`
-    INSERT INTO model_router_provider_credential_bindings (router_id, provider, source, credential_id, subscription)
-    VALUES (${routerId}, ${provider}, ${source}, ${credentialId}, ${subscription})
+  const binding = (routerId: string, provider: string, source: string, credentialId: string | null = null) => admin`
+    INSERT INTO model_router_provider_credential_bindings (router_id, provider, source, credential_id)
+    VALUES (${routerId}, ${provider}, ${source}, ${credentialId})
   `;
 
   const secret = async (
@@ -247,8 +248,12 @@ describeWithDatabase("resolve composed from Postgres", () => {
     const card = body.public_eval_catalog.find((entry: { id: string }) => entry.id === publicId);
     expect(card).toMatchObject({ source_id: "bench", harness: "h", description: "Public" });
     expect(card.scores).toHaveLength(2);
-    expect(body.provider_keys).toEqual(MANAGED);
-    expect(body.provider_key_sources).toEqual({ anthropic: "managed", fireworks: "managed", openai: "managed" });
+    // Managed keys travel per model, billed as managed; the router has no saved keys.
+    expect(body.provider_keys).toEqual({});
+    expect(body.provider_key_sources).toEqual({});
+    expect(body.provider_credentials[GPT]).toEqual({ apiKey: MANAGED.openai, managed: true });
+    expect(body.provider_credentials[KIMI]).toEqual({ apiKey: MANAGED.fireworks, managed: true });
+    expect(body.managed_keys).toEqual({});
     expect(body.fast_models).toEqual([GPT]);
     expect(body.model_configs[GPT].fast_mode).toBe(true);
     expect(body.model_configs[GPT].average_output_tokens.high).toBe(4321);
@@ -284,17 +289,26 @@ describeWithDatabase("resolve composed from Postgres", () => {
   test("BYOK: an API key secret, AWS SigV4 for Bedrock, a deleted selection, and an unset managed key", async () => {
     const { organizationId, userId } = await seedOrganization(admin);
     const key = await apiKey(organizationId, userId);
-    const routerId = await router(organizationId, userId, { models: [[GPT, "openai"], [SONNET, "amazon-bedrock"]] });
+    const routerId = await router(organizationId, userId, {
+      models: [[GPT, "openai", { sources: ["key", "managed"] }], [SONNET, "amazon-bedrock", { sources: ["key"] }]],
+    });
     await binding(routerId, "openai", "credential", await secret(organizationId, userId, " sk-user ", { provider: "openai" }));
     await binding(routerId, "amazon-bedrock", "credential", await secret(organizationId, userId, JSON.stringify({
       type: "aws_sigv4", access_key_id: "AKIA", secret_access_key: "s3cret", region: "us-west-2",
     }), { provider: "amazon-bedrock", authScheme: "aws_sigv4" }));
     const body = ok(await resolve(routerId, { api_key: key }));
     expect(body.provider_keys).toEqual({ openai: "sk-user" });
+    expect(body.provider_key_sources).toEqual({ "amazon-bedrock": "user", openai: "user" });
+    // The saved key serves first; Dari's managed key is the fallback.
+    expect(body.provider_credentials[GPT]).toBeUndefined();
+    expect(body.model_fallbacks[GPT]).toEqual([expect.objectContaining({ managed: true })]);
+    expect(body.managed_keys).toEqual({ openai: MANAGED.openai });
     expect(body.provider_auth["amazon-bedrock"]).toMatchObject({ type: "aws_sigv4", region: "us-west-2" });
     expect(body.model_configs[SONNET].api).toBe("bedrock-converse-stream");
 
-    const azure = await router(organizationId, userId, { models: [[GPT, "azure"], [OPUS, "amazon-bedrock"]] });
+    const azure = await router(organizationId, userId, {
+      models: [[GPT, "azure", { sources: ["key"] }], [OPUS, "amazon-bedrock", { sources: ["key"] }]],
+    });
     await binding(azure, "azure", "credential", await secret(organizationId, userId, JSON.stringify({
       type: "azure_api_key", api_key: "az-key", endpoint: "https://res.services.ai.azure.com/",
     }), { provider: "azure", authScheme: "azure_api_key" }));
@@ -306,47 +320,66 @@ describeWithDatabase("resolve composed from Postgres", () => {
     expect(cloud.model_configs[GPT].base_url).toBe("https://res.services.ai.azure.com/openai/v1");
     expect(cloud.provider_auth["amazon-bedrock"]).toMatchObject({ type: "aws_assume_role", external_id: organizationId });
 
-    const gone = await router(organizationId, userId, { models: [[GPT, "openai"]] });
+    const gone = await router(organizationId, userId, { models: [[GPT, "openai", { sources: ["key"] }]] });
     await binding(gone, "openai", "credential", await secret(organizationId, userId, "sk", { provider: "openai", deleted: true }));
     expect(await resolve(gone, { api_key: key })).toEqual({
       status: 503,
       body: { detail: "Selected credential for OpenAI is unavailable." },
     });
 
-    const meta = await router(organizationId, userId, { models: [["meta/muse-spark-1.3", "meta"]] });
-    expect(await resolve(meta, { api_key: key })).toEqual({
-      status: 503,
-      body: { detail: "Dari-managed Meta provider key is not configured." },
-    });
+    // "managed" without a Dari key for the provider is skipped: nothing serves.
+    const meta = await router(organizationId, userId, { models: [["meta/muse-spark-1.3", "meta"], [GPT, "openai"]] });
+    expect(ok(await resolve(meta, { api_key: key })).enabled_models).toEqual([GPT]);
   });
 
-  test("subscriptions: plans first, client-limited plans fall back, a held model moves plans, all held fails", async () => {
+  test("sources: in order, a client-limited plan is skipped, a held model moves plans, all held fails", async () => {
     const { organizationId, userId } = await seedOrganization(admin);
     const key = await apiKey(organizationId, userId, { createdFor: userId });
     const routerId = await router(organizationId, userId, {
-      models: [[GPT, "openai"], [OPUS, "anthropic", { apiFallback: true }], [SONNET, "anthropic"]],
+      models: [[GPT, "openai", { sources: ["plan"] }], [OPUS, "anthropic", { sources: ["plan", "managed"] }],
+        [SONNET, "anthropic", { sources: ["plan"] }]],
     });
-    await binding(routerId, "openai", "managed", null, true);
-    await binding(routerId, "anthropic", "managed", null, true);
     const codex = await subscription(userId, "openai_codex", {
       modelHolds: { [GPT]: { until: new Date(Date.now() + 3600_000).toISOString(), reason: "limit" } },
     });
     const codex2 = await subscription(userId, "openai_codex");
     await subscription(userId, "anthropic_claude_code");
 
-    // Not Claude Code: Opus falls back to the API, Sonnet (no fallback) still does as its own plan is client-limited.
+    // Not Claude Code: Opus goes to Dari's key, Sonnet (plan only) is dropped.
     const body = ok(await resolve(routerId, { api_key: key }));
     expect(body.provider_credentials[GPT]).toMatchObject({ subscription: "openai_codex", credentialId: codex2 });
     expect(body.model_configs[GPT].provider).toBe("openai-codex");
-    expect(body.provider_credentials[OPUS]).toBeUndefined();
-    expect(body.enabled_models).toEqual([GPT, OPUS, SONNET]);
+    expect(body.provider_credentials[OPUS]).toEqual({ apiKey: MANAGED.anthropic, managed: true });
+    expect(body.enabled_models).toEqual([GPT, OPUS]);
+    expect(body.model_sources).toEqual({ [GPT]: ["plan"], [OPUS]: ["plan", "managed"] });
+    expect(body.reset_min_hours).toBe(24);
     const claude = ok(await resolve(routerId, { api_key: key, client_harness: "claude_code" }));
     expect(claude.provider_credentials[OPUS]).toMatchObject({ subscription: "anthropic_claude_code" });
-    expect(claude.model_fallbacks[OPUS]).toEqual([expect.objectContaining({ subscription: null })]);
+    expect(claude.model_fallbacks[OPUS]).toEqual([expect.objectContaining({ managed: true })]);
+    expect(claude.managed_keys).toEqual({ anthropic: MANAGED.anthropic });
     expect(codex).toBeString();
 
-    const held = await router(organizationId, userId, { models: [[GPT, "openai"]] });
-    await binding(held, "openai", "managed", null, true);
+    // Managed first: the plan is only a fallback.
+    const apiFirstId = await router(organizationId, userId, {
+      models: [[OPUS, "anthropic", { sources: ["managed", "plan"] }]],
+      columns: { reset_min_hours: 6 },
+    });
+    const apiFirst = ok(await resolve(apiFirstId, { api_key: key, client_harness: "claude_code" }));
+    expect(apiFirst.reset_min_hours).toBe(6);
+    expect(apiFirst.provider_credentials[OPUS]).toEqual({ apiKey: MANAGED.anthropic, managed: true });
+    expect(apiFirst.model_fallbacks[OPUS]).toEqual([expect.objectContaining({ subscription: "anthropic_claude_code" })]);
+
+    // "key" without a saved key, or "managed" without a Dari key, is skipped, not an error.
+    const noApi = await router(organizationId, userId, {
+      models: [[GPT, "openai", { sources: ["key", "plan"] }], [OPUS, "anthropic", { sources: ["key"] }],
+        [KIMI, "opencode-go", { sources: ["managed"] }]],
+    });
+    await binding(noApi, "openai", "subscription");
+    await binding(noApi, "anthropic", "subscription");
+    await binding(noApi, "opencode-go", "managed");
+    expect(ok(await resolve(noApi, { api_key: key })).enabled_models).toEqual([GPT]);
+
+    const held = await router(organizationId, userId, { models: [[GPT, "openai", { sources: ["plan"] }]] });
     await admin`UPDATE organization_credentials SET unavailable_until = now() + interval '1 hour' WHERE owner_user_id = ${userId}`;
     expect(await resolve(held, { api_key: key })).toMatchObject({
       status: 424,
@@ -357,11 +390,11 @@ describeWithDatabase("resolve composed from Postgres", () => {
   test("a connected gateway's model list keeps the models only its own plans serve", async () => {
     const { organizationId, userId } = await seedOrganization(admin);
     const key = await apiKey(organizationId, userId, { createdFor: userId });
-    const routerId = await router(organizationId, userId, { models: [[GPT, "openai"]] });
-    await binding(routerId, "openai", "managed", null, true);
+    const routerId = await router(organizationId, userId, { models: [[GPT, "openai", { sources: ["plan"] }]] });
+    await binding(routerId, "openai", "managed");
     // A router that serves ChatGPT only on plans has no API key for it at all.
-    const plansOnly = await router(organizationId, userId, { models: [[GPT, "openai"]] });
-    await binding(plansOnly, "openai", "subscription", null, true);
+    const plansOnly = await router(organizationId, userId, { models: [[GPT, "openai", { sources: ["plan"] }]] });
+    await binding(plansOnly, "openai", "subscription");
     const report = (gatewayId: string, fields: { heldUntil?: Date; updatedAt?: Date } = {}) => admin`
       INSERT INTO local_subscriptions
         (id, organization_id, owner_user_id, gateway_id, gateway_name, local_id, provider, connected_at,
@@ -395,6 +428,7 @@ describeWithDatabase("resolve composed from Postgres", () => {
       link_grant: { id: grantId, pins: null, tags: { team: "a" }, credential_ids: null },
     }));
     expect(body.link_grant_id).toBe(grantId);
+    expect(body.model_sources[GPT]).toEqual(["plan", "key"]);
     expect(body.zdr).toBe(true);
     expect(body.enabled_models).toContain(GPT);
     expect(body.enabled_models).toContain(KIMI);
@@ -427,7 +461,12 @@ describeWithDatabase("resolve composed from Postgres", () => {
       VALUES (${`${organizationId}:acme/coder`}, 'acme/coder', ${organizationId}, 'acme', 'Acme', 'coder-1',
         'https://llm.acme.test/v1', ${credentialId}, 'openai-completions', 128000, '["low","high"]'::jsonb, false, 1.5, 4)
     `;
-    const routerId = await router(organizationId, userId, { models: [["acme/coder", "acme"]], columns: { zdr: true } });
+    const routerId = await router(organizationId, userId, {
+      models: [["acme/coder", "acme", { sources: ["key"] }]],
+      columns: { zdr: true },
+    });
+    // Another provider's saved key does not stand in for the custom model's own.
+    await binding(routerId, "openai", "credential", await secret(organizationId, userId, "sk-openai", { provider: "openai" }));
     const hash = new Bun.CryptoHasher("sha256").update(routerId).digest("hex");
     await admin`
       INSERT INTO routing_prefix_entries
@@ -442,6 +481,7 @@ describeWithDatabase("resolve composed from Postgres", () => {
       conversation_id: "conv-1",
       include_public_eval_catalog: true,
     }));
+    expect(body.enabled_models).toEqual(["acme/coder"]);
     expect(body.provider_keys).toEqual({ acme: "acme-key" });
     expect(body.zdr).toBe(true);
     expect(body.prefix_hits).toHaveLength(1);

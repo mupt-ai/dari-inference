@@ -85,7 +85,6 @@ def test_router_payload_accepts_bedrock_sigv4_authentication() -> None:
                 "region": "  us-east-1  ",
             }
         },
-        provider_key_sources={"amazon-bedrock": "user"},
     )
 
     auth = payload.provider_auth["amazon-bedrock"]
@@ -105,7 +104,6 @@ def test_router_payload_accepts_bedrock_sigv4_authentication() -> None:
                 "region": "us-west-2",
             }
         },
-        provider_key_sources={"amazon-bedrock": "user"},
     )
     assert region_update.provider_auth["amazon-bedrock"].region == "us-west-2"
 
@@ -200,8 +198,8 @@ def test_router_payloads_accept_routing_strategy_options() -> None:
         enabled_models=["openai/gpt-5.5"],
         provider_keys={"openai": "sk-openai"},
         speculative_routing=False,
-        subscription_providers=["openai"],
-        subscription_api_fallback_models=["openai/gpt-5.5"],
+        model_sources={"openai/gpt-5.5": ["plan", "reset", "api"]},
+        reset_min_hours=6,
     )
 
     assert default_strategy.routing_strategy == "dari"
@@ -209,17 +207,17 @@ def test_router_payloads_accept_routing_strategy_options() -> None:
     assert default_strategy.session_pinning is False
     assert default_strategy.native_compaction is False
     assert default_strategy.primary_retries == 1
-    assert default_strategy.subscription_providers is None
-    assert default_strategy.subscription_api_fallback_models is None
+    assert default_strategy.model_sources is None
+    assert default_strategy.reset_min_hours == 24
     assert default_strategy.eval_score_imputation is True
     assert default_strategy.image_capability_filtering is True
     assert default_strategy.lease_context_enabled is True
     assert default_strategy.selector_image_input_enabled is True
     assert speculative_routing_disabled.speculative_routing is False
-    assert speculative_routing_disabled.subscription_providers == ["openai"]
-    assert speculative_routing_disabled.subscription_api_fallback_models == [
-        "openai/gpt-5.5"
-    ]
+    assert speculative_routing_disabled.model_sources == {
+        "openai/gpt-5.5": ["plan", "reset", "api"]
+    }
+    assert speculative_routing_disabled.reset_min_hours == 6
     assert speculative_routing_disabled.eval_score_imputation is True
     assert described.routing_strategy == "custom"
     assert described.custom_config is not None
@@ -229,8 +227,8 @@ def test_router_payloads_accept_routing_strategy_options() -> None:
     assert update_default.session_pinning is None
     assert update_default.native_compaction is None
     assert update_default.primary_retries is None
-    assert update_default.subscription_providers is None
-    assert update_default.subscription_api_fallback_models is None
+    assert update_default.model_sources is None
+    assert update_default.reset_min_hours is None
     assert update_default.image_capability_filtering is None
     assert update_default.lease_context_enabled is None
     assert update_default.selector_image_input_enabled is None
@@ -256,14 +254,6 @@ def test_router_payloads_accept_routing_strategy_options() -> None:
             provider_keys={"openai": "sk-openai"},
             retired_config={},
         )
-
-
-
-
-
-
-
-
 
 
 def test_routing_request_attribution_requires_an_api_key() -> None:
@@ -402,12 +392,6 @@ def test_routing_request_rejects_duplicate_tool_result_ordinals() -> None:
         match="tool_result_observations ordinals must be unique per request",
     ):
         RoutingRequestIngestPayload.model_validate(required)
-
-
-
-
-
-
 
 
 def test_routing_request_status_matches_db_check_constraint() -> None:

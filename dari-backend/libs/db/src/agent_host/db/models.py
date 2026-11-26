@@ -551,11 +551,10 @@ class ModelRouter(Base):
             nullable=True,
         )
     )
-    # Enabled models of subscription providers kept off the personal
-    # subscription, on the provider's API credential. Null: none, so the
-    # subscription serves them all, the ones enabled later included.
-    subscription_excluded_models: Mapped[list[str] | None] = mapped_column(
-        JSON_TYPE, nullable=True
+    # A banked reset is spent on a plan only when it would otherwise stay out
+    # at least this long (or the reset would expire first).
+    reset_min_hours: Mapped[int] = mapped_column(
+        Integer, nullable=False, server_default=text("24")
     )
     speculative_routing: Mapped[bool] = mapped_column(
         Boolean,
@@ -692,15 +691,6 @@ class ModelRouterProviderCredentialBinding(Base):
     )
     provider: Mapped[str] = mapped_column(Text, primary_key=True)
     source: Mapped[str] = mapped_column(Text, nullable=False)
-    # Serve this provider through the attributed user's personal subscription;
-    # ``source`` and ``credential_id`` are then the API credential used by
-    # models that fall back while the subscription is unavailable.
-    subscription: Mapped[bool] = mapped_column(
-        Boolean,
-        nullable=False,
-        default=False,
-        server_default=false(),
-    )
     credential_id: Mapped[str | None] = mapped_column(
         Text,
         ForeignKey(
@@ -758,13 +748,12 @@ class ModelRouterEnabledModel(Base):
         default=False,
         server_default=false(),
     )
-    # Keep serving this model on the provider's API credential while its
-    # subscription is unavailable; otherwise it leaves routing until then.
-    subscription_api_fallback: Mapped[bool] = mapped_column(
-        Boolean,
-        nullable=False,
-        default=False,
-        server_default=false(),
+    # Where this model is served from, tried in order: "plan", "reset",
+    # "api" (gateway models/sources.ts says what each means). Never null: the
+    # migration filled every row and the default fills new ones; the NOT NULL
+    # constraint follows in a later release.
+    sources: Mapped[list[str]] = mapped_column(
+        JSON_TYPE, nullable=True, server_default=text("'[\"plan\"]'")
     )
 
     router: Mapped[ModelRouter] = relationship(
@@ -1179,14 +1168,6 @@ class OrganizationCredential(Base):
     subscription_activated_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True),
         nullable=True,
-    )
-    # The owner lets Dari spend this ChatGPT or Claude account's banked resets
-    # when every one of their subscriptions for that provider is exhausted.
-    auto_redeem_resets: Mapped[bool] = mapped_column(
-        Boolean,
-        nullable=False,
-        default=False,
-        server_default=text("false"),
     )
     deleted_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True),

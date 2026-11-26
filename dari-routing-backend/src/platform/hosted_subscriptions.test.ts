@@ -80,7 +80,6 @@ describeWithDatabase("hosted subscriptions", () => {
       expiresAt?: Date;
       accountId?: string;
       until?: Date;
-      autoRedeem?: boolean;
       activatedAt?: string;
     },
   ) => {
@@ -92,12 +91,12 @@ describeWithDatabase("hosted subscriptions", () => {
     await admin`
       INSERT INTO organization_credentials (
         id, owner_user_id, scope, name, ciphertext, kms_key_name, value_fingerprint, created_by_user_id,
-        updated_by_user_id, credential_kind, oauth_provider, created_at, unavailable_until, auto_redeem_resets,
+        updated_by_user_id, credential_kind, oauth_provider, created_at, unavailable_until,
         subscription_activated_at
       ) VALUES (
         ${id}, ${userId}, 'user', ${id}, ${ciphertext}, ${keyName}, 'fp', ${userId}, ${userId}, 'oauth', ${provider},
         ${options.createdAt}::timestamptz, ${options.until?.toISOString() ?? null}::timestamptz,
-        ${options.autoRedeem ?? false}, ${options.activatedAt ?? null}::timestamptz
+        ${options.activatedAt ?? null}::timestamptz
       )
     `;
     return id;
@@ -113,6 +112,9 @@ describeWithDatabase("hosted subscriptions", () => {
   };
 
   const user = async () => (await seedOrganization(admin)).userId;
+  // Plans only: never spend a reset. Plan then reset: spend one for any wait.
+  const NO_RESET = { sources: ["plan" as const], resetMinHours: 24 };
+  const SPEND = { sources: ["plan" as const, "reset" as const], resetMinHours: 0 };
 
   test("a hold activates the next plan in connection order and only ever grows", async () => {
     reset();
@@ -122,28 +124,28 @@ describeWithDatabase("hosted subscriptions", () => {
     const later = new Date(Date.now() + 5 * HOUR);
 
     const hold = { userId, provider: "anthropic_claude_code" as const, reason: "limit", credentialId: first };
-    expect(await subscriptions.markUnavailable({ ...hold, until: later })).toBe(true);
+    expect(await subscriptions.markUnavailable({ resetPolicy: NO_RESET, ...hold, until: later })).toBe(true);
     expect((await row(first)).unavailable_until).toEqual(later);
     expect((await row(first)).unavailable_reason).toBe("limit");
     expect((await row(second)).subscription_activated_at).not.toBeNull();
 
     // An earlier reset never shortens the hold.
-    await subscriptions.markUnavailable({ ...hold, until: new Date(Date.now() + HOUR), reason: "shorter" });
+    await subscriptions.markUnavailable({ resetPolicy: NO_RESET, ...hold, until: new Date(Date.now() + HOUR), reason: "shorter" });
     expect((await row(first)).unavailable_until).toEqual(later);
     expect((await row(first)).unavailable_reason).toBe("limit");
 
     // Without a credential id, the newest hold is extended, not the active plan.
     const longer = new Date(Date.now() + 9 * HOUR);
-    expect(await subscriptions.markUnavailable({ userId, provider: "anthropic_claude_code", reason: "again", until: longer })).toBe(true);
+    expect(await subscriptions.markUnavailable({ resetPolicy: NO_RESET, userId, provider: "anthropic_claude_code", reason: "again", until: longer })).toBe(true);
     expect((await row(first)).unavailable_until).toEqual(longer);
     expect((await row(second)).unavailable_until).toBeNull();
 
     // The last plan held leaves none to serve; no reset is redeemable.
-    expect(await subscriptions.markUnavailable({ ...hold, credentialId: second, until: later })).toBe(false);
+    expect(await subscriptions.markUnavailable({ resetPolicy: NO_RESET, ...hold, credentialId: second, until: later })).toBe(false);
     expect(calls).toEqual([]);
 
     // An unknown subscription changes nothing.
-    expect(await subscriptions.markUnavailable({ ...hold, credentialId: "cred_missing", until: later })).toBe(false);
+    expect(await subscriptions.markUnavailable({ resetPolicy: NO_RESET, ...hold, credentialId: "cred_missing", until: later })).toBe(false);
   });
 
   test("a hold waits out a control-plane refresh holding the row's lock", async () => {
@@ -160,7 +162,7 @@ describeWithDatabase("hosted subscriptions", () => {
       await Bun.sleep(1_500);
     });
     await lockTaken;
-    expect(await subscriptions.markUnavailable({
+    expect(await subscriptions.markUnavailable({ resetPolicy: NO_RESET,
       userId, provider: "anthropic_claude_code", reason: "limit", credentialId: first, until,
     })).toBe(true);
     await refresh;
@@ -174,7 +176,7 @@ describeWithDatabase("hosted subscriptions", () => {
     await connect(userId, "anthropic_claude_code", { createdAt: "2026-01-01T00:00:02Z", token: "tok_second" });
     const until = new Date("2099-01-01T00:00:00.123Z");
 
-    expect(await subscriptions.markUnavailable({
+    expect(await subscriptions.markUnavailable({ resetPolicy: NO_RESET,
       userId, provider: "anthropic_claude_code", reason: "weekly", credentialId: first, until, model: "anthropic/claude-opus-4-7",
     })).toBe(true);
     expect((await row(first)).model_holds).toEqual({
@@ -206,7 +208,7 @@ describeWithDatabase("hosted subscriptions", () => {
 
     // Codex's own report is read for the held plan; it adds nothing here.
     reset({ "https://chatgpt.com/backend-api/wham/usage": [{ status: 500, body: {} }, { status: 500, body: {} }] });
-    expect(await subscriptions.markUnavailable({
+    expect(await subscriptions.markUnavailable({ resetPolicy: NO_RESET,
       userId, provider: "openai_codex", reason: "limit", credentialId: granted,
       until: new Date(Date.now() + HOUR), linkGrantId: grantId,
     })).toBe(false);
@@ -276,7 +278,7 @@ describeWithDatabase("hosted subscriptions", () => {
 
   test("Codex's report lengthens the hold, and a banked reset recovers a fully held pool", async () => {
     const userId = await user();
-    const id = await connect(userId, "openai_codex", { createdAt: "2026-01-01T00:00:00Z", accountId: "acct_1", autoRedeem: true });
+    const id = await connect(userId, "openai_codex", { createdAt: "2026-01-01T00:00:00Z", accountId: "acct_1" });
     const weekly = Math.floor(Date.now() / 1000) + 5 * 24 * 3600;
     const blocked = {
       rate_limit: {
@@ -298,7 +300,7 @@ describeWithDatabase("hosted subscriptions", () => {
       "https://chatgpt.com/backend-api/wham/rate-limit-reset-credits/consume": [{ body: { code: "reset" } }],
     });
 
-    expect(await subscriptions.markUnavailable({
+    expect(await subscriptions.markUnavailable({ resetPolicy: { ...SPEND, resetMinHours: 24 },
       userId, provider: "openai_codex", reason: "limit", credentialId: id, until: new Date(Date.now() + HOUR),
     })).toBe(true);
     const consume = calls.find((call) => call.url.endsWith("/consume"));
@@ -316,7 +318,7 @@ describeWithDatabase("hosted subscriptions", () => {
         body: { rate_limit: { allowed: false, secondary_window: { used_percent: 100, reset_at: weekly } } },
       }],
     });
-    expect(await subscriptions.markUnavailable({
+    expect(await subscriptions.markUnavailable({ resetPolicy: NO_RESET,
       userId, provider: "openai_codex", reason: "limit", credentialId: id, until: new Date(Date.now() + HOUR),
     })).toBe(false);
     expect((await row(id)).unavailable_until).toEqual(new Date(weekly * 1000));
@@ -325,22 +327,63 @@ describeWithDatabase("hosted subscriptions", () => {
   test("a fully held Claude Code pool claims one banked reset on the plan out longest", async () => {
     const userId = await user();
     const soon = await connect(userId, "anthropic_claude_code", {
-      createdAt: "2026-01-01T00:00:01Z", until: new Date(Date.now() + HOUR), autoRedeem: true,
+      createdAt: "2026-01-01T00:00:01Z", until: new Date(Date.now() + HOUR),
     });
-    const late = await connect(userId, "anthropic_claude_code", { createdAt: "2026-01-01T00:00:02Z", autoRedeem: true });
+    const late = await connect(userId, "anthropic_claude_code", { createdAt: "2026-01-01T00:00:02Z" });
     reset({
       "https://api.anthropic.com/api/oauth/usage?cedar_ember=1&skip_spend=1": [{
-        body: { cedar_ember: { eligible: true, next_grant_id: "g1", grants: [{ id: "g1", usable_now: true }] } },
+        body: { cedar_ember: { eligible: true, next_grant_id: "g1", grants: [{ id: "g1", usable_now: true, resets_left: 1 }] } },
       }],
       "https://api.anthropic.com/api/oauth/profile": [{ body: { organization: { uuid: "org-uuid" } } }],
       "https://api.anthropic.com/api/organizations/org-uuid/reset_rate_limits": [{ body: { result: "reset" } }],
     });
 
-    expect(await subscriptions.markUnavailable({
+    expect(await subscriptions.markUnavailable({ resetPolicy: SPEND,
       userId, provider: "anthropic_claude_code", reason: "limit", credentialId: late, until: new Date(Date.now() + 5 * HOUR),
     })).toBe(true);
     expect(calls.at(-1)?.body).toMatchObject({ program: "cedar_ember", grant_id: "g1" });
     expect((await row(late)).unavailable_until).toBeNull();
     expect((await row(soon)).unavailable_until).not.toBeNull();
+  });
+
+  test("a reset is spent only when the model lists reset and the wait reaches the threshold", async () => {
+    const weekly = Math.floor(Date.now() / 1000) + 5 * 24 * 3600;
+    const codex = async (resetPolicy: { sources: Array<"plan" | "reset">; resetMinHours: number }) => {
+      const userId = await user();
+      const id = await connect(userId, "openai_codex", { createdAt: "2026-01-01T00:00:00Z", accountId: "acct_1" });
+      reset({
+        "https://chatgpt.com/backend-api/wham/usage": [{
+          body: { rate_limit: { allowed: false, secondary_window: { used_percent: 100, reset_at: weekly } },
+            rate_limit_reset_credits: { available_count: 1 } },
+        }],
+        "https://chatgpt.com/backend-api/wham/rate-limit-reset-credits": [{
+          body: { credits: [{ id: "c1", reset_type: "codex_rate_limits", status: "available", expires_at: "2099-01-01" }] },
+        }],
+        "https://chatgpt.com/backend-api/wham/rate-limit-reset-credits/consume": [{ body: { code: "reset" } }],
+      });
+      await subscriptions.markUnavailable({
+        resetPolicy, userId, provider: "openai_codex", reason: "limit", credentialId: id, until: new Date(Date.now() + HOUR),
+      });
+      return calls.some((call) => call.url.endsWith("/consume"));
+    };
+    // Five days out: spent at a 24 hour threshold, kept at 200 hours or without "reset".
+    expect(await codex({ sources: ["plan", "reset"], resetMinHours: 24 })).toBe(true);
+    expect(await codex({ sources: ["plan", "reset"], resetMinHours: 200 })).toBe(false);
+    expect(await codex({ sources: ["plan"], resetMinHours: 0 })).toBe(false);
+  });
+
+  test("a Claude Code pool keeps its reset when the model does not list reset", async () => {
+    const userId = await user();
+    const late = await connect(userId, "anthropic_claude_code", { createdAt: "2026-01-01T00:00:02Z" });
+    reset({
+      "https://api.anthropic.com/api/oauth/usage?cedar_ember=1&skip_spend=1": [{
+        body: { cedar_ember: { eligible: true, next_grant_id: "g1", grants: [{ id: "g1", usable_now: true, resets_left: 1 }] } },
+      }],
+    });
+    expect(await subscriptions.markUnavailable({
+      resetPolicy: NO_RESET, userId, provider: "anthropic_claude_code", reason: "limit", credentialId: late,
+      until: new Date(Date.now() + 48 * HOUR),
+    })).toBe(false);
+    expect(calls.some((call) => call.url.includes("reset_rate_limits"))).toBe(false);
   });
 });

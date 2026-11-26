@@ -86,7 +86,6 @@ async def create_router(
                 provider: auth.model_dump()
                 for provider, auth in payload.provider_auth.items()
             },
-            provider_key_sources=payload.provider_key_sources,
             model_providers=payload.model_providers,
             routing_strategy=payload.routing_strategy,
             custom_config=(
@@ -111,9 +110,8 @@ async def create_router(
             session_pinning=payload.session_pinning,
             native_compaction=payload.native_compaction,
             primary_retries=payload.primary_retries,
-            subscription_providers=payload.subscription_providers,
-            subscription_api_fallback_models=payload.subscription_api_fallback_models,
-            subscription_models=payload.subscription_models,
+            model_sources=payload.model_sources,
+            reset_min_hours=payload.reset_min_hours,
             eval_score_imputation=payload.eval_score_imputation,
             image_capability_filtering=payload.image_capability_filtering,
             allow_long_context=payload.allow_long_context,
@@ -340,7 +338,6 @@ async def update_router(
                 provider: auth.model_dump()
                 for provider, auth in payload.provider_auth.items()
             },
-            provider_key_sources=payload.provider_key_sources,
             model_providers=payload.model_providers,
             routing_strategy=payload.routing_strategy,
             custom_config=(
@@ -365,9 +362,8 @@ async def update_router(
             session_pinning=payload.session_pinning,
             native_compaction=payload.native_compaction,
             primary_retries=payload.primary_retries,
-            subscription_providers=payload.subscription_providers,
-            subscription_api_fallback_models=payload.subscription_api_fallback_models,
-            subscription_models=payload.subscription_models,
+            model_sources=payload.model_sources,
+            reset_min_hours=payload.reset_min_hours,
             eval_score_imputation=payload.eval_score_imputation,
             image_capability_filtering=payload.image_capability_filtering,
             allow_long_context=payload.allow_long_context,
@@ -465,7 +461,6 @@ def _router_response_body(item: ModelRouterSummary) -> RouterResponseBody:
             "enabled_models": list(item.enabled_models),
             "model_providers": item.model_providers,
             "providers": list(item.providers),
-            "provider_key_sources": item.provider_key_sources,
             "provider_credential_ids": item.provider_credential_ids,
             "provider_auth": item.provider_auth,
             "zdr": item.zdr,
@@ -482,11 +477,10 @@ def _router_response_body(item: ModelRouterSummary) -> RouterResponseBody:
             "session_pinning": item.session_pinning,
             "native_compaction": item.native_compaction,
             "primary_retries": item.primary_retries,
-            "subscription_providers": list(item.subscription_providers),
-            "subscription_api_fallback_models": list(
-                item.subscription_api_fallback_models
-            ),
-            "subscription_models": list(item.subscription_models),
+            "model_sources": {
+                model: list(sources) for model, sources in item.model_sources.items()
+            },
+            "reset_min_hours": item.reset_min_hours,
             "eval_score_imputation": item.eval_score_imputation,
             "image_capability_filtering": item.image_capability_filtering,
             "allow_long_context": item.allow_long_context,

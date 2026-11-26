@@ -24,6 +24,7 @@ models:
   - id: deepseek-ai/DeepSeek-V4.1-Flash-1017
     thinking: [high]
     provider: opencode-go
+    sources: [plan]
 roles:
   subagent:
     model: deepseek-ai/DeepSeek-V4.1-Flash-1017
@@ -37,10 +38,11 @@ payment:
 | Field | What it sets |
 | --- | --- |
 | `name` | The router's name |
-| `models` | Model IDs, or objects with `thinking` (levels offered; omitted offers all), `provider` (who serves it, when not the default), and `fast` |
+| `models` | Model IDs, or objects with `thinking` (levels offered; omitted offers all), `provider` (who serves it, when not the default), `sources` (where it is served from, in order: `plan`, `reset`, `key`, `managed`; see [Model Sources](/router/configure-provider-keys#model-sources)), and `fast` |
 | `roles` | `main` and `subagent`, each with a fixed `model` and a `prompt` added to its system prompt |
 | `routing` | `session_pinning`, `retries`, and `rules` (your own routing rules) |
 | `payment.allow` | Which of `subscription`, `key`, and `credits` may pay; each model gets the first one available |
+| `reset_min_hours` | Spend a banked reset only when the plan would be out at least this many hours (default 24) |
 | `native_compaction` | Let Codex compact context server-side |
 | `hosted` | Settings only hosted Dari has: `speculative_routing`, `eval_score_imputation`, `allow_long_context`, `image_capability_filtering`, `lease_context`, `selector_image_input`, `output_token_overrides` |
 
@@ -56,4 +58,4 @@ To add an OpenAI-compatible model that isn't in the catalog, open **Models** in 
 
 ## CLI Flags
 
-`dari router create <name>` and `dari router update <router_id>` take flags for most of these settings, such as `--model`, `--provider-credential`, `--managed-key`, `--subscription`, `--subscription-model`, `--api-fallback`, `--main-model`, `--subagent-model`, `--main-prompt`, and `--session-pinning`. On update, list flags replace the current list, and an empty value clears it. A model's `provider` has no flag, so use a spec.
+`dari router create <name>` and `dari router update <router_id>` take flags for most of these settings, such as `--model`, `--provider-credential`, `--managed-key`, `--sources` (repeatable, as `model=plan,reset,key,managed`), `--reset-min-hours`, `--main-model`, `--subagent-model`, `--main-prompt`, and `--session-pinning`. On update, list flags replace the current list, and an empty value clears it. Without `--sources`, `create` serves models of a provider given `--provider-credential` or `--provider-key` from that key, of a provider given `--managed-key` from Dari credits, and the rest from your plans. On update, `--managed-key` without `--sources` moves that provider's models to Dari credits. A model's `provider` has no flag, so use a spec.

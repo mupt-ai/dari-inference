@@ -183,7 +183,6 @@ class OrganizationCredentialResponseBody(BaseModel):
     unavailable_reason: str | None = None
     model_holds: list[SubscriptionModelHoldBody] = Field(default_factory=list)
     subscription_active: bool = False
-    auto_redeem_resets: bool = False
     deleted_at: datetime | None = None
     usage: SubscriptionUsageBody | None = None
 
@@ -284,14 +283,6 @@ class StartSubscriptionOAuthResponseBody(BaseModel):
     authorization_url: str
     expires_at: datetime
     user_code: str | None = None
-
-
-class SetSubscriptionAutoResetPayload(BaseModel):
-    """Let Dari spend a ChatGPT or Claude Code subscription's banked resets, or stop."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    enabled: bool
 
 
 class RenameSubscriptionPayload(BaseModel):

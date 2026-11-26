@@ -9,7 +9,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from agent_host.db import (
     ModelRouter,
     ModelRouterEnabledModel,
-    ModelRouterProviderCredentialBinding,
 )
 from agent_host.domain import generate_prefixed_id
 
@@ -54,19 +53,9 @@ async def create_initial_router(
             provider=config.model_providers[model_id],
             row_index=index,
             fast_mode=False,
+            sources=["managed"],
         )
         for index, model_id in enumerate(config.enabled_models)
-    )
-    session.add_all(
-        ModelRouterProviderCredentialBinding(
-            router_id=router.id,
-            provider=provider,
-            source="managed",
-            credential_id=None,
-            created_at=now,
-            updated_at=now,
-        )
-        for provider in sorted(set(config.model_providers.values()))
     )
     await session.flush()
     return router

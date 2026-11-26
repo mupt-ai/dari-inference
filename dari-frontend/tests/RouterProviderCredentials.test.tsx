@@ -1,7 +1,7 @@
-import { expect, test } from "bun:test";
+import { expect, mock, test } from "bun:test";
+import { renderToStaticMarkup } from "react-dom/server";
 
-import type { RouterModelGroup } from "../src/lib/auth";
-import { initialProviderKeyMode } from "../src/lib/routerProviderCredentials";
+import type { ModelSource, RouterModelGroup } from "../src/lib/auth";
 
 const modelGroups: RouterModelGroup[] = [
   {
@@ -20,33 +20,113 @@ const modelGroups: RouterModelGroup[] = [
   },
 ];
 
-test("initializes router credential mode without inline-secret states", () => {
-  const referenced = {
-    provider_key_sources: { openai: "user" as const },
-    provider_credential_ids: { openai: "cred_openai" },
-  };
-  const legacyDirect = {
-    provider_key_sources: { openai: "user" as const },
-    provider_credential_ids: {},
-  };
-  const managed = {
-    provider_key_sources: { openai: "managed" as const },
-    provider_credential_ids: {},
+test("sends each model's sources, and saved keys only for providers a model lists Key for", async () => {
+  mock.module("@/lib/auth", () => ({ listCredentials: () => new Promise(() => undefined) }));
+  const utils = await import("../src/lib/utils");
+  mock.module("@/lib/utils", () => utils);
+  const routerModels = await import("../src/routes/routerModels");
+  mock.module("@/routes/routerModels", () => routerModels);
+  const providerCredentials = await import("../src/lib/routerProviderCredentials");
+  mock.module("@/lib/routerProviderCredentials", () => providerCredentials);
+  const { useRouterProviderCredentials } = await import(
+    "../src/hooks/useRouterProviderCredentials"
+  );
+  const save = (
+    modelSources?: Record<string, ModelSource[]>,
+    providerCredentialIds: Record<string, string> = {},
+  ) => {
+    let payload: unknown = null;
+    function Probe() {
+      const credentials = useRouterProviderCredentials({
+        organizationId: "org_1",
+        models: ["openai/gpt-5.5"],
+        modelGroups,
+        modelProviders: { "openai/gpt-5.5": "openai" },
+        router: modelSources
+          ? {
+              id: "rtr_1",
+              updated_at: "2026-11-25T00:00:00Z",
+              provider_credential_ids: providerCredentialIds,
+              model_sources: modelSources,
+            }
+          : null,
+      });
+      payload = {
+        model_sources: credentials.modelSources,
+        provider_credential_ids: credentials.providerCredentialIdUpdates,
+        missing: credentials.missingUserKeyProviders,
+      };
+      return null;
+    }
+    renderToStaticMarkup(<Probe />);
+    return payload;
   };
 
-  expect(
-    initialProviderKeyMode("openai", referenced, modelGroups, [
-      "openai/gpt-5.5",
-    ]),
-  ).toBe("existing");
-  expect(
-    initialProviderKeyMode("openai", legacyDirect, modelGroups, [
-      "openai/gpt-5.5",
-    ]),
-  ).toBe("existing");
-  expect(
-    initialProviderKeyMode("openai", managed, modelGroups, [
-      "openai/gpt-5.5",
-    ]),
-  ).toBe("managed");
+  // A new model defaults to its plans, and plans take no saved key.
+  expect(save()).toEqual({
+    model_sources: { "openai/gpt-5.5": ["plan"] },
+    provider_credential_ids: {},
+    missing: [],
+  });
+  expect(save({ "openai/gpt-5.5": ["plan", "managed"] })).toEqual({
+    model_sources: { "openai/gpt-5.5": ["plan", "managed"] },
+    provider_credential_ids: {},
+    missing: [],
+  });
+  expect(save({ "openai/gpt-5.5": ["plan", "key"] })).toEqual({
+    model_sources: { "openai/gpt-5.5": ["plan", "key"] },
+    provider_credential_ids: {},
+    missing: ["openai"],
+  });
+  expect(save({ "openai/gpt-5.5": ["key", "managed"] }, { openai: "cred_openai" })).toEqual({
+    model_sources: { "openai/gpt-5.5": ["key", "managed"] },
+    provider_credential_ids: { openai: "cred_openai" },
+    missing: [],
+  });
+});
+
+test("a custom model defaults to its own key and asks for no saved key", async () => {
+  const { useRouterProviderCredentials } = await import(
+    "../src/hooks/useRouterProviderCredentials"
+  );
+  const customGroups: RouterModelGroup[] = [
+    ...modelGroups,
+    {
+      provider: "acme",
+      provider_label: "Acme",
+      custom: true,
+      models: [
+        {
+          id: "acme/house-model",
+          provider: "acme",
+          display_name: "House Model",
+          cost: { input: 1, output: 2 },
+          credential_id: "cred_acme",
+          custom: true,
+        },
+      ],
+    },
+  ];
+  let payload: unknown = null;
+  function Probe() {
+    const credentials = useRouterProviderCredentials({
+      organizationId: "org_1",
+      models: ["openai/gpt-5.5", "acme/house-model"],
+      modelGroups: customGroups,
+      modelProviders: { "openai/gpt-5.5": "openai", "acme/house-model": "acme" },
+    });
+    payload = {
+      model_sources: credentials.modelSources,
+      provider_credential_ids: credentials.providerCredentialIdUpdates,
+      missing: credentials.missingUserKeyProviders,
+    };
+    return null;
+  }
+  renderToStaticMarkup(<Probe />);
+
+  expect(payload).toEqual({
+    model_sources: { "openai/gpt-5.5": ["plan"], "acme/house-model": ["key"] },
+    provider_credential_ids: {},
+    missing: [],
+  });
 });

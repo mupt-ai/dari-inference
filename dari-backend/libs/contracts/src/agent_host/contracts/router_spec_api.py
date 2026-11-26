@@ -36,6 +36,9 @@ class RouterSpecModelBody(BaseModel):
     provider: str | None = None
     # Prefer this model when a request asks for speed.
     fast: bool = False
+    # Where the model is served from, in order: "plan", "reset", "key", "managed".
+    # Omitted: ["plan"].
+    sources: list[str] | None = None
 
 
 class RouterSpecRoleBody(BaseModel):
@@ -108,6 +111,9 @@ class RouterSpecBody(BaseModel):
 
     name: str = Field(min_length=1, max_length=120)
     models: list[RouterSpecModelBody] = Field(min_length=1)
+    # Spend a banked reset only when a plan would stay out this long.
+    # Omitted: 24.
+    reset_min_hours: int | None = Field(default=None, ge=0)
     roles: RouterSpecRolesBody = Field(default_factory=RouterSpecRolesBody)
     routing: RouterSpecRoutingBody = Field(default_factory=RouterSpecRoutingBody)
     payment: RouterSpecPaymentBody = Field(default_factory=RouterSpecPaymentBody)

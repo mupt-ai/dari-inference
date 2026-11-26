@@ -38,6 +38,7 @@ import {
   prunedOutputTokenOverrides,
   type OutputTokenOverrides,
 } from "@/lib/routerOutputTokenOverrides";
+import { DEFAULT_RESET_MIN_HOURS } from "@/lib/routerProviderCredentials";
 import { errorMessage } from "@/lib/utils";
 import type { AppContext } from "@/routes/AppLayout";
 
@@ -60,6 +61,7 @@ export default function RouterNew() {
   const [fastModels, setFastModels] = useState<string[]>([]);
   const [modelProviders, setModelProviders] = useState<Record<string, string>>({});
   const [primaryRetries, setPrimaryRetries] = useState(1);
+  const [resetMinHours, setResetMinHours] = useState(DEFAULT_RESET_MIN_HOURS);
   const [speculativeRouting, setSpeculativeRouting] = useState(true);
   const [sessionPinning, setSessionPinning] = useState(false);
   const [nativeCompaction, setNativeCompaction] = useState(false);
@@ -84,20 +86,14 @@ export default function RouterNew() {
   const [error, setError] = useState<string | null>(null);
   const models = Object.keys(modelThinkingLevels);
   const {
-    connectedSubscriptionProviders,
     credentials,
     credentialsError,
-    handleApiFallbackModelChange,
+    handleModelSourcesChange,
     handleProviderCredentialChange,
-    handleProviderKeyModeChange,
-    handleProviderSubscriptionChange,
     missingUserKeyProviders,
+    modelSources,
     providerCredentialIds,
     providerCredentialIdUpdates,
-    providerKeyModes,
-    providerKeySources,
-    subscriptionApiFallbackModels,
-    subscriptionProviders,
   } = useRouterProviderCredentials({
     organizationId: ctx.currentOrg.id,
     models,
@@ -112,6 +108,7 @@ export default function RouterNew() {
     setFastModels([]);
     setModelProviders({});
     setPrimaryRetries(1);
+    setResetMinHours(DEFAULT_RESET_MIN_HOURS);
     setSpeculativeRouting(true);
     setSessionPinning(false);
     setNativeCompaction(false);
@@ -200,7 +197,6 @@ export default function RouterNew() {
         enabled_models: models,
         model_providers: modelProviders,
         provider_credential_ids: providerCredentialIdUpdates,
-        provider_key_sources: providerKeySources,
         ...routing,
         model_thinking_levels: modelThinkingLevels,
         model_output_token_overrides: prunedOutputTokenOverrides(
@@ -213,8 +209,8 @@ export default function RouterNew() {
         speculative_routing: speculativeRouting,
         session_pinning: sessionPinning,
         native_compaction: nativeCompaction,
-        subscription_providers: subscriptionProviders,
-        subscription_api_fallback_models: subscriptionApiFallbackModels,
+        model_sources: modelSources,
+        reset_min_hours: resetMinHours,
         eval_score_imputation: evalScoreImputation,
         image_capability_filtering: imageCapabilityFiltering,
         allow_long_context: allowLongContext,
@@ -326,6 +322,8 @@ export default function RouterNew() {
             idPrefix="router-create"
             primaryRetries={primaryRetries}
             onPrimaryRetriesChange={setPrimaryRetries}
+            resetMinHours={resetMinHours}
+            onResetMinHoursChange={setResetMinHours}
             speculativeRouting={speculativeRouting}
             onSpeculativeRoutingChange={setSpeculativeRouting}
             sessionPinning={sessionPinning}
@@ -388,14 +386,9 @@ export default function RouterNew() {
             credentials={credentials}
             credentialsError={credentialsError}
             providerCredentialIds={providerCredentialIds}
-            providerKeyModes={providerKeyModes}
-            onProviderCredentialChange={handleProviderCredentialChange}
-            onProviderKeyModeChange={handleProviderKeyModeChange}
-            subscriptionProviders={subscriptionProviders}
-            connectedSubscriptionProviders={connectedSubscriptionProviders}
-            onProviderSubscriptionChange={handleProviderSubscriptionChange}
-            apiFallbackModels={subscriptionApiFallbackModels}
-            onApiFallbackModelChange={handleApiFallbackModelChange}
+                        onProviderCredentialChange={handleProviderCredentialChange}
+                        modelSources={modelSources}
+            onModelSourcesChange={handleModelSourcesChange}
             missingUserKeyProviders={missingUserKeyProviders}
             missingKeysAction="continue"
             disabled={creating}

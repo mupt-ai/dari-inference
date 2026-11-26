@@ -3,6 +3,7 @@ import type { SubscriptionOAuthProvider } from "@mupt-ai/dari-gateway/providers/
 
 import { authenticateApiKey } from "../auth/api_keys";
 import type { CredentialCipher } from "../credentials/cipher";
+import { candidatesFor, DEFAULT_RESET_MIN_HOURS, type Source } from "@mupt-ai/dari-gateway/models/sources";
 import type { RoutingDb } from "../db/client";
 import { autoroutingAllowed, creditExhausted } from "../store/billing";
 import {
@@ -42,11 +43,11 @@ import {
   parseAwsSigV4,
   providerAuth,
   providerKeys,
+  managedProviderKey,
   providerKeySources,
   ResolveConfigError,
   stored,
   validateCredentialProvider,
-  validateManagedKeySources,
   type StoredCredential,
 } from "./credentials";
 import {
@@ -61,7 +62,6 @@ import {
   prefixEntries,
   publicEvals,
   routerBindings,
-  subscriptionProviders,
   touchCredential,
   usableLinkGrant,
   userLinkPlans,
@@ -128,8 +128,9 @@ const SUBSCRIPTION_OAUTH_PROVIDERS: ReadonlyArray<[string, SubscriptionOAuthProv
 const OAUTH_BY_PROVIDER = new Map(SUBSCRIPTION_OAUTH_PROVIDERS);
 const PROVIDER_BY_OAUTH = new Map(SUBSCRIPTION_OAUTH_PROVIDERS.map(([provider, oauth]) => [oauth as string, provider]));
 const PLAN_PROVIDERS = SUBSCRIPTION_OAUTH_PROVIDERS.map(([provider]) => provider);
-const SUBSCRIPTION_ONLY_PROVIDERS = new Set(["opencode-go", "vercel-token-pass"]);
 const SUBSCRIPTION_CLIENT_HARNESSES = new Map([["anthropic", "claude_code"], ["meta", "muse_code"]]);
+
+type Candidate = [ExecutionConfig, StoredCredential | null];
 
 /** `PersonalSubscriptionUnavailableError` and its Link grant form: a 424. */
 class SubscriptionUnavailable extends Error {
@@ -264,7 +265,6 @@ function linkGrant(row: LinkGrantRow, requested: NonNullable<ResolvePayload["lin
 type RouteReads = {
   bindings: BindingRow[];
   settings: ModelSettingRow[];
-  subscriptionProviders: string[];
   linkPlans: LinkPlanRow[];
 };
 
@@ -273,7 +273,6 @@ async function routeReads(sql: SQL, router: RouterRow, grant: LinkGrant | null):
     // A Dari Link grant is served by its subscriptions and API keys alone.
     bindings: grant === null ? await routerBindings(sql, router.id) : [],
     settings: await modelSettings(sql, router.id),
-    subscriptionProviders: await subscriptionProviders(sql, router.id),
     linkPlans: grant === null ? [] : await userLinkPlans(sql, grant.user_id),
   };
 }
@@ -290,7 +289,6 @@ function linkRoute(grant: LinkGrant): RouterRow {
     role_prompts: null,
     model_thinking_levels: null,
     model_output_token_overrides: null,
-    subscription_excluded_models: null,
     speculative_routing: true,
     session_pinning: false,
     native_compaction: false,
@@ -301,6 +299,7 @@ function linkRoute(grant: LinkGrant): RouterRow {
     lease_context_enabled: true,
     selector_image_input_enabled: true,
     zdr: false,
+    reset_min_hours: DEFAULT_RESET_MIN_HOURS,
   };
 }
 
@@ -317,7 +316,6 @@ type Principal = {
 
 type PlanResolution = { credential: StoredCredential | null; heldModels: Set<string> };
 
-type Candidate = [ExecutionConfig, StoredCredential | null];
 
 async function resolvedRouter(
   deps: ResolveDeps,
@@ -329,7 +327,7 @@ async function resolvedRouter(
   const grant = principal.grant;
   const codexBackendUrl = deps.env.CODEX_BACKEND_URL?.trim() || CHATGPT_BACKEND_URL;
 
-  let credentials = grant !== null ? new Map<string, StoredCredential>() : await routerCredentials(deps, router, reads.bindings);
+  let credentials = grant !== null ? new Map<string, StoredCredential>() : await routerCredentials(deps, reads.bindings);
   const settings = reads.settings;
   let enabledModels = settings.map((row) => row.model_id);
   let modelProviders: Record<string, string> = Object.fromEntries(settings.map((row) => [row.model_id, row.provider]));
@@ -371,11 +369,12 @@ async function resolvedRouter(
   let modelConfigs = await withLiveGatewayPrices(await db.run((sql) =>
     routerModelExecutionConfigs(sql, enabledModels, { organizationId: router.organization_id, modelProviders })));
   let routableModels = enabledModels.filter((model) => model in modelConfigs);
-  const subscriptionProviderSet = new Set(reads.subscriptionProviders);
-  const apiFallback = new Set(settings.filter((row) => row.api_fallback).map((row) => row.model_id));
-  const apiCredentialModels = new Set(
-    router.subscription_excluded_models === null || grant !== null ? [] : router.subscription_excluded_models,
-  );
+  const sourcesFor = new Map(settings.map((row) => [row.model_id, row.sources]));
+  // A Claude or Muse Code subscription serves only its own client.
+  const servesClient = (planProvider: string): boolean => {
+    const required = SUBSCRIPTION_CLIENT_HARNESSES.get(planProvider);
+    return required === undefined || required === principal.clientHarness;
+  };
   const grantedKinds = new Set(granted.map((record) => record.oauth_provider));
   const grantedKeyProviders = new Set(grantedKeys.map((record) => record.provider ?? ""));
   const planOfferings = modelOfferingExecutionConfigs(routableModels, PLAN_PROVIDERS);
@@ -407,39 +406,46 @@ async function resolvedRouter(
   // credential here.
   const gatewayOnly = new Set<string>();
   const candidates = new Map<string, Candidate[]>();
+  const modelSources = new Map<string, Source[]>();
   for (const model of routableModels) {
     const config = modelConfigs[model]!;
     let offered = planOfferings.get(model) ?? new Map<string, ExecutionConfig>();
     if (grant !== null) {
       offered = new Map([...offered].filter(([planProvider]) => grantedKinds.has(OAUTH_BY_PROVIDER.get(planProvider)!)));
     }
-    const served = offered.size > 0 && (
-      grant !== null || (subscriptionProviderSet.has(config.provider) && !apiCredentialModels.has(model))
-    );
-    const modelCandidates: Candidate[] = [];
-    let ownPlanClientLimited = false;
-    for (const [planProvider, planConfig] of served ? offered : []) {
-      // A Claude or Muse Code subscription serves only its own client.
-      const requiredHarness = SUBSCRIPTION_CLIENT_HARNESSES.get(planProvider);
-      if (requiredHarness !== undefined && principal.clientHarness !== requiredHarness) {
-        ownPlanClientLimited ||= planProvider === config.provider;
-        continue;
-      }
-      const credential = await planFor(planProvider, model);
-      if (credential !== null) {
-        modelCandidates.push([
-          modelConfigForOauth(planConfig, new Map([[planProvider, OAUTH_BY_PROVIDER.get(planProvider)!]]), codexBackendUrl),
-          credential,
-        ]);
-      }
+    // A Link grant serves its plans, then its keys; a router model its own sources.
+    let sources: Source[] = sourcesFor.get(model) ?? [];
+    // A grant's keys are the user's own: "key".
+    // A custom model's key is its own catalog credential, no binding needed.
+    let hasKey = credentials.has(config.provider) || config.credential_id !== null;
+    if (grant !== null) {
+      sources = ["plan", "key"];
+      hasKey = grantedKeyProviders.has(config.provider);
     }
-    const api = grant !== null
-      ? grantedKeyProviders.has(config.provider)
-      : !SUBSCRIPTION_ONLY_PROVIDERS.has(config.provider) && (
-        !served || (credentials.has(config.provider) && (apiFallback.has(model) || ownPlanClientLimited))
-      );
-    if (api) modelCandidates.push([config, null]);
-    if (modelCandidates.length === 0 && served
+    modelSources.set(model, sources);
+    const planOptions = [...offered].map(([planProvider, planConfig]) => ({
+      servesClient: servesClient(planProvider),
+      candidate: async (): Promise<Candidate | null> => {
+        const credential = await planFor(planProvider, model);
+        if (credential === null) return null;
+        const oauth = new Map([[planProvider, OAUTH_BY_PROVIDER.get(planProvider)!]]);
+        return [modelConfigForOauth(planConfig, oauth, codexBackendUrl), credential];
+      },
+    }));
+    const modelCandidates = await candidatesFor(sources, planOptions, {
+      // The router's saved key: its credential travels per provider.
+      key: async (): Promise<Candidate | null> => {
+        if (!hasKey) return null;
+        return [config, null];
+      },
+      // Dari's managed key, billed to the organization's credits.
+      managed: async (): Promise<Candidate | null> => {
+        const managedKey = config.supports_managed_key ? managedProviderKey(config.provider, deps.env) : null;
+        if (managedKey === null) return null;
+        return [config, stored("managed", { key: managedKey })];
+      },
+    });
+    if (modelCandidates.length === 0 && sources.includes("plan")
       && [...offered.keys()].some((planProvider) => gatewayKinds.has(OAUTH_BY_PROVIDER.get(planProvider)!))) {
       modelCandidates.push([config, null]);
       gatewayOnly.add(model);
@@ -470,9 +476,9 @@ async function resolvedRouter(
     throw new SubscriptionUnavailable(
       "personal_subscription_unavailable",
       "Your personal subscription is unavailable for every model "
-        + "on this router, and none falls back to the API. Reconnect "
+        + "on this router, and none falls back to a key. Reconnect "
         + "it or mark it available at https://app.dari.dev/credentials, "
-        + "or turn on API fallback for a model on the router.",
+        + "or add Key or Managed to a model's sources on the router.",
     );
   }
   // Dropped models must not reach custom rules, prices, or prefix hits.
@@ -497,7 +503,6 @@ async function resolvedRouter(
   credentials = new Map([...credentials, ...customCredentials]);
   // Only the router's API credentials: every plan travels per model.
   let active = credentialsForProviders(credentials, apiProviders);
-  validateManagedKeySources(active, modelConfigs);
   active = await referencedCredentials(deps, router.organization_id, active, new Set(customCredentials.keys()));
   const modelThinkingLevels = normalizeThinkingLevels(routableModels, modelConfigs, router.model_thinking_levels);
   const apiModelConfigs = modelConfigsForCredentials(modelConfigs, active, codexBackendUrl);
@@ -518,11 +523,14 @@ async function resolvedRouter(
     average_output_tokens: mergedAverageOutputTokens(config.average_output_tokens, outputOverrides[model]),
   });
 
-  const providerCredentials: Record<string, Record<string, string | null>> = {};
+  const providerCredentials: Record<string, Record<string, string | boolean | null>> = {};
   const modelFallbacks: Record<string, unknown[]> = {};
+  const managedKeys: Record<string, string> = {};
   for (const [model, list] of executionCandidates) {
     const first = list[0]![1];
-    if (first !== null) {
+    if (first !== null && first.source === "managed") {
+      providerCredentials[model] = { apiKey: first.key, managed: true };
+    } else if (first !== null) {
       providerCredentials[model] = {
         apiKey: first.key,
         subscription: first.oauth_provider,
@@ -530,10 +538,14 @@ async function resolvedRouter(
       };
     }
     if (list.length > 1) {
-      modelFallbacks[model] = list.slice(1).map(([config, credential]) => ({
-        config: modelConfigBody(resolvedConfig(model, config)),
-        subscription: credential === null ? null : credential.oauth_provider,
-      }));
+      modelFallbacks[model] = list.slice(1).map(([config, credential]) => {
+        const body = modelConfigBody(resolvedConfig(model, config));
+        if (credential !== null && credential.source === "managed") {
+          managedKeys[config.provider] = credential.key!;
+          return { config: body, managed: true };
+        }
+        return { config: body, subscription: credential === null ? null : credential.oauth_provider };
+      });
     }
   }
   const { evals, prefixHits, exhausted, autorouting } = await db.run(async (sql) => ({
@@ -548,11 +560,14 @@ async function resolvedRouter(
     api_key_id: principal.apiKeyId,
     attributed_user_id: principal.attributedUserId,
     enabled_models: routableModels,
-    provider_keys: providerKeys(active, deps.env),
+    provider_keys: providerKeys(active),
     provider_auth: providerAuth(active),
     provider_key_sources: providerKeySources(active),
     provider_credentials: providerCredentials,
     model_fallbacks: modelFallbacks,
+    managed_keys: managedKeys,
+    model_sources: Object.fromEntries(routableModels.map((model) => [model, modelSources.get(model) ?? []])),
+    reset_min_hours: router.reset_min_hours,
     link_grant_id: grant?.id ?? null,
     link_models: grant !== null ? routableModels : null,
     link_key_credential_ids: grant !== null ? linkKeyCredentialIds : null,
@@ -599,19 +614,11 @@ function subscriptionModelProvider(record: { oauth_provider: string | null }): s
   return PROVIDER_BY_OAUTH.get(record.oauth_provider ?? "") ?? "";
 }
 
-/** `_provider_credentials`: the router's bindings, or managed keys for its providers when it has none. */
-async function routerCredentials(
-  deps: ResolveDeps,
-  router: RouterRow,
-  bindings: BindingRow[],
-): Promise<Map<string, StoredCredential>> {
-  if (bindings.length === 0) return new Map(router.provider_names.map((provider) => [provider, stored("managed")]));
+/** The router's saved keys: its `credential` bindings (other bindings are not keys). */
+async function routerCredentials(deps: ResolveDeps, bindings: BindingRow[]): Promise<Map<string, StoredCredential>> {
   const credentials = new Map<string, StoredCredential>();
   for (const binding of bindings) {
-    if (binding.source === "managed" || binding.source === "subscription") {
-      credentials.set(binding.provider, stored(binding.source));
-      continue;
-    }
+    if (binding.source !== "credential") continue;
     if (binding.credential === null || binding.credential.deleted) {
       throw new ResolveConfigError(`Selected credential for ${providerLabel(binding.provider)} is unavailable.`);
     }

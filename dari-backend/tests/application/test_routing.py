@@ -67,7 +67,6 @@ from agent_host.contracts import (
 )
 from agent_host.db import (
     ModelRouterEnabledModel,
-    ModelRouterProviderCredentialBinding,
     OrganizationCredential,
     RoutingModelCatalogEntry as RoutingModelCatalogRecord,
     metadata,
@@ -77,8 +76,6 @@ from agent_host.execution import (
 )
 
 NOW = datetime(2026, 6, 1, tzinfo=UTC)
-
-
 
 
 class _FakeManagedKeyResolver:
@@ -160,14 +157,6 @@ def _services(
     )
 
 
-
-
-
-
-
-
-
-
 async def test_model_router_client_key_is_unique_per_active_organization() -> None:
     engine, session_factory = await _build_sqlite_engine_and_factory()
     organization_service, router_service = _services()
@@ -242,10 +231,6 @@ async def test_model_router_client_key_is_unique_per_active_organization() -> No
             assert replacement.id != created.id
     finally:
         await engine.dispose()
-
-
-
-
 
 
 @pytest.mark.asyncio
@@ -379,7 +364,7 @@ async def test_delete_custom_router_model_prunes_org_router_links() -> None:
                 name="Custom Delete Router",
                 enabled_models=["acme/qwen3-delete"],
                 provider_keys={},
-                provider_key_sources={"acme": "user"},
+                # No saved key: a custom model's key comes with its entry.
                 routing_strategy="custom",
                 custom_config={
                     "rules": [
@@ -398,7 +383,6 @@ async def test_delete_custom_router_model_prunes_org_router_links() -> None:
                 name="Mixed Custom Delete Router",
                 enabled_models=["acme/qwen3-delete", "acme/qwen3-keep"],
                 provider_keys={},
-                provider_key_sources={"acme": "user"},
                 routing_strategy="custom",
                 role_models={
                     "main": "acme/qwen3-keep",
@@ -493,18 +477,6 @@ async def test_builtin_catalog_ignores_legacy_global_database_rows() -> None:
         await engine.dispose()
 
 
-
-
-
-
-
-
-
-
-
-
-
-
 @pytest.mark.asyncio
 async def test_model_router_service_stores_fast_mode_on_enabled_model_link() -> None:
     engine, session_factory = await _build_sqlite_engine_and_factory()
@@ -578,120 +550,86 @@ async def test_model_router_service_stores_fast_mode_on_enabled_model_link() -> 
         await engine.dispose()
 
 
-
-
-
-
-
-
-
-
 @pytest.mark.asyncio
-async def test_model_router_service_rejects_provider_key_with_managed_source() -> None:
+async def test_managed_source_needs_a_dari_managed_key() -> None:
     engine, session_factory = await _build_sqlite_engine_and_factory()
-    organization_service, router_service = _services(
-        {"OPENAI_API_KEY": "managed-openai"}
-    )
+    model = "openai/gpt-5.6-sol"
     try:
-        async with session_factory() as session:
-            bootstrapped = await organization_service.bootstrap_user(
-                session,
-                BootstrapUserRequest(
-                    supabase_user_id="sup_router_managed_conflict",
-                    email="router-managed-conflict@example.test",
-                    display_name="Router Managed Conflict",
-                ),
-            )
-            with pytest.raises(ValueError, match="must be omitted"):
-                await router_service.create_router(
+        for keys, ok in (({"OPENAI_API_KEY": "managed-openai"}, True), ({}, False)):
+            organization_service, router_service = _services(keys)
+            async with session_factory() as session:
+                bootstrapped = await organization_service.bootstrap_user(
                     session,
-                    bootstrapped.organizations[0].id,
-                    user_id=bootstrapped.user_id,
-                    name="Managed Router",
-                    enabled_models=["openai/gpt-5.6-sol"],
-                    provider_keys={"openai": "sk-user-openai"},
-                    provider_key_sources={"openai": "managed"},
+                    BootstrapUserRequest(
+                        supabase_user_id=f"sup_router_managed_{ok}",
+                        email=f"router-managed-{ok}@example.test",
+                        display_name="Router Managed",
+                    ),
                 )
+
+                async def create() -> ModelRouterSummary:
+                    return await router_service.create_router(
+                        session,
+                        bootstrapped.organizations[0].id,
+                        user_id=bootstrapped.user_id,
+                        name="Managed Router",
+                        enabled_models=[model],
+                        provider_keys={},
+                        model_sources={model: ["managed"]},
+                    )
+
+                if not ok:
+                    with pytest.raises(ValueError, match="Dari-managed key"):
+                        await create()
+                    continue
+                router = await create()
+                assert router.model_sources == {model: ["managed"]}
+                # Dari's key is no saved key: nothing is bound.
+                assert router.providers == ()
     finally:
         await engine.dispose()
 
 
 @pytest.mark.asyncio
-async def test_model_router_service_rejects_missing_managed_provider_key() -> None:
-    engine, session_factory = await _build_sqlite_engine_and_factory()
-    organization_service, router_service = _services({})
-    try:
-        async with session_factory() as session:
-            bootstrapped = await organization_service.bootstrap_user(
-                session,
-                BootstrapUserRequest(
-                    supabase_user_id="sup_router_missing_managed",
-                    email="router-missing-managed@example.test",
-                    display_name="Router Missing Managed",
-                ),
-            )
-            with pytest.raises(ValueError, match="Dari-managed OpenAI"):
-                await router_service.create_router(
-                    session,
-                    bootstrapped.organizations[0].id,
-                    user_id=bootstrapped.user_id,
-                    name="Managed Router",
-                    enabled_models=["openai/gpt-5.6-sol"],
-                    provider_keys={},
-                    provider_key_sources={"openai": "managed"},
-                )
-    finally:
-        await engine.dispose()
-
-
-@pytest.mark.asyncio
-async def test_model_router_service_provider_source_validation_edges() -> None:
+async def test_key_source_needs_a_saved_key() -> None:
     engine, session_factory = await _build_sqlite_engine_and_factory()
     organization_service, router_service = _services()
+    model = "openai/gpt-5.6-sol"
     try:
         async with session_factory() as session:
             bootstrapped = await organization_service.bootstrap_user(
                 session,
                 BootstrapUserRequest(
-                    supabase_user_id="sup_router_source_edges",
-                    email="router-source-edges@example.test",
-                    display_name="Router Source Edges",
+                    supabase_user_id="sup_router_key_source",
+                    email="router-key-source@example.test",
+                    display_name="Router Key Source",
                 ),
             )
             organization_id = bootstrapped.organizations[0].id
-            source_error_cases = [
-                (
-                    {"bad": "managed"},
-                    "do not match any enabled model",
-                ),
-                ({"openai": 123}, "must be 'user' or 'managed'"),
-                ({"openai": "bad"}, "must be 'user' or 'managed'"),
-            ]
-            for provider_key_sources, message in source_error_cases:
-                with pytest.raises(ValueError, match=message):
-                    await router_service.create_router(
-                        session,
-                        organization_id,
-                        user_id=bootstrapped.user_id,
-                        name="Router",
-                        enabled_models=["openai/gpt-5.6-sol"],
-                        provider_keys={},
-                        provider_key_sources=provider_key_sources,
-                    )
 
-            router = await router_service.create_router(
-                session,
-                organization_id,
-                user_id=bootstrapped.user_id,
-                name="Router",
-                enabled_models=["openai/gpt-5.6-sol"],
-                provider_keys={"openai": "sk-openai"},
-            )
-            assert router.provider_key_sources == {"openai": "user"}
+            async def create(**kwargs: object) -> ModelRouterSummary:
+                return await router_service.create_router(
+                    session,
+                    organization_id,
+                    user_id=bootstrapped.user_id,
+                    name="Router",
+                    enabled_models=[model],
+                    **{
+                        "provider_keys": {},
+                        "model_sources": {model: ["key"]},
+                        **kwargs,
+                    },
+                )
+
+            with pytest.raises(ValueError, match="is required"):
+                await create()
+            with pytest.raises(ValueError, match="do not match any enabled model"):
+                await create(provider_keys={"bad": "sk-bad", "openai": "sk-openai"})
+            router = await create(provider_keys={"openai": "sk-openai"})
+            assert router.providers == ("openai",)
+            assert set(router.provider_credential_ids) == {"openai"}
     finally:
         await engine.dispose()
-
-
 
 
 @pytest.mark.asyncio
@@ -749,7 +687,7 @@ async def test_model_router_service_validation_edges() -> None:
                     enabled_models=["openai/gpt-5.6-sol"],
                     provider_keys={"bad": "sk-bad"},
                 )
-            with pytest.raises(ValueError, match="At least one provider key"):
+            with pytest.raises(ValueError, match="is required"):
                 await router_service.create_router(
                     session,
                     organization_id,
@@ -757,6 +695,7 @@ async def test_model_router_service_validation_edges() -> None:
                     name="Router",
                     enabled_models=["openai/gpt-5.6-sol"],
                     provider_keys={"openai": ""},
+                    model_sources={"openai/gpt-5.6-sol": ["key"]},
                 )
             with pytest.raises(
                 ValueError,
@@ -796,6 +735,7 @@ async def test_model_router_service_validation_edges() -> None:
                     name="Router",
                     enabled_models=["anthropic/claude-sonnet-5"],
                     provider_keys={"anthropic": ""},
+                    model_sources={"anthropic/claude-sonnet-5": ["key"]},
                 )
     finally:
         await engine.dispose()
@@ -999,8 +939,6 @@ def test_normalize_model_output_token_overrides_never_fails_on_stored_garbage() 
         current={"openai/gpt-5.6-sol": {"off": 5, " OFF ": 9}},
         **kwargs,
     ) == {"openai/gpt-5.6-sol": {"off": 5}}
-
-
 
 
 def test_stored_custom_router_config_applies_catalog_thinking_level_aliases() -> None:
@@ -1464,74 +1402,34 @@ def test_custom_router_config_from_storage_defaults_legacy_targets_to_auto() -> 
     }
 
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 @pytest.mark.asyncio
-async def test_router_subscription_settings_validate_and_persist() -> None:
+async def test_router_model_sources_validate_and_persist() -> None:
     engine, session_factory = await _build_sqlite_engine_and_factory()
     organization_service, router_service = _services()
-    models = [
-        "anthropic/claude-opus-5",
-        "anthropic/claude-sonnet-5",
-        "openai/gpt-5.6-luna",
-    ]
+    opus = "anthropic/claude-opus-5"
+    sonnet = "anthropic/claude-sonnet-5"
+    luna = "openai/gpt-5.6-luna"
+    models = [opus, sonnet, luna]
     keys = {"anthropic": "sk-ant", "openai": "sk-openai"}
     try:
         async with session_factory() as session:
             bootstrapped = await organization_service.bootstrap_user(
                 session,
                 BootstrapUserRequest(
-                    supabase_user_id="sup_router_sub_settings",
-                    email="router-sub-settings@example.test",
-                    display_name="Router Subscription Settings",
+                    supabase_user_id="sup_router_sources",
+                    email="router-sources@example.test",
+                    display_name="Router Sources",
                 ),
             )
             organization_id = bootstrapped.organizations[0].id
             user_id = bootstrapped.user_id
 
             invalid: list[tuple[dict[str, object], str]] = [
-                (
-                    {"subscription_providers": ["fireworks"]},
-                    "has no enabled models",
-                ),
-                (
-                    {
-                        "enabled_models": ["anthropic/claude-opus-5"],
-                        "provider_keys": {"anthropic": "sk-ant"},
-                        "subscription_providers": ["openai"],
-                    },
-                    "has no enabled models",
-                ),
-                (
-                    {
-                        "subscription_providers": ["anthropic"],
-                        "subscription_api_fallback_models": ["openai/gpt-5.6-luna"],
-                    },
-                    "is not served by a subscription",
-                ),
-                (
-                    {
-                        "subscription_providers": ["anthropic"],
-                        "subscription_api_fallback_models": [
-                            "anthropic/claude-haiku-4-5"
-                        ],
-                    },
-                    "must be one of the router's enabled models",
-                ),
+                ({"model_sources": {opus: ["plan", "plan"]}}, "listed twice"),
+                ({"model_sources": {opus: ["api"]}}, "Unknown source"),
+                ({"model_sources": {opus: ["key", "reset"]}}, "right after plan"),
+                ({"model_sources": {"x/y": ["plan"]}}, "enabled models"),
+                ({"reset_min_hours": -1}, "at least 0"),
             ]
             for overrides, message in invalid:
                 with pytest.raises(ValueError, match=message):
@@ -1539,7 +1437,7 @@ async def test_router_subscription_settings_validate_and_persist() -> None:
                         session,
                         organization_id,
                         user_id=user_id,
-                        name="Invalid Subscription Router",
+                        name="Invalid Sources Router",
                         **{
                             "enabled_models": models,
                             "provider_keys": keys,
@@ -1551,44 +1449,31 @@ async def test_router_subscription_settings_validate_and_persist() -> None:
                 session,
                 organization_id,
                 user_id=user_id,
-                name="Subscription Settings Router",
+                name="Sources Router",
                 enabled_models=models,
                 provider_keys=keys,
-                subscription_providers=["openai", "anthropic"],
-                subscription_api_fallback_models=[
-                    "openai/gpt-5.6-luna",
-                    "anthropic/claude-opus-5",
-                ],
+                model_sources={opus: ["plan", "reset", "key"], luna: ["key"]},
             )
-            assert created.subscription_providers == ("anthropic", "openai")
-            # Fallback models follow the router's enabled-model order.
-            assert created.subscription_api_fallback_models == (
-                "anthropic/claude-opus-5",
-                "openai/gpt-5.6-luna",
-            )
-            # The API credential behind each subscription is unchanged.
-            assert created.provider_key_sources == {
-                "anthropic": "user",
-                "openai": "user",
+            # A model left out gets the plan; lists keep their order.
+            assert created.model_sources == {
+                opus: ["plan", "reset", "key"],
+                sonnet: ["plan"],
+                luna: ["key"],
             }
-            bindings = await session.scalars(
-                select(ModelRouterProviderCredentialBinding).where(
-                    ModelRouterProviderCredentialBinding.router_id == created.id
+            assert created.reset_min_hours == 24
+            assert created.providers == ("anthropic", "openai")
+
+            rows = list(
+                await session.scalars(
+                    select(ModelRouterEnabledModel).where(
+                        ModelRouterEnabledModel.router_id == created.id
+                    )
                 )
             )
-            assert {binding.provider: binding.subscription for binding in bindings} == {
-                "anthropic": True,
-                "openai": True,
-            }
-            enabled = await session.scalars(
-                select(ModelRouterEnabledModel).where(
-                    ModelRouterEnabledModel.router_id == created.id
-                )
-            )
-            assert {row.model_id: row.subscription_api_fallback for row in enabled} == {
-                "anthropic/claude-opus-5": True,
-                "anthropic/claude-sonnet-5": False,
-                "openai/gpt-5.6-luna": True,
+            assert {row.model_id: row.sources for row in rows} == {
+                opus: ["plan", "reset", "key"],
+                sonnet: ["plan"],
+                luna: ["key"],
             }
 
             async def update(**kwargs: object) -> ModelRouterSummary:
@@ -1601,117 +1486,46 @@ async def test_router_subscription_settings_validate_and_persist() -> None:
                     **{"enabled_models": models, "provider_keys": {}, **kwargs},
                 )
 
-            # Omitted fields keep their stored values.
-            kept = await update(fast_models=[])
-            assert kept.subscription_providers == created.subscription_providers
-            assert (
-                kept.subscription_api_fallback_models
-                == created.subscription_api_fallback_models
-            )
-            listed = await router_service.list_routers(
-                session, organization_id, user_id=user_id
-            )
-            assert next(
-                item for item in listed if item.id == created.id
-            ).subscription_providers == ("anthropic", "openai")
-
-            # Removing OpenAI's only model drops its subscription and fallback.
-            pruned = await update(enabled_models=models[:2])
-            assert pruned.subscription_providers == ("anthropic",)
-            assert pruned.subscription_api_fallback_models == (
-                "anthropic/claude-opus-5",
-            )
-
-            # An explicit empty list clears only that field.
-            no_fallback = await update(
-                enabled_models=models[:2], subscription_api_fallback_models=[]
-            )
-            assert no_fallback.subscription_providers == ("anthropic",)
-            assert no_fallback.subscription_api_fallback_models == ()
-
-            restored = await update(
-                enabled_models=models[:2],
-                subscription_api_fallback_models=["anthropic/claude-sonnet-5"],
-            )
-            assert restored.subscription_api_fallback_models == (
-                "anthropic/claude-sonnet-5",
-            )
-            # Leaving the subscription takes its models' API fallback with it.
-            cleared = await update(enabled_models=models[:2], subscription_providers=[])
-            assert cleared.subscription_providers == ()
-            assert cleared.subscription_api_fallback_models == ()
+            # Omitted sources are kept; a newly enabled model gets the plan.
+            kept = await update(enabled_models=[opus, luna], reset_min_hours=6)
+            assert kept.model_sources == {opus: ["plan", "reset", "key"], luna: ["key"]}
+            assert kept.reset_min_hours == 6
+            readded = await update(model_sources={luna: ["plan", "key"]})
+            assert readded.model_sources == {
+                opus: ["plan", "reset", "key"],
+                sonnet: ["plan"],
+                luna: ["plan", "key"],
+            }
+            assert readded.reset_min_hours == 6
     finally:
         await engine.dispose()
 
 
-
-
-@pytest.mark.parametrize(
-    "plan_provider",
-    ["opencode-go", "vercel-token-pass"],
-)
-def test_flat_plans_are_always_served_by_their_subscription_without_api_fallback(
-    plan_provider: str,
-) -> None:
-    from agent_host.application.routing import (
-        _normalize_subscription_api_fallback_models,
-        _normalize_subscription_providers,
-    )
-
-    providers = ("fireworks", plan_provider)
-    assert _normalize_subscription_providers(None, providers=providers) == (
-        plan_provider,
-    )
-    assert _normalize_subscription_providers([], providers=providers) == (
-        plan_provider,
-    )
-    assert _normalize_subscription_providers(None, providers=("fireworks",)) == ()
-    with pytest.raises(ValueError, match="no API credential"):
-        _normalize_subscription_api_fallback_models(
-            ["zai-org/GLM-5.3"],
-            models=("zai-org/GLM-5.3",),
-            model_providers={"zai-org/GLM-5.3": plan_provider},
-            subscription_served=("zai-org/GLM-5.3",),
-        )
-
-
-def test_grok_plans_are_chosen_and_fall_back_to_the_xai_api() -> None:
-    from agent_host.application.routing import (
-        _normalize_subscription_api_fallback_models,
-        _normalize_subscription_providers,
-    )
-
-    providers = ("openai", "xai")
-    # Unlike a flat plan, a Grok plan serves only when chosen.
-    assert _normalize_subscription_providers(None, providers=providers) == ()
-    assert _normalize_subscription_providers(["xai"], providers=providers) == ("xai",)
-    assert _normalize_subscription_api_fallback_models(
-        ["xai/grok-4.7"],
-        models=("xai/grok-4.7",),
-        model_providers={"xai/grok-4.7": "xai"},
-        subscription_served=("xai/grok-4.7",),
-    ) == ("xai/grok-4.7",)
-
-
-
-
-
-
-def test_subscription_providers_accept_any_provider_a_plan_serves() -> None:
-    from agent_host.application.routing import (
-        model_plan_providers,
-        subscription_capable_providers,
-    )
-
-    assert model_plan_providers("moonshotai/Kimi-K3") == (
-        "opencode-go",
-        "vercel-token-pass",
-    )
-    assert model_plan_providers("google/gemini-4-neon") == ()
-    assert subscription_capable_providers(
-        {
-            "google/gemini-4-neon": "google",
-            "moonshotai/Kimi-K3": "fireworks",
-            "deepseek-ai/DeepSeek-V4-Pro-0813": "fireworks",
-        }
-    ) == {"fireworks"}
+@pytest.mark.asyncio
+async def test_plan_only_router_needs_no_provider_keys() -> None:
+    engine, session_factory = await _build_sqlite_engine_and_factory()
+    organization_service, router_service = _services()
+    models = ["anthropic/claude-opus-5", "openai/gpt-5.6-luna"]
+    try:
+        async with session_factory() as session:
+            bootstrapped = await organization_service.bootstrap_user(
+                session,
+                BootstrapUserRequest(
+                    supabase_user_id="sup_plan_only",
+                    email="plan-only@example.test",
+                    display_name="Plan Only",
+                ),
+            )
+            created = await router_service.create_router(
+                session,
+                bootstrapped.organizations[0].id,
+                user_id=bootstrapped.user_id,
+                name="Plan Only Router",
+                enabled_models=models,
+                provider_keys={},
+                model_sources={},
+            )
+            assert created.model_sources == {model: ["plan"] for model in models}
+            assert created.providers == ()
+    finally:
+        await engine.dispose()

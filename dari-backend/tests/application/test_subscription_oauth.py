@@ -739,64 +739,6 @@ async def test_resolver_requires_oauth_client_and_matching_metadata() -> None:
 
 
 @pytest.mark.asyncio
-async def test_auto_redeem_resets_is_a_chatgpt_and_claude_code_setting() -> None:
-    engine, factory = await build_database()
-    cipher = InsecureTestCredentialCipher()
-    credentials = OrganizationCredentialService(
-        cipher=cipher, key_checker=StaticProviderKeyChecker()
-    )
-    try:
-        async with factory() as session:
-            for provider in SubscriptionOAuthProvider:
-                credential = subscription_credential(provider)
-                await credentials.upsert_oauth_credential(
-                    session,
-                    "org_123",
-                    name=f"{provider.value.upper()}_OAUTH_TOKEN",
-                    credential=credential,
-                    encrypted_value=await cipher.encrypt(
-                        serialize_subscription_oauth_credential(credential)
-                    ),
-                    user_id="usr_owner",
-                )
-            enabled = await credentials.set_auto_redeem_resets(
-                session,
-                "org_123",
-                "OPENAI_CODEX_OAUTH_TOKEN",
-                user_id="usr_owner",
-                enabled=True,
-            )
-            assert enabled.auto_redeem_resets is True
-            assert enabled.subscription_active is True
-            claude = await credentials.set_auto_redeem_resets(
-                session,
-                "org_123",
-                "ANTHROPIC_CLAUDE_CODE_OAUTH_TOKEN",
-                user_id="usr_owner",
-                enabled=True,
-            )
-            assert claude.auto_redeem_resets is True
-            with pytest.raises(ValueError):
-                await credentials.set_auto_redeem_resets(
-                    session,
-                    "org_123",
-                    "META_MUSE_OAUTH_TOKEN",
-                    user_id="usr_owner",
-                    enabled=True,
-                )
-            with pytest.raises(OrganizationCredentialNotFoundError):
-                await credentials.set_auto_redeem_resets(
-                    session,
-                    "org_123",
-                    "OPENAI_CODEX_OAUTH_TOKEN",
-                    user_id="usr_admin",
-                    enabled=True,
-                )
-    finally:
-        await engine.dispose()
-
-
-@pytest.mark.asyncio
 async def test_reconnecting_another_account_clears_the_previous_hold() -> None:
     engine, factory = await build_database()
     cipher = InsecureTestCredentialCipher()
@@ -822,11 +764,8 @@ async def test_reconnecting_another_account_clears_the_previous_hold() -> None:
                     reconnect_name=name if reconnect else None,
                 )
 
-        async def hold_and_enable() -> None:
+        async def hold() -> None:
             async with factory() as session:
-                await credentials.set_auto_redeem_resets(
-                    session, "org_123", name, user_id="usr_owner", enabled=True
-                )
                 await hold_subscription(
                     session,
                     user_id="usr_owner",
@@ -835,20 +774,20 @@ async def test_reconnecting_another_account_clears_the_previous_hold() -> None:
                     reason="weekly limit",
                 )
 
-        async def state() -> tuple[bool, bool]:
+        async def held() -> bool:
             async with factory() as session:
                 (record,) = await live_user_subscriptions(
                     session, user_id="usr_owner", provider=provider
                 )
-                return record.unavailable_until is not None, record.auto_redeem_resets
+                return record.unavailable_until is not None
 
         await connect("a@example.test", reconnect=False)
-        await hold_and_enable()
-        # The same account keeps its hold and setting.
+        await hold()
+        # The same account keeps its hold.
         await connect("a@example.test", reconnect=True)
-        assert await state() == (True, True)
+        assert await held() is True
         await connect("b@example.test", reconnect=True)
-        assert await state() == (False, False)
+        assert await held() is False
     finally:
         await engine.dispose()
 
