@@ -297,7 +297,7 @@ class OrganizationCredentialOAuthService:
             ):
                 raise SubscriptionAccountConnectedError(
                     f"This {label} account is already connected on {row.gateway_name}. "
-                    "Move it to Dari there with `dari accounts subscription move`, "
+                    "Run `dari accounts subscription connect` there again and choose Move, "
                     "or disconnect it there first."
                 )
 

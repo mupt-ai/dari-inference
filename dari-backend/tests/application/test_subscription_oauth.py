@@ -1116,7 +1116,7 @@ async def test_an_account_on_one_of_the_users_computers_is_refused_on_dari() -> 
         # Emails match case-insensitively; the message names the computer.
         with pytest.raises(
             SubscriptionAccountConnectedError,
-            match=r"already connected on Laptop\. Move it to Dari there with `dari accounts subscription move`",
+            match=r"already connected on Laptop\. Run `dari accounts subscription connect` there again and choose Move",
         ):
             await connect("A@example.test")
         # Another user's computer does not hold this user's account.

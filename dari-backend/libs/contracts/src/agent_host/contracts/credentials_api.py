@@ -273,7 +273,7 @@ class StartSubscriptionOAuthPayload(BaseModel):
     provider: SubscriptionOAuthProvider
     # Reconnect this existing subscription; omitted connects another one.
     credential_name: str | None = Field(default=None, min_length=1)
-    # `dari accounts subscription move` names the plan on this computer it
+    # `dari accounts subscription connect` names the plan on this computer it
     # moves here (its gateway's id for it), which holds the same account.
     moving_from: str | None = Field(default=None, min_length=1)
 
