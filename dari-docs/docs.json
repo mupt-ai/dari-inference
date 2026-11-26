@@ -15,12 +15,43 @@
   "navigation": {
     "tabs": [
       {
-        "tab": "Documentation",
+        "tab": "Dari Link",
         "groups": [
           {
             "group": "Get Started",
             "pages": [
-              "index",
+              "link/overview",
+              "link/quickstart"
+            ]
+          },
+          {
+            "group": "Platforms",
+            "pages": [
+              "link/web",
+              "link/cli"
+            ]
+          },
+          {
+            "group": "Guides",
+            "pages": [
+              "link/what-users-can-connect",
+              "link/call-models",
+              "link/manage-connections",
+              "link/sandboxes",
+              "link/usage-and-budgets",
+              "link/test-your-integration",
+              "link/run-a-gateway"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "Router",
+        "groups": [
+          {
+            "group": "Get Started",
+            "pages": [
+              "introduction",
               "quickstart",
               "install-cli"
             ]
@@ -64,28 +95,6 @@
                   "router/speculative-routing",
                   "router/session-pinning",
                   "routing/context-limits"
-                ]
-              }
-            ]
-          },
-          {
-            "group": "Dari Link",
-            "pages": [
-              "link/overview",
-              "link/quickstart",
-              "link/web",
-              "link/cli",
-              {
-                "group": "Guides",
-                "icon": "book-open",
-                "pages": [
-                  "link/what-users-can-connect",
-                  "link/call-models",
-                  "link/manage-connections",
-                  "link/sandboxes",
-                  "link/usage-and-budgets",
-                  "link/test-your-integration",
-                  "link/run-a-gateway"
                 ]
               }
             ]

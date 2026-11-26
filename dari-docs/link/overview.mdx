@@ -1,72 +1,45 @@
 ---
 title: "Link Overview"
-description: "Use Link to connect to your users' AI subscriptions and API keys with Dari."
+description: "Let your users bring their own AI subscriptions and API keys to your app."
 icon: "link"
 ---
 
-## Introduction To Link
+Dari Link lets your users connect the AI subscriptions and API keys they already pay for. Your app makes model requests on what they shared. You never see their credentials, and you don't pay for their usage.
 
-Dari Link is the component your users use to connect their AI subscriptions and API keys to your app. Your app then makes model requests on what they shared. You never see their credentials, and you don't pay for their usage.
+<Card title="Quickstart" icon="rocket" href="/link/quickstart" horizontal>
+  Connect a user's plan and make a model request.
+</Card>
 
-<Steps>
-  <Step title="The user clicks Connect with Dari">
-    A popup opens.
-  </Step>
-  <Step title="Signs in with Dari">
-    On hosted Dari, their Dari account, so plans they already connected there are ready to share.
-  </Step>
-  <Step title="Picks what to connect">
-    A subscription (ChatGPT, Claude, OpenCode Go, Meta Muse) or an API key (OpenAI, Anthropic, OpenRouter, and more).
-  </Step>
-  <Step title="Signs in to that provider">
-    The sign-in they already know.
-  </Step>
-  <Step title="And allows your app">
-    The popup closes. Your app is connected.
-  </Step>
-</Steps>
+## How It Works
 
-## Platforms
+1. **The user clicks Connect With Dari.** A popup opens, and they sign in with Dari.
+2. **They pick what to share.** A subscription such as ChatGPT or Grok, or an API key. They sign in to that provider the way they always do.
+3. **Your app is connected.** The popup closes with a `code`. Your server exchanges it for a refresh token and uses that for every model request.
 
-| For... | Use... |
-| --- | --- |
-| A web app with a server | The [Link Web SDK](/link/web), with a **Server** app |
-| A browser-only, desktop, or CLI app | The [Link Web SDK](/link/web) or the [authorize URL](/link/reference/http#authorize), with a **Browser Or Native** app |
-| Users on your own infrastructure | The [self-hosted gateway](/link/run-a-gateway), which serves the same Link |
+## What You Don't Build
 
-## Link Flow
+Dari checks every request, so your app skips:
 
-- **Backend:** your server makes a link token with its client secret.
-- **Frontend:** `DariLink.open` with that token resolves with a `code` once the user allows your app.
-- **Backend:** your server exchanges the `code` (single-use, 10 minutes) with its secret, stores the `refresh_token`, and uses it for every later call.
+- **Token plumbing.** A server stores one refresh token. It never rotates, and many processes can use it at once.
+- **Limits and budgets.** When a plan runs out or the user's cap is hit, Dari answers `424` with a code, and `resets_at` when known.
+- **Disconnect polling.** The next call answers `401 grant_revoked`. Show **Reconnect**.
+- **Plan and usage screens.** Send users to the connection's `manage_url`.
 
-The [Quickstart](/link/quickstart) has the code.
+## Next Steps
 
-## What Link Handles
+<CardGroup cols={2}>
+  <Card title="Link Web SDK" icon="code" href="/link/web">
+    Add Link to a web app, with or without a server.
+  </Card>
+  <Card title="CLIs And Desktop Apps" icon="terminal" href="/link/cli">
+    Connect with any OAuth library.
+  </Card>
+  <Card title="What Users Can Connect" icon="plug" href="/link/what-users-can-connect">
+    The plans and keys that serve your app.
+  </Card>
+  <Card title="Test Your Integration" icon="flask" href="/link/test-your-integration">
+    Run the whole flow with no subscription.
+  </Card>
+</CardGroup>
 
-Dari checks each of these on every request, so your app doesn't build them.
-
-| Your app does not build | Because |
-| --- | --- |
-| Token storage beyond one string, or a refresh lock | A server's refresh token never rotates. Many processes can use it at once |
-| A check that a model is allowed | Dari refuses with `424 model_not_granted`, and won't mint a [child token](/link/sandboxes) for it. [`GET /v1/models`](/link/reference/http#get-models) lists what works |
-| Tracking plan limits or the user's budget | Dari refuses with `424` and a code (`subscription_exhausted`, `grant_budget_exhausted`), plus `resets_at` when known |
-| Polling for a disconnect | The next call answers `401 grant_revoked`, or a refresh answers `invalid_grant`. Show **Reconnect** |
-| Counting tokens | [`/v1/link/usage`](/link/usage-and-budgets) reads them back, by your own tags |
-| Plan and usage screens | Link to the grant's `manage_url` |
-| A fake Dari for tests | The [stub gateway](/link/test-your-integration) is a real gateway on stand-in plans |
-
-## What Users Can Connect
-
-ChatGPT, Claude, OpenCode Go, and Meta Muse subscriptions, and API keys for model providers and gateways. Some plans serve any app; others serve only their vendor's coding agent. See [What Users Can Connect](/link/what-users-can-connect).
-
-## More
-
-- **Update mode and disconnects:** users change what they shared without connecting again, and a disconnect shows Reconnect. See [Manage Connections](/link/manage-connections).
-- **Sandboxes and workers:** give each one a short-lived child token that serves only its models. See [Sandboxes And Workers](/link/sandboxes).
-- **Usage and budgets:** read what each tag used, and let users cap your app. See [Usage And Budgets](/link/usage-and-budgets).
-- **Testing:** the [stub gateway](/link/test-your-integration) runs the whole flow with no subscription.
-
-## Hosted Or Self-Hosted
-
-Point your app at hosted Dari (`https://routing.dari.dev`), or run the [self-hosted gateway](/link/run-a-gateway). Both serve the same Link and rules. On hosted Dari, plans belong to the user's Dari account, and conversations are not stored. A self-hosted gateway has no accounts: a user's first plan makes their connection. Its Activity keeps each request's body unless the router sets `zdr: true`: see [Run A Gateway](/link/run-a-gateway#what-it-stores).
+Link runs on hosted Dari (`https://routing.dari.dev`), where conversations are not stored, or on your own [self-hosted gateway](/link/run-a-gateway).
