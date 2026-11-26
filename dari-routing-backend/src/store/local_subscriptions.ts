@@ -96,27 +96,3 @@ export async function replaceLocalSubscriptions(
     }),
   );
 }
-
-/**
- * The plans the user's other computers report to hosted Dari (never this
- * gateway's own, which the gateway checks itself), for the same-account check.
- */
-export async function reportedOtherComputerAccounts(
-  db: RoutingDb,
-  userId: string,
-  gatewayId: string,
-): Promise<Array<{ provider: string; accountId: string | null; accountEmail: string | null; gatewayName: string }>> {
-  const rows = await db.run((sql) => sql`
-    SELECT provider, account_id, account_email, gateway_name
-    FROM local_subscriptions
-    WHERE owner_user_id = ${userId} AND gateway_id <> ${gatewayId}
-      AND updated_at > now() - interval '1 day'
-    ORDER BY connected_at ASC, id ASC
-  `) as Array<{ provider: string; account_id: string | null; account_email: string | null; gateway_name: string }>;
-  return rows.map((row) => ({
-    provider: row.provider,
-    accountId: row.account_id,
-    accountEmail: row.account_email,
-    gatewayName: row.gateway_name,
-  }));
-}

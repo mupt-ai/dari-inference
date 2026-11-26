@@ -10,7 +10,7 @@ import { credentialCipher, type CredentialCipher } from "../credentials/cipher";
 import { sharedRoutingDb, type RoutingDb } from "../db/client";
 import { routingIngestFromDb, type RoutingIngest } from "../platform/hosted_ingest";
 import { boundedIngestBody } from "../platform/hosted_platform";
-import { replaceLocalSubscriptions, reportedOtherComputerAccounts, type LocalSubscriptionReport } from "../store/local_subscriptions";
+import { replaceLocalSubscriptions, type LocalSubscriptionReport } from "../store/local_subscriptions";
 import { defaultRouter } from "../store/resolve_reads";
 import { liveUserAccounts } from "../store/subscriptions";
 import { ReportError } from "../store/routing_report";
@@ -140,10 +140,10 @@ let accountsCipher: CredentialCipher | undefined;
 const sharedCipher = (): CredentialCipher => (accountsCipher ??= credentialCipher());
 
 /**
- * `GET /v1/gateway/accounts?gateway_id=`: the accounts the user's plans hold on
- * hosted Dari and on their other computers, for a gateway about to connect a
- * sign-in. Identities and names only, never a token. The gateway's own synced
- * plans are left out: it checks those itself.
+ * `GET /v1/gateway/accounts`: the accounts the user's plans hold on hosted
+ * Dari, for a gateway about to connect a sign-in. Identities and names only,
+ * never a token. The same account may also be on any number of the user's
+ * computers, so their plans are not listed.
  */
 export async function handleGatewayAccounts(
   request: Request,
@@ -152,29 +152,15 @@ export async function handleGatewayAccounts(
 ): Promise<Response> {
   try {
     const auth = await authenticate(request, db);
-    const gatewayId = text(new URL(request.url).searchParams.get("gateway_id"), "gateway_id");
-    const [hosted, computers] = await Promise.all([
-      db().run((sql) => liveUserAccounts(sql, auth.credentialUserId, cipher())),
-      reportedOtherComputerAccounts(db(), auth.credentialUserId, gatewayId),
-    ]);
-    const accounts = [
-      ...hosted.map((account) => ({
-        provider: account.provider,
-        account_id: account.accountId,
-        account_email: account.accountEmail,
-        where: "dari",
-        name: account.name,
-        gateway_name: null,
-      })),
-      ...computers.map((computer) => ({
-        provider: computer.provider,
-        account_id: computer.accountId,
-        account_email: computer.accountEmail,
-        where: "computer",
-        name: null,
-        gateway_name: computer.gatewayName,
-      })),
-    ];
+    const hosted = await db().run((sql) => liveUserAccounts(sql, auth.credentialUserId, cipher()));
+    const accounts = hosted.map((account) => ({
+      provider: account.provider,
+      account_id: account.accountId,
+      account_email: account.accountEmail,
+      where: "dari",
+      name: account.name,
+      gateway_name: null,
+    }));
     return new Response(JSON.stringify({ accounts }), { headers: JSON_HEADERS });
   } catch (error) {
     return errorResponse(error);

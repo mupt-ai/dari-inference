@@ -210,19 +210,14 @@ describeWithDatabase("gateway sync", () => {
     expect(stored).toEqual({ zdr: true, request_blob_key: null, response_blob_key: null });
   });
 
-  test("lists the user's accounts on hosted Dari and their other computers, never a token", async () => {
+  test("lists the user's accounts on hosted Dari, never a token or another computer's plan", async () => {
     const { organizationId, userId } = await seedOrganization(admin);
     const { key } = await issueKey(organizationId, userId);
-    const here = { gateway_id: crypto.randomUUID(), gateway_name: "Laptop" };
+    // The same account may be on any number of the user's computers, so their
+    // plans are not listed.
     const desk = { gateway_id: crypto.randomUUID(), gateway_name: "Desk" };
-    // This gateway's own plan is left out: it checks its own plans itself.
-    await handleGatewaySubscriptions(put(key, { ...here, subscriptions: [plan("own", { account_email: "me@example.test" })] }), () => db);
     const deskPlan = plan("gpt", { provider: "openai_codex", account_id: "acct_desk", account_email: "gpt@example.test" });
     await handleGatewaySubscriptions(put(key, { ...desk, subscriptions: [deskPlan] }), () => db);
-    // A computer silent for over a day is gone: its plans no longer count.
-    const gone = { gateway_id: crypto.randomUUID(), gateway_name: "Old Laptop" };
-    await handleGatewaySubscriptions(put(key, { ...gone, subscriptions: [plan("old", { account_email: "old@example.test" })] }), () => db);
-    await admin`UPDATE local_subscriptions SET updated_at = now() - interval '2 days' WHERE gateway_id = ${gone.gateway_id}`;
 
     // A hosted plan of the user, and another user's, which is never listed.
     const sealed = (fields: Record<string, unknown>) => Buffer.from(JSON.stringify({ ...fields, version: 1 })).toString("base64");
@@ -262,9 +257,7 @@ describeWithDatabase("gateway sync", () => {
 
     const cipher = () => credentialCipher({ CREDENTIALS_CIPHER_BACKEND: "insecure" });
     const response = await handleGatewayAccounts(
-      new Request(`https://routing.dari.dev/v1/gateway/accounts?gateway_id=${here.gateway_id}`, {
-        headers: { Authorization: `Bearer ${key}` },
-      }),
+      new Request("https://routing.dari.dev/v1/gateway/accounts", { headers: { Authorization: `Bearer ${key}` } }),
       () => db,
       cipher,
     );
@@ -273,15 +266,7 @@ describeWithDatabase("gateway sync", () => {
     expect(JSON.parse(text).accounts).toEqual([
       { provider: "openai_codex", account_id: "acct_hosted", account_email: "hosted@example.test", where: "dari", name: "OPENAI_CODEX_OAUTH_TOKEN", gateway_name: null },
       { provider: "openai_codex", account_id: null, account_email: "broken@example.test", where: "dari", name: "OPENAI_CODEX_OAUTH_TOKEN_2", gateway_name: null },
-      { provider: "openai_codex", account_id: "acct_desk", account_email: "gpt@example.test", where: "computer", name: null, gateway_name: "Desk" },
     ]);
     expect(text).not.toContain("secret");
-
-    const missing = await handleGatewayAccounts(
-      new Request("https://routing.dari.dev/v1/gateway/accounts", { headers: { Authorization: `Bearer ${key}` } }),
-      () => db,
-      cipher,
-    );
-    expect(missing.status).toBe(400);
   });
 });
