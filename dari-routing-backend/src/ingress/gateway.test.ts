@@ -77,14 +77,13 @@ describeWithDatabase("gateway sync", () => {
     return { key, apiKeyId };
   }
 
-  test("stores nothing of the plans an older gateway reports", async () => {
+  test("answers an older gateway's plan report with nothing to drop", async () => {
     const { organizationId, userId } = await seedOrganization(admin);
     const { key } = await issueKey(organizationId, userId);
     const gateway = { gateway_id: crypto.randomUUID(), gateway_name: "Laptop" };
     const response = await handleGatewaySubscriptions(put(key, { ...gateway, subscriptions: [plan("a"), plan("b")] }), () => db, cipher);
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ subscriptions: [], on_dari: [] });
-    expect(await admin`SELECT id FROM local_subscriptions WHERE gateway_id = ${gateway.gateway_id}`).toEqual([]);
   });
 
   test("refuses keys that act for no user", async () => {

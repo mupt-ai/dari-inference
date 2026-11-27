@@ -26,7 +26,6 @@ from agent_host.contracts import (
     SubscriptionUsageWindow,
 )
 from agent_host.db import (
-    LocalSubscription,
     Organization,
     OrganizationCredential,
     OrganizationMembership,
@@ -1032,57 +1031,5 @@ async def test_an_account_already_on_dari_is_refused_until_it_is_reconnected() -
             "a@example.test",
             "b@example.test",
         ]
-    finally:
-        await engine.dispose()
-
-
-@pytest.mark.asyncio
-async def test_an_account_on_one_of_the_users_computers_connects_on_dari() -> None:
-    # The computer drops its copy at its next sync, so it never blocks.
-    engine, session_factory = await build_database()
-    cipher = InsecureTestCredentialCipher()
-    fake_client = FakeOAuthClient()
-    fake_client.account_email = "a@example.test"
-    service = OrganizationCredentialOAuthService(
-        cipher=cipher,
-        credential_service=OrganizationCredentialService(
-            cipher=cipher, key_checker=StaticProviderKeyChecker()
-        ),
-        oauth_client=fake_client,
-    )
-    provider = SubscriptionOAuthProvider.ANTHROPIC_CLAUDE_CODE
-    connected_at = datetime.now(tz=UTC)
-    try:
-        async with session_factory() as session:
-            session.add(
-                LocalSubscription(
-                    id="lsub_owner",
-                    organization_id="org_123",
-                    owner_user_id="usr_owner",
-                    gateway_id="gw_laptop",
-                    gateway_name="Laptop",
-                    local_id="owner-plan",
-                    provider=provider.value,
-                    account_email="a@example.test",
-                    connected_at=connected_at,
-                    updated_at=connected_at,
-                )
-            )
-            await session.commit()
-        async with session_factory() as session:
-            started = await service.start(
-                session, "org_123", provider, user_id="usr_owner"
-            )
-            # A flow started before this release still names the moved plan.
-            flow = await service._unseal(started.session_token)
-            token = await service._seal({**flow, "moving_from": "owner-plan"})
-            connected = await service.complete(
-                session,
-                "org_123",
-                session_token=token,
-                authorization_response="authorization-code",
-                user_id="usr_owner",
-            )
-        assert connected.name == "ANTHROPIC_CLAUDE_CODE_OAUTH_TOKEN"
     finally:
         await engine.dispose()
