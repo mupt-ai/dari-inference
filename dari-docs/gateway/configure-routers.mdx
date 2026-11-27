@@ -108,7 +108,7 @@ dari setup claude --router opus-deepseek --default
 
 When a router's model has no subscription or API key behind it yet, a launch in a terminal shows what each model needs and connects it there: a plan to sign in to, or on a local gateway an API key to paste. Without a terminal, it names the command for each.
 
-The gateway pays with its own subscriptions and API keys, so `payment.allow` only decides whether subscriptions serve the router; Dari credits don't apply. Settings under `hosted` and `routing.rules` run only on hosted Dari: the gateway ignores `hosted` and refuses `rules`. A model's `provider` may be `fireworks` or `opencode-go`, so a spec can run DeepSeek on an OpenCode Go plan.
+The gateway pays with its own subscriptions and API keys, so `payment.allow` only decides whether subscriptions serve the router; Dari credits don't apply. Settings under `hosted` and `routing.rules` run only on hosted Dari: the gateway ignores `hosted` and refuses `rules`. A model's `provider` may be any provider or gateway that runs it, such as `opencode-go`, `fireworks`, `openrouter`, or `vercel-ai-gateway`, so a spec can run DeepSeek on an OpenCode Go plan. Without one, a model its maker serves uses its maker's plans and key, and an open-weights model such as Kimi, GLM, or DeepSeek runs on any plan or API key of a provider that runs it.
 
 To load specs at startup instead, set `DARI_GATEWAY_ROUTERS_DIR` to a directory of `*.yaml` files; each file's name is its router's name. A spec saved through the CLI replaces a file or config router with the same name until it is deleted.
 
