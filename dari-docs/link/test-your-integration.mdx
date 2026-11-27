@@ -101,7 +101,7 @@ Control endpoints on `controlUrl`, JSON in and out:
 | Endpoint | Does |
 | --- | --- |
 | `POST /approve` | Drives the approval page with `{"url": <authorize URL>}`, such as `<baseUrl>/v1/link/authorize?link_token=…&response_mode=web_message`. Answers `{"message": {code, state}, "target_origin"}`. |
-| `POST /connect` | Approves for you, as `connect()` does. Answers `{"code", "code_verifier", "state"}`. Takes optional `credential_ids`, `deny`, `clients`, `plans`, `key_providers`, `grant_id`. |
+| `POST /connect` | Approves for you, as `connect()` does. Answers `{"code", "code_verifier", "state"}`. Takes optional `credential_ids`, `deny`, `clients`, `plans`, `key_providers`, `allow_pooling`, `grant_id`. |
 | `GET /served` | Every provider call so far: `{"calls": [...]}`. |
 | `GET /messages` | Every `/approve` answer so far. |
 | `POST /state` | Sets the error state, as `setState()` does. |
@@ -135,7 +135,7 @@ await claude.connect({ clients: ["claude_code"] }); // Claude Code only
 
 | Call | The user |
 | --- | --- |
-| `dari.connect()` | Shares everything; returns `{code, codeVerifier, state}` |
+| `dari.connect()` | Shares what the page ticks: every plan, one per provider unless `allowPooling`; returns `{code, codeVerifier, state}` |
 | `dari.connect({ credentialIds: [dari.planIds[0]] })` | Shares only that plan |
 | `dari.connect({ clients: ["claude_code"] })` | Offers Claude plans to a Claude Code app |
 | `dari.connect({ grantId })` | Changes an existing connection |

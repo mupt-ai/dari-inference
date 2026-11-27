@@ -98,7 +98,16 @@ The provider bills the user for key usage. On hosted Dari, an OpenRouter or Verc
 
 ## Many Connections
 
-Users can connect as many plans and keys as they like, including several of one kind. If a plan hits its limit, Dari moves the request to another of the same provider, on the same model.
+Users can connect as many plans and keys as they like, including several of one kind. By default an app gets at most one account per provider. To let users pool several, such as two ChatGPT plans, pass `allowPooling: true`; when one hits its limit, Dari moves the request to another on the same model.
+
+```ts Node
+const { linkToken } = await createLinkToken({
+  gatewayUrl: "https://routing.dari.dev",
+  clientId: process.env.DARI_CLIENT_ID,
+  clientSecret: process.env.DARI_CLIENT_SECRET,
+  allowPooling: true,
+});
+```
 
 ## Who Pays
 

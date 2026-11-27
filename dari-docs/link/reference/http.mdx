@@ -59,6 +59,7 @@ Your server makes a token for one user's Link session. It lasts four hours. Pass
 | `redirect_uri` | no | One of your registered redirect URIs. Default: the first. |
 | `plans`, `client`, `key_providers` | no | Arrays, as the [`createLinkToken`](/link/web#createlinktoken) options `plans`, `clients`, `keyProviders`. `plans` also takes `"supported"`. |
 | `purposes` | no | `{ "any_app": "…", "claude_code": "…", "muse_code": "…" }` |
+| `allow_pooling` | no | `true` lets the user share several accounts of one provider. Default: one per provider. |
 | `grant_id` | no | An existing connection, to open in [update mode](/link/manage-connections#update-mode) |
 
 ```bash cURL
@@ -335,6 +336,7 @@ The Link approval page. With a link token, [`DariLink.open`](/link/web#darilink-
 | `scope` | no | `route`, the only scope |
 | `response_mode` | no | `web_message` posts `{"type": "dari-link", "code", "state"}` (or `error`) to the opening window. Before that message, the page posts each step the user reaches as `{"type": "dari-link-event", …}`: act only on `dari-link`. Default: a redirect to `redirect_uri`. |
 | `plans`, `key_providers`, `client`, `purpose_any_app` | no | The [`createLinkToken`](/link/web#createlinktoken) options in space-separated form: `plans`, `keyProviders`, `clients`, and `purposes`. `purpose_claude_code` and `purpose_muse_code` also exist. |
+| `allow_pooling` | no | `true`, as the `allowPooling` option. |
 | `grant_id` | no | An existing connection, to open in [update mode](/link/manage-connections#update-mode). |
 
 ---
