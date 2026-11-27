@@ -61,16 +61,16 @@ const shown = (markup: string) => markup.replace(/<[^>]+>/g, "");
 
 const pressed = (markup: string) => markup.match(/aria-pressed="true"[^>]*>([^<]+)</)?.[1];
 
-test("a Claude Code plan connects on this computer by default, with the CLI", () => {
+test("a Claude Code plan connects Local by default, with the CLI", () => {
   const markup = render("anthropic_claude_code");
-  expect(pressed(markup)).toBe("On This Computer");
-  expect(shown(markup)).toContain("dari accounts subscription connect claude-code --on computer");
+  expect(pressed(markup)).toBe("Local");
+  expect(shown(markup)).toContain("dari accounts subscription connect claude-code --on local");
   expect(markup).not.toContain("Continue To Anthropic");
 });
 
-test("other plans connect on Dari by default, signing in here", () => {
+test("other plans connect to Cloud by default, signing in here", () => {
   const markup = render("openai_codex");
-  expect(pressed(markup)).toBe("On Dari");
+  expect(pressed(markup)).toBe("Cloud");
   expect(markup).toContain("Continue To OpenAI");
   expect(shown(markup)).not.toContain("dari accounts subscription connect");
 });

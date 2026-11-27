@@ -246,8 +246,13 @@ export function hostedReporting(ingest: RoutingIngest): Pick<GatewayPlatform, "r
       await ingest.recordUsage(payload);
     },
     recordRequest(record) {
+      // A private request leaves no trace beyond what billing needs.
+      if (record.private) {
+        trackBackgroundTelemetry(reportRoutingRequest(ingest.recordPrivateRequest, record.row));
+        return;
+      }
       captureRouterOutcome({ distinctId: record.distinctId, properties: record.summary });
-      const requestReport = reportRoutingRequest(ingest, record.row);
+      const requestReport = reportRoutingRequest(ingest.recordRequest, record.row);
       trackBackgroundTelemetry(requestReport);
       const titleTask = conversationTitleTaskForRequest({
         interaction: record.interaction,
@@ -313,7 +318,12 @@ export function boundedIngestBody(
 // Pause before the one retry of a failed report.
 const REPORT_RETRY_DELAY_MS = 250;
 
-async function reportRoutingRequest(ingest: RoutingIngest, row: Record<string, unknown>): Promise<string | null> {
+// Stores a request report (or, for a private request, only its fee) with
+// `record`, retrying once.
+async function reportRoutingRequest(
+  record: (payload: unknown) => Promise<string | null>,
+  row: Record<string, unknown>,
+): Promise<string | null> {
   // The report is stored as its JSON form: undefined fields drop and
   // non-finite numbers become null, as they did on the wire.
   let payload: unknown;
@@ -325,7 +335,7 @@ async function reportRoutingRequest(ingest: RoutingIngest, row: Record<string, u
   }
   for (let attempt = 1; ; attempt += 1) {
     try {
-      return await ingest.recordRequest(payload);
+      return await record(payload);
     } catch (error) {
       // A repeated request ID returns the stored row, so one retry after a
       // busy pool or a dropped connection cannot duplicate the record or its

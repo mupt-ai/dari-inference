@@ -117,6 +117,22 @@ test("zdr reports carry content for the ingest boundary to scrub", async () => {
   });
 });
 
+test("a private request keeps no content and stays out of the request log", async () => {
+  globalThis.fetch = routerFetchMock({ resolveResponse: routerBase });
+  const response = await postChat(
+    { model: "dari/routing", messages: [{ role: "user", content: "a secret" }] },
+    { "x-dari-private": "true" },
+  );
+  await Bun.sleep(0);
+
+  expect(response.status).toBe(200);
+  expect(response.headers.get("x-dari-private")).toBe("true");
+  expect((await response.json()).dari_routing).toMatchObject({ private: true });
+  expect(testState.ingestPayloads).toEqual([]);
+  // Only its router fee is kept of it.
+  expect(testState.privatePayloads).toHaveLength(1);
+});
+
 test("selector failures report selector_error without a provider call", async () => {
   process.env.DARI_ROUTING_SELECTOR_API_KEY = "";
   const response = await postChat({ model: "dari/routing", messages: [{ role: "user", content: "hello" }] });

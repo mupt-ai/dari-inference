@@ -7,7 +7,7 @@ import {
   type ConversationTitleGeneration,
   type ConversationTitleTrigger,
 } from "../store/conversation_titles";
-import { recordRoutingRequest, type RoutingBlobs } from "../store/routing_requests";
+import { recordPrivateRequest, recordRoutingRequest, type RoutingBlobs } from "../store/routing_requests";
 
 type Env = Record<string, string | undefined>;
 
@@ -17,6 +17,8 @@ export type RoutingIngest = {
   recordUsage(payload: unknown): Promise<string>;
   /** Stores one request report; returns its row's ID. */
   recordRequest(payload: unknown): Promise<string>;
+  /** Keeps only a private request's router fee; returns its cost event's ID, if it owes one. */
+  recordPrivateRequest(payload: unknown): Promise<string | null>;
   eligibleTitle(requestRecordId: string, trigger: ConversationTitleTrigger): Promise<ConversationTitleGeneration | null>;
   recordTitle(requestRecordId: string, title: string): Promise<boolean>;
 };
@@ -32,6 +34,7 @@ export function routingIngestFromDb(db: () => RoutingDb, env: Env = process.env)
   return {
     recordUsage: (payload) => recordRoutingUsage(db(), payload),
     recordRequest: (payload) => recordRoutingRequest(db(), routingBlobs(), payload),
+    recordPrivateRequest: (payload) => recordPrivateRequest(db(), payload),
     eligibleTitle: (requestRecordId, trigger) => eligibleConversationTitleGeneration(db(), requestRecordId, trigger),
     recordTitle: (requestRecordId, title) => recordConversationTitle(db(), requestRecordId, title),
   };

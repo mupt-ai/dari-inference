@@ -106,14 +106,13 @@ export function subscriptionProvider(
   return SUBSCRIPTION_PROVIDERS.find((config) => config.provider === provider)!;
 }
 
-// Where a plan's token lives: on Dari, on the user's computer (its gateway
-// runs it and reports usage), or privately on their computer.
-export type SubscriptionPlace = "dari" | "computer" | "private";
+// Where a plan's token lives: on Dari (Cloud), or in the gateway on the
+// user's computer (Local), which the app never shows.
+export type SubscriptionPlace = "cloud" | "local";
 
 const SUBSCRIPTION_PLACES: { value: SubscriptionPlace; label: string }[] = [
-  { value: "dari", label: "On Dari" },
-  { value: "computer", label: "On This Computer" },
-  { value: "private", label: "Private" },
+  { value: "cloud", label: "Cloud" },
+  { value: "local", label: "Local" },
 ];
 
 // Claude Code and Muse Code plans stay on the user's computer by default.
@@ -121,8 +120,8 @@ export function defaultSubscriptionPlace(
   provider: SubscriptionOAuthProvider,
 ): SubscriptionPlace {
   return provider === "anthropic_claude_code" || provider === "meta_muse"
-    ? "computer"
-    : "dari";
+    ? "local"
+    : "cloud";
 }
 
 // Adding connects a new subscription; reconnecting signs one in again.
@@ -255,7 +254,7 @@ export function SubscriptionConnectDialog({
   const [name, setName] = useState("");
   // A reconnect signs the plan in again where it is: on Dari.
   const [place, setPlace] = useState<SubscriptionPlace>(
-    reconnecting ? "dari" : defaultSubscriptionPlace(provider),
+    reconnecting ? "cloud" : defaultSubscriptionPlace(provider),
   );
   const oauth = useSubscriptionOAuth(organizationId, provider, reconnecting?.name);
   const config = subscriptionProvider(provider);
@@ -334,7 +333,7 @@ export function SubscriptionConnectDialog({
             </div>
           )}
 
-          {place !== "dari" ? (
+          {place === "local" ? (
             <LocalConnect
               command={`dari accounts subscription connect ${config.cliName} --on ${place}`}
             />

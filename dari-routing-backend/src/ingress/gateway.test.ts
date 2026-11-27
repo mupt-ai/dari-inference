@@ -55,6 +55,7 @@ describeWithDatabase("gateway sync", () => {
     ingest = {
       recordUsage: async () => { throw new Error("unused"); },
       recordRequest: (payload) => recordRoutingRequest(db, blobs, payload, 0),
+      recordPrivateRequest: async () => { throw new Error("unused"); },
       eligibleTitle: async () => null,
       recordTitle: (id, title) => recordConversationTitle(db, id, title),
     };

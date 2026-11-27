@@ -9,7 +9,7 @@ import { newId } from "../db/ids";
 import { adminSql, describeWithDatabase, seedOrganization, writerSql } from "../db/test_support";
 import { filesystemObjectStore } from "../storage/object_store";
 import { ReportError } from "./routing_report";
-import { ImportRefused, recordImportedRequest, recordRoutingRequest, type RoutingBlobs } from "./routing_requests";
+import { ImportRefused, recordImportedRequest, recordPrivateRequest, recordRoutingRequest, type RoutingBlobs } from "./routing_requests";
 
 const hash = (seed: string) => new Bun.CryptoHasher("sha256").update(seed).digest("hex");
 
@@ -131,6 +131,20 @@ describeWithDatabase("routing request log", () => {
     `;
     return { requests, fees, children: Number(children) };
   };
+
+  test("a private request keeps only its fee, once, and no row", async () => {
+    const seed = await seedRouter();
+    const payload = report(seed);
+
+    const fee = await recordPrivateRequest(db, payload);
+    expect(fee).not.toBeNull();
+    expect(await recordPrivateRequest(db, payload)).toBe(fee);
+    const { requests, fees } = await rowsFor(payload.request_id);
+    expect(requests).toEqual([]);
+    expect(fees.map((row: { id: string }) => row.id)).toEqual([fee]);
+    // One the selector did not route owes none.
+    expect(await recordPrivateRequest(db, report(seed, { selector: null }))).toBeNull();
+  });
 
   test("a report is stored once, with its fee, rows, and content; a replay returns the same row", async () => {
     const seed = await seedRouter();

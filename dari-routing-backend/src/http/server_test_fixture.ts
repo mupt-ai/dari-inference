@@ -72,6 +72,7 @@ export const testState: {
     supportedThinkingLevels: string[];
   }>;
   ingestPayloads: Array<Record<string, unknown>>;
+  privatePayloads: Array<Record<string, unknown>>;
   prefixStatePayloads: Array<Record<string, unknown>>;
   // Delays the fast prefix-state write's mock response, for barrier tests.
   prefixStateDelayMs: number;
@@ -115,6 +116,7 @@ export const testState: {
   completionResponseOverride: null,
   modelMetadataById: {},
   ingestPayloads: [],
+  privatePayloads: [],
   prefixStatePayloads: [],
   prefixStateDelayMs: 0,
   dariBackend: null,
@@ -437,6 +439,11 @@ const testIngest: RoutingIngest = {
     parseRoutingRequestReport(payload);
     testState.ingestPayloads.push(payload as Record<string, unknown>);
     return "rreq_test";
+  },
+  async recordPrivateRequest(payload) {
+    parseRoutingRequestReport(payload);
+    testState.privatePayloads.push(payload as Record<string, unknown>);
+    return null;
   },
   async eligibleTitle(requestId, trigger) {
     testState.titleEligibilityRequests.push({ requestId, trigger });
@@ -825,6 +832,7 @@ beforeEach(() => {
   testState.completionGate = null;
   testState.completionBeforeReturn = null;
   testState.ingestPayloads = [];
+  testState.privatePayloads = [];
   testState.prefixStatePayloads = [];
   testState.prefixStateDelayMs = 0;
   sessionPins.clear();

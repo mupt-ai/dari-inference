@@ -58,6 +58,29 @@ export async function recordRoutingRequest(
   return (await storeRoutingRequest(db, blobs, parseRoutingRequestReport(payload), cleanupProbability)).id;
 }
 
+/**
+ * A private request (`x-dari-private`): of it only its router fee is kept, so
+ * Activity never shows it. Returns the fee's cost event ID, or null when it
+ * owes none; a retried report finds the fee it already took.
+ */
+export async function recordPrivateRequest(db: RoutingDb, payload: unknown): Promise<string | null> {
+  const report = parseRoutingRequestReport(payload);
+  const fee = routerFeeRow(report);
+  if (fee === null) return null;
+  return await db.run(async (sql) => {
+    const [existing] = (await sql`
+      SELECT id FROM cost_events
+      WHERE organization_id = ${report.organizationId}
+        AND event_kind = 'router_fee'
+        AND provider_request_id = ${report.requestId}
+      LIMIT 1
+    `) as Array<{ id: string }>;
+    if (existing !== undefined) return existing.id;
+    await sql`INSERT INTO cost_events ${sql(fee)}`;
+    return String(fee.id);
+  });
+}
+
 // The router `dari traces import` files a local agent's past requests under.
 // Its client key makes it one per organization; the underscore is outside the
 // pattern router create/update accept, so no user router can claim it.
