@@ -76,45 +76,14 @@ describeWithDatabase("gateway sync", () => {
     return { key, apiKeyId };
   }
 
-  test("replaces the user's snapshot for one gateway and refuses hosted-only plans", async () => {
+  test("stores nothing of the plans an older gateway reports", async () => {
     const { organizationId, userId } = await seedOrganization(admin);
     const { key } = await issueKey(organizationId, userId);
     const gateway = { gateway_id: crypto.randomUUID(), gateway_name: "Laptop" };
-
-    const first = await handleGatewaySubscriptions(put(key, { ...gateway, subscriptions: [plan("a"), plan("b")] }), () => db, cipher);
-    expect(first.status).toBe(200);
-    const firstIds = (await first.json()).subscriptions;
-    expect(firstIds.map((row: { local_id: string }) => row.local_id)).toEqual(["a", "b"]);
-
-    const second = await handleGatewaySubscriptions(
-      put(key, { ...gateway, gateway_name: "Desk", subscriptions: [plan("a", { plan: "Pro" })] }),
-      () => db,
-      cipher,
-    );
-    expect((await second.json()).subscriptions).toEqual([firstIds[0]]);
-    const rows = await admin`SELECT local_id, gateway_name, plan, owner_user_id, usage, model_holds FROM local_subscriptions WHERE gateway_id = ${gateway.gateway_id}`;
-    expect(rows).toEqual([
-      expect.objectContaining({ local_id: "a", gateway_name: "Desk", plan: "Pro", owner_user_id: userId }),
-    ]);
-    expect(rows[0].usage.usage_utilization).toBe("0.4200");
-
-    const unknown = await handleGatewaySubscriptions(put(key, { ...gateway, subscriptions: [plan("c", { provider: "openai_api" })] }), () => db, cipher);
-    expect(unknown.status).toBe(400);
-
-    const other = await seedOrganization(admin);
-    const otherKey = await issueKey(other.organizationId, other.userId);
-    const taken = await handleGatewaySubscriptions(put(otherKey.key, { ...gateway, subscriptions: [] }), () => db, cipher);
-    expect(taken.status).toBe(409);
-
-    // The same user, now syncing as another organization, moves the gateway's plans there.
-    const newOrganization = newId("org");
-    await admin`INSERT INTO organizations (id, name, slug, created_by_user_id) VALUES (${newOrganization}, 'New Org', ${newOrganization}, ${userId})`;
-    await admin`INSERT INTO organization_memberships (organization_id, user_id, role) VALUES (${newOrganization}, ${userId}, 'OWNER')`;
-    const newKey = await issueKey(newOrganization, userId);
-    const moved = await handleGatewaySubscriptions(put(newKey.key, { ...gateway, subscriptions: [plan("a")] }), () => db, cipher);
-    expect(moved.status).toBe(200);
-    expect(await admin`SELECT organization_id FROM local_subscriptions WHERE gateway_id = ${gateway.gateway_id}`)
-      .toEqual([{ organization_id: newOrganization }]);
+    const response = await handleGatewaySubscriptions(put(key, { ...gateway, subscriptions: [plan("a"), plan("b")] }), () => db, cipher);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ subscriptions: [], on_dari: [] });
+    expect(await admin`SELECT id FROM local_subscriptions WHERE gateway_id = ${gateway.gateway_id}`).toEqual([]);
   });
 
   test("refuses keys that act for no user", async () => {
@@ -213,15 +182,9 @@ describeWithDatabase("gateway sync", () => {
     expect(stored).toEqual({ zdr: true, request_blob_key: null, response_blob_key: null });
   });
 
-  test("lists the user's accounts on hosted Dari, never a token or another computer's plan", async () => {
+  test("lists the user's accounts on hosted Dari, with when each was connected and never a token", async () => {
     const { organizationId, userId } = await seedOrganization(admin);
     const { key } = await issueKey(organizationId, userId);
-    // The same account may be on any number of the user's computers, so their
-    // plans are not listed.
-    const desk = { gateway_id: crypto.randomUUID(), gateway_name: "Desk" };
-    const deskPlan = plan("gpt", { provider: "openai_codex", account_id: "acct_desk", account_email: "gpt@example.test" });
-    await handleGatewaySubscriptions(put(key, { ...desk, subscriptions: [deskPlan] }), () => db, cipher);
-
     // A hosted plan of the user, and another user's, which is never listed.
     const sealed = (fields: Record<string, unknown>) => Buffer.from(JSON.stringify({ ...fields, version: 1 })).toString("base64");
     const hostedBundle = {
@@ -266,13 +229,13 @@ describeWithDatabase("gateway sync", () => {
     expect(response.status).toBe(200);
     const text = await response.text();
     expect(JSON.parse(text).accounts).toEqual([
-      { provider: "openai_codex", account_id: "acct_hosted", account_email: "hosted@example.test", where: "dari", name: "OPENAI_CODEX_OAUTH_TOKEN", gateway_name: null },
-      { provider: "openai_codex", account_id: null, account_email: "broken@example.test", where: "dari", name: "OPENAI_CODEX_OAUTH_TOKEN_2", gateway_name: null },
+      { provider: "openai_codex", account_id: "acct_hosted", account_email: "hosted@example.test", where: "dari", name: "OPENAI_CODEX_OAUTH_TOKEN", gateway_name: null, connected_at: expect.any(String) },
+      { provider: "openai_codex", account_id: null, account_email: "broken@example.test", where: "dari", name: "OPENAI_CODEX_OAUTH_TOKEN_2", gateway_name: null, connected_at: expect.any(String) },
     ]);
     expect(text).not.toContain("secret");
 
-    // A computer's plan connected before Dari's plan of the same account id
-    // is named for the gateway to drop. One connected later (a move off Dari
+    // An older gateway's plan connected before Dari's plan of the same account
+    // id is named for it to drop. One connected later (a move off Dari
     // in flight), or matching only by email, stays.
     const laptop = { gateway_id: crypto.randomUUID(), gateway_name: "Laptop" };
     const synced = await handleGatewaySubscriptions(put(key, { ...laptop, subscriptions: [

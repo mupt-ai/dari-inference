@@ -65,7 +65,6 @@ test("a Claude Code plan connects on this computer by default, with the CLI", ()
   const markup = render("anthropic_claude_code");
   expect(pressed(markup)).toBe("On This Computer");
   expect(shown(markup)).toContain("dari accounts subscription connect claude-code --on computer");
-  expect(markup).toContain("This window updates when the plan appears.");
   expect(markup).not.toContain("Continue To Anthropic");
 });
 

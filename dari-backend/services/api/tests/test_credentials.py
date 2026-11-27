@@ -3,7 +3,6 @@ from __future__ import annotations
 import asyncio
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import select
 
 from agent_host.contracts import (
     SubscriptionOAuthAuthorization,
@@ -14,10 +13,8 @@ from agent_host.contracts import (
 )
 from agent_host.application import live_user_subscriptions
 from agent_host.db import (
-    LocalSubscription,
     OrganizationBillingSubscription,
     OrganizationCredential,
-    OrganizationMembership,
 )
 from agent_host.execution import (
     ClaudeResetGrant,
@@ -281,7 +278,6 @@ def test_non_admin_members_manage_personal_oauth_but_not_provider_credentials() 
     assert listed_before_connect.status_code == 200
     assert listed_before_connect.json() == {
         "credentials": [],
-        "local_subscriptions": [],
         "autorouting_allowed": False,
         "aws_assume_role": None,
     }
@@ -442,92 +438,6 @@ def test_credential_list_reports_whether_autorouting_is_allowed() -> None:
     assert free is False
     assert overridden is True
     assert pro is True
-
-
-def test_local_subscriptions_are_listed_apart_and_read_only() -> None:
-    with build_test_client() as client:
-        user_token = install_test_supabase_user(
-            client.app,
-            token="header.local.payload",
-            subject="sup_local_123",
-            email="local@example.test",
-            display_name="Local",
-        )
-        bootstrap = client.post("/v1/me/bootstrap", headers=_auth_headers(user_token))
-        organization_id = bootstrap.json()["organizations"][0]["id"]
-        resets_at = datetime.now(tz=UTC) + timedelta(hours=2)
-        held_until = datetime.now(tz=UTC) + timedelta(days=2)
-
-        async def seed() -> None:
-            async with client.app.state.db_session_factory() as session:
-                membership = await session.scalar(
-                    select(OrganizationMembership).where(
-                        OrganizationMembership.organization_id == organization_id
-                    )
-                )
-                assert membership is not None
-                session.add(
-                    LocalSubscription(
-                        id="lsub_1",
-                        organization_id=organization_id,
-                        owner_user_id=membership.user_id,
-                        gateway_id="gw_1",
-                        gateway_name="Laptop",
-                        local_id="claude-1",
-                        provider="anthropic_claude_code",
-                        label="Work",
-                        account_id="acct_laptop",
-                        account_email="me@example.test",
-                        plan="Max",
-                        connected_at=datetime.now(tz=UTC),
-                        model_holds={
-                            "anthropic/claude-fable": {
-                                "until": held_until.isoformat(),
-                                "reason": "usage_limit",
-                            }
-                        },
-                        usage=SubscriptionUsage(
-                            utilization=0.42,
-                            resets_at=resets_at,
-                            windows=(
-                                SubscriptionUsageWindow(
-                                    minutes=300, utilization=0.42, resets_at=resets_at
-                                ),
-                            ),
-                        ).metadata(observed_at=datetime.now(tz=UTC)),
-                    )
-                )
-                await session.commit()
-
-        asyncio.run(seed())
-        listed = client.get(
-            f"/v1/organizations/{organization_id}/credentials",
-            headers=_auth_headers(user_token),
-        )
-        renamed = client.put(
-            f"/v1/organizations/{organization_id}/credentials/lsub_1/label",
-            headers=_auth_headers(user_token),
-            json={"label": "Home"},
-        )
-        removed = client.delete(
-            f"/v1/organizations/{organization_id}/credentials/lsub_1?scope=user",
-            headers=_auth_headers(user_token),
-        )
-
-    assert listed.status_code == 200
-    assert listed.json()["credentials"] == []
-    [local] = listed.json()["local_subscriptions"]
-    assert local["gateway_name"] == "Laptop"
-    assert local["account_id"] == "acct_laptop"
-    assert local["provider"] == "anthropic_claude_code"
-    assert local["usage"]["windows"][0]["label"] == "5 Hour"
-    assert local["usage"]["windows"][0]["utilization"] == 0.42
-    assert [hold["model"] for hold in local["model_holds"]] == [
-        "anthropic/claude-fable"
-    ]
-    assert renamed.status_code == 409
-    assert "dari accounts subscription" in renamed.json()["detail"]
-    assert removed.status_code == 409
 
 
 def test_listing_with_refresh_usage_reads_opencode_go_plans() -> None:

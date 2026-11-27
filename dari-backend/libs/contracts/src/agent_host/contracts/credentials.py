@@ -168,28 +168,6 @@ class OrganizationCredentialSummary:
 
 
 @dataclass(frozen=True, slots=True)
-class LocalSubscriptionSummary:
-    """A plan a user's own gateway runs: hosted Dari holds its metadata, never its token."""
-
-    id: str
-    gateway_id: str
-    gateway_name: str
-    local_id: str
-    provider: SubscriptionOAuthProvider
-    label: str | None
-    account_id: str | None
-    account_email: str | None
-    plan: str | None
-    connected_at: datetime
-    updated_at: datetime
-    last_used_at: datetime | None = None
-    unavailable_until: datetime | None = None
-    unavailable_reason: str | None = None
-    model_holds: tuple[SubscriptionModelHold, ...] = ()
-    usage: SubscriptionUsage | None = None
-
-
-@dataclass(frozen=True, slots=True)
 class CreateProviderCredentialRequest:
     """Create one typed provider credential."""
 

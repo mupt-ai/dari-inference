@@ -14,7 +14,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from agent_host.contracts import (
     CredentialAuthScheme,
     CreateProviderCredentialRequest,
-    LocalSubscriptionSummary,
     OrganizationCredentialSummary,
     SubscriptionModelHold,
     SubscriptionOAuthCredential,
@@ -34,7 +33,6 @@ from agent_host.contracts.environment_variables import (
     normalize_environment_variable_name as _normalize_environment_variable_name,
 )
 from agent_host.db import (
-    LocalSubscription,
     ModelRouter,
     ModelRouterProviderCredentialBinding,
     OrganizationCredential,
@@ -42,10 +40,7 @@ from agent_host.db import (
 from agent_host.db import RoutingModelCatalogEntry as RoutingModelCatalogRecord
 from agent_host.domain import OrganizationRole, generate_prefixed_id
 
-from .errors import (
-    LocalSubscriptionReadOnlyError,
-    OrganizationCredentialNotFoundError,
-)
+from .errors import OrganizationCredentialNotFoundError
 from .organizations import _require_admin_membership, _require_membership
 from .routing_credentials import (
     AWS_AUTH_SCHEMES,
@@ -154,73 +149,6 @@ class OrganizationCredentialService:
             self._build_summary(record, active=record.id in active_ids)
             for record in records
         ]
-
-    async def list_local_subscriptions(
-        self,
-        session: AsyncSession,
-        organization_id: str,
-        *,
-        user_id: str,
-    ) -> list[LocalSubscriptionSummary]:
-        """The caller's plans on their own gateways, as those gateways last reported."""
-        await _require_membership(
-            session, organization_id=organization_id, user_id=user_id
-        )
-        result = await session.execute(
-            select(LocalSubscription)
-            .where(
-                LocalSubscription.organization_id == organization_id,
-                LocalSubscription.owner_user_id == user_id,
-            )
-            .order_by(
-                LocalSubscription.gateway_name.asc(),
-                LocalSubscription.connected_at.asc(),
-                LocalSubscription.id.asc(),
-            )
-        )
-        return [
-            LocalSubscriptionSummary(
-                id=record.id,
-                gateway_id=record.gateway_id,
-                gateway_name=record.gateway_name,
-                local_id=record.local_id,
-                provider=SubscriptionOAuthProvider(record.provider),
-                label=record.label,
-                account_id=record.account_id,
-                account_email=record.account_email,
-                plan=record.plan,
-                connected_at=normalize_utc(record.connected_at),
-                updated_at=normalize_utc(record.updated_at),
-                last_used_at=normalize_utc(record.last_used_at),
-                unavailable_until=_active_unavailable_until(record),
-                unavailable_reason=(
-                    record.unavailable_reason
-                    if _active_unavailable_until(record) is not None
-                    else None
-                ),
-                model_holds=active_model_holds(record.model_holds),
-                usage=shown_subscription_usage(
-                    record.usage, _active_unavailable_until(record)
-                ),
-            )
-            for record in result.scalars()
-        ]
-
-    async def refuse_local_subscription(
-        self, session: AsyncSession, name: str, *, user_id: str
-    ) -> None:
-        """Refuse a hosted action on a plan the caller's own gateway runs."""
-        record = await session.scalar(
-            select(LocalSubscription).where(
-                LocalSubscription.id == name,
-                LocalSubscription.owner_user_id == user_id,
-            )
-        )
-        if record is not None:
-            raise LocalSubscriptionReadOnlyError(
-                f"{record.label or 'This plan'} runs on {record.gateway_name}; "
-                "manage it there with `dari accounts subscription`."
-            )
 
     async def create_provider_credential(
         self,
@@ -983,9 +911,7 @@ def _personal_connection(record: OrganizationCredential) -> bool | None:
 _PERSONAL_PLANS = {"Free", "Go", "Plus", "Pro", "Max", "Ultra"}
 
 
-def _active_unavailable_until(
-    record: OrganizationCredential | LocalSubscription,
-) -> datetime | None:
+def _active_unavailable_until(record: OrganizationCredential) -> datetime | None:
     until = normalize_utc(record.unavailable_until)
     return until if until is not None and until > datetime.now(tz=UTC) else None
 

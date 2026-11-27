@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useRef, useState, type FormEvent } from "react";
+import { Fragment, useState, type FormEvent } from "react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { Check, Copy, ExternalLink, Loader2, X } from "lucide-react";
 
@@ -12,7 +12,6 @@ import { OnboardingPicker } from "@/components/onboarding/OnboardingPicker";
 import { SubscriptionLogo } from "@/components/SubscriptionLogo";
 import {
   completeSubscriptionOAuth,
-  listCredentials,
   renameSubscription,
   startSubscriptionOAuth,
   type OrganizationCredential,
@@ -108,7 +107,7 @@ export function subscriptionProvider(
 }
 
 // Where a plan's token lives: on Dari, on the user's computer (its gateway
-// syncs usage and Activity here), or privately on their computer.
+// runs it and reports usage), or privately on their computer.
 export type SubscriptionPlace = "dari" | "computer" | "private";
 
 const SUBSCRIPTION_PLACES: { value: SubscriptionPlace; label: string }[] = [
@@ -126,9 +125,6 @@ export function defaultSubscriptionPlace(
     : "dari";
 }
 
-// How often the dialog looks for a plan connected on the user's computer.
-const LOCAL_PLAN_POLL_MS = 3000;
-
 // Adding connects a new subscription; reconnecting signs one in again.
 export type SubscriptionConnectTarget =
   | { mode: "add"; provider: SubscriptionOAuthProvider }
@@ -144,8 +140,6 @@ type SubscriptionConnectDialogProps = {
   onClose: () => void;
   onSaved: (credential: OrganizationCredential) => void;
   onInfo: (message: string) => void;
-  // A plan connected on the user's computer appeared.
-  onLocalConnected?: () => void;
 };
 
 // A subscription's sign-in: open the provider, then finish with the code it
@@ -253,7 +247,6 @@ export function SubscriptionConnectDialog({
   onClose,
   onSaved,
   onInfo,
-  onLocalConnected,
 }: SubscriptionConnectDialogProps) {
   const reconnecting = target.mode === "reconnect" ? target.credential : null;
   const provider =
@@ -268,46 +261,6 @@ export function SubscriptionConnectDialog({
   const config = subscriptionProvider(provider);
   const { flow: activeFlow, starting, completing, busy, error } = oauth;
 
-  // While the user connects on their computer, its gateway reports the plan
-  // here; the dialog closes once a new one appears. The callbacks are read
-  // when it does, so a parent's re-render does not start the watch over.
-  const appeared = useRef({ onLocalConnected, onInfo, onClose });
-  useEffect(() => {
-    appeared.current = { onLocalConnected, onInfo, onClose };
-  });
-  useEffect(() => {
-    if (place !== "computer") return;
-    // The plans there when the watch began; until the first answer, any
-    // plan connected since then is new.
-    const since = Date.now();
-    let known: Set<string> | null = null;
-    let cancelled = false;
-    async function look() {
-      try {
-        const { local_subscriptions } = await listCredentials(organizationId);
-        if (cancelled) return;
-        const plans = local_subscriptions.filter((plan) => plan.provider === provider);
-        const added = plans.find((plan) => known === null
-          ? Date.parse(plan.connected_at) >= since
-          : !known.has(plan.id));
-        known ??= new Set(plans.map((plan) => plan.id));
-        if (added) {
-          const { onLocalConnected, onInfo, onClose } = appeared.current;
-          onLocalConnected?.();
-          onInfo(`Connected ${config.title} on ${added.gateway_name}.`);
-          onClose();
-        }
-      } catch {
-        // The next look tries again.
-      }
-    }
-    void look();
-    const timer = window.setInterval(() => void look(), LOCAL_PLAN_POLL_MS);
-    return () => {
-      cancelled = true;
-      window.clearInterval(timer);
-    };
-  }, [place, organizationId, provider, config.title]);
 
   async function finishAuthorization(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -384,7 +337,6 @@ export function SubscriptionConnectDialog({
           {place !== "dari" ? (
             <LocalConnect
               command={`dari accounts subscription connect ${config.cliName} --on ${place}`}
-              waiting={place === "computer"}
             />
           ) : config.pastedKey ? (
             <form onSubmit={finishAuthorization}>
@@ -567,7 +519,7 @@ export function SubscriptionConnectDialog({
 
 // Connecting on the user's computer happens in the Dari CLI there, so the
 // token never reaches Dari.
-function LocalConnect({ command, waiting }: { command: string; waiting: boolean }) {
+function LocalConnect({ command }: { command: string }) {
   const [copied, setCopied] = useState(false);
   async function copy() {
     if (!(await copyTextToClipboard(command))) return;
@@ -605,12 +557,6 @@ function LocalConnect({ command, waiting }: { command: string; waiting: boolean 
           {copied ? "Command copied" : ""}
         </span>
       </div>
-      {waiting ? (
-        <p className="flex items-center gap-2 text-xs text-muted-foreground">
-          <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
-          This window updates when the plan appears.
-        </p>
-      ) : null}
     </div>
   );
 }

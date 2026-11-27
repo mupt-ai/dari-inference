@@ -3,27 +3,23 @@ import { errorResponse, HttpError } from "@mupt-ai/dari-gateway/http/errors";
 import { parseJsonRequest } from "@mupt-ai/dari-gateway/ingress/json";
 import { isRecord } from "@mupt-ai/dari-router/policy-engine";
 import { DEFAULT_ROUTER_ALIAS } from "@mupt-ai/dari-gateway/platform/routing_contract";
-import { SUBSCRIPTION_PROVIDERS } from "@mupt-ai/dari-gateway/self_host/subscriptions/oauth";
 
 import { authenticateApiKey, type AuthenticatedApiKey } from "../auth/api_keys";
 import { credentialCipher, type CredentialCipher } from "../credentials/cipher";
 import { sharedRoutingDb, type RoutingDb } from "../db/client";
 import { routingIngestFromDb, type RoutingIngest } from "../platform/hosted_ingest";
 import { boundedIngestBody } from "../platform/hosted_platform";
-import { replaceLocalSubscriptions, type LocalSubscriptionReport } from "../store/local_subscriptions";
 import { defaultRouter, liveRouter, modelSettings, type RouterRow } from "../store/resolve_reads";
 import { liveUserAccounts } from "../store/subscriptions";
 import { ReportError } from "../store/routing_report";
 
 /**
  * A connected local gateway's sync with hosted Dari, under an organization
- * API key that acts for a user: the plans it runs (metadata only, never
- * tokens) and the requests it served, for Activity.
+ * API key that acts for a user: the requests it served, for Activity, and the
+ * accounts on Dari, so it can drop a plan that moved there. A computer's
+ * plans themselves stay on it.
  */
 
-// Any plan may live on the user's own gateway ("on this computer").
-const LOCAL_PROVIDERS = new Set<string>(SUBSCRIPTION_PROVIDERS);
-const USAGE_KEYS = new Set(["usage_utilization", "usage_resets_at", "usage_windows", "usage_observed_at"]);
 const MAX_SUBSCRIPTIONS = 64;
 const MAX_REQUESTS = 16;
 const MAX_TEXT = 512;
@@ -51,10 +47,6 @@ function time(value: unknown, field: string): string {
   return new Date(value).toISOString();
 }
 
-function optionalTime(value: unknown, field: string): string | null {
-  return value === undefined || value === null ? null : time(value, field);
-}
-
 async function authenticate(request: Request, db: () => RoutingDb): Promise<AuthenticatedApiKey & { credentialUserId: string }> {
   const apiKey = bearerToken(request.headers);
   const auth = await db().run((sql) => authenticateApiKey(sql, apiKey, { requiredKeyType: null }));
@@ -65,54 +57,15 @@ async function authenticate(request: Request, db: () => RoutingDb): Promise<Auth
   return { ...auth, credentialUserId: auth.credentialUserId };
 }
 
-function subscriptionReport(value: unknown, index: number): LocalSubscriptionReport {
-  const field = `subscriptions[${index}]`;
-  if (!isRecord(value)) invalid(`${field} must be an object.`);
-  const provider = text(value.provider, `${field}.provider`);
-  if (!LOCAL_PROVIDERS.has(provider)) invalid(`${field}.provider must be one of ${[...LOCAL_PROVIDERS].join(", ")}.`);
-  const holds = value.model_holds ?? {};
-  if (!isRecord(holds)) invalid(`${field}.model_holds must be an object.`);
-  const modelHolds: LocalSubscriptionReport["modelHolds"] = {};
-  for (const [model, hold] of Object.entries(holds)) {
-    if (!isRecord(hold)) invalid(`${field}.model_holds.${model} must be an object.`);
-    modelHolds[text(model, `${field}.model_holds`)] = {
-      until: time(hold.until, `${field}.model_holds.${model}.until`),
-      reason: text(hold.reason, `${field}.model_holds.${model}.reason`),
-    };
-  }
-  const reportedUsage = value.usage ?? {};
-  if (!isRecord(reportedUsage)) invalid(`${field}.usage must be an object.`);
-  const usage: Record<string, string> = {};
-  for (const [key, reading] of Object.entries(reportedUsage)) {
-    if (!USAGE_KEYS.has(key) || typeof reading !== "string" || reading.length > 16 * 1024) {
-      invalid(`${field}.usage holds only ${[...USAGE_KEYS].join(", ")} as strings.`);
-    }
-    usage[key] = reading;
-  }
-  return {
-    localId: text(value.local_id, `${field}.local_id`),
-    provider,
-    label: optionalText(value.label, `${field}.label`),
-    accountEmail: optionalText(value.account_email, `${field}.account_email`),
-    accountId: optionalText(value.account_id, `${field}.account_id`),
-    plan: optionalText(value.plan, `${field}.plan`),
-    connectedAt: time(value.connected_at, `${field}.connected_at`),
-    lastUsedAt: optionalTime(value.last_used_at, `${field}.last_used_at`),
-    unavailableUntil: optionalTime(value.unavailable_until, `${field}.unavailable_until`),
-    unavailableReason: optionalText(value.unavailable_reason, `${field}.unavailable_reason`),
-    modelHolds,
-    usage,
-  };
-}
-
 /**
- * `PUT /v1/gateway/subscriptions`: replaces the caller's plans on one gateway.
+ * `PUT /v1/gateway/subscriptions`, which gateways before this release still
+ * call with their plans. Nothing is stored: a computer's plans stay on it.
  * `on_dari` names the reported plans whose account the user connected on Dari
  * after connecting it there: Dari's plan serves that computer too, so the
- * gateway drops its copy. A plan connected on the computer later stays, as
- * in a move off Dari, whose sign-in lands before Dari's plan is disconnected.
- * Only the account id matches, never the email alone: one email can hold
- * several ChatGPT workspaces or Claude organizations.
+ * gateway drops its copy. Newer gateways work that out from
+ * `GET /v1/gateway/accounts`. Only the account id matches, never the email
+ * alone: one email can hold several ChatGPT workspaces or Claude
+ * organizations.
  */
 export async function handleGatewaySubscriptions(
   request: Request,
@@ -122,30 +75,26 @@ export async function handleGatewaySubscriptions(
   try {
     const auth = await authenticate(request, db);
     const body = await parseJsonRequest(request);
-    const gatewayId = text(body.gateway_id, "gateway_id");
-    const gatewayName = text(body.gateway_name, "gateway_name");
     if (!Array.isArray(body.subscriptions) || body.subscriptions.length > MAX_SUBSCRIPTIONS) {
       invalid(`subscriptions must be a list of at most ${MAX_SUBSCRIPTIONS}.`);
     }
-    const subscriptions = body.subscriptions.map(subscriptionReport);
-    if (new Set(subscriptions.map((subscription) => subscription.localId)).size !== subscriptions.length) {
-      invalid("subscriptions must not repeat a local_id.");
-    }
-    const stored = await replaceLocalSubscriptions(db(), {
-      organizationId: auth.organizationId,
-      userId: auth.credentialUserId,
-      gatewayId,
-      gatewayName,
-      subscriptions,
+    const reported = body.subscriptions.map((value: unknown, index: number) => {
+      const field = `subscriptions[${index}]`;
+      if (!isRecord(value)) invalid(`${field} must be an object.`);
+      return {
+        localId: text(value.local_id, `${field}.local_id`),
+        provider: text(value.provider, `${field}.provider`),
+        accountId: optionalText(value.account_id, `${field}.account_id`),
+        connectedAt: time(value.connected_at, `${field}.connected_at`),
+      };
     });
-    if (stored === null) throw new HttpError(409, "gateway_id belongs to another user.", "conflict_error");
-    const onDari = subscriptions.length === 0 ? [] : await db().run((sql) => liveUserAccounts(sql, auth.credentialUserId, cipher()));
-    const moved = subscriptions.filter((plan) => plan.accountId !== null && onDari.some((account) =>
+    const onDari = reported.length === 0 ? [] : await db().run((sql) => liveUserAccounts(sql, auth.credentialUserId, cipher()));
+    const moved = reported.filter((plan) => plan.accountId !== null && onDari.some((account) =>
       account.provider === plan.provider
       && account.accountId === plan.accountId
       && account.connectedAt > new Date(plan.connectedAt)));
     return new Response(
-      JSON.stringify({ subscriptions: stored, on_dari: moved.map((plan) => plan.localId) }),
+      JSON.stringify({ subscriptions: [], on_dari: moved.map((plan) => plan.localId) }),
       { headers: JSON_HEADERS },
     );
   } catch (error) {
@@ -158,9 +107,9 @@ const sharedCipher = (): CredentialCipher => (accountsCipher ??= credentialCiphe
 
 /**
  * `GET /v1/gateway/accounts`: the accounts the user's plans hold on hosted
- * Dari, for a gateway about to connect a sign-in. Identities and names only,
- * never a token. The same account may also be on any number of the user's
- * computers, so their plans are not listed.
+ * Dari, for a gateway about to connect a sign-in, and for one dropping a plan
+ * whose account was since connected here. Identities, names, and when each
+ * was connected, never a token.
  */
 export async function handleGatewayAccounts(
   request: Request,
@@ -177,6 +126,7 @@ export async function handleGatewayAccounts(
       where: "dari",
       name: account.name,
       gateway_name: null,
+      connected_at: account.connectedAt.toISOString(),
     }));
     return new Response(JSON.stringify({ accounts }), { headers: JSON_HEADERS });
   } catch (error) {

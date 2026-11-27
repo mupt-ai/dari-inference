@@ -187,31 +187,6 @@ class OrganizationCredentialResponseBody(BaseModel):
     usage: SubscriptionUsageBody | None = None
 
 
-class LocalSubscriptionResponseBody(BaseModel):
-    """A plan connected on the user's own gateway; read-only here, managed with the CLI."""
-
-    model_config = ConfigDict(from_attributes=True)
-
-    id: str
-    gateway_id: str
-    gateway_name: str
-    local_id: str
-    provider: SubscriptionOAuthProvider
-    label: str | None
-    # Copies of the same account on several computers share this (or, when
-    # it is missing, the email).
-    account_id: str | None
-    account_email: str | None
-    plan: str | None
-    connected_at: datetime
-    updated_at: datetime
-    last_used_at: datetime | None = None
-    unavailable_until: datetime | None = None
-    unavailable_reason: str | None = None
-    model_holds: list[SubscriptionModelHoldBody] = Field(default_factory=list)
-    usage: SubscriptionUsageBody | None = None
-
-
 class SubscriptionResetBody(BaseModel):
     """A banked limit reset of a ChatGPT or Claude Code subscription."""
 
@@ -254,10 +229,6 @@ class OrganizationCredentialsResponseBody(BaseModel):
     """Organization credential list response."""
 
     credentials: list[OrganizationCredentialResponseBody]
-    # The caller's plans on their own gateways; never in `credentials`.
-    local_subscriptions: list[LocalSubscriptionResponseBody] = Field(
-        default_factory=list
-    )
     # False until the organization is on the Autorouting plan; without it only
     # routers with a single model and thinking level serve requests.
     autorouting_allowed: bool

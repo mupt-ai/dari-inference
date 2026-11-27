@@ -9,7 +9,6 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent_host.application import (
-    LocalSubscriptionReadOnlyError,
     OrganizationAccessError,
     OrganizationCredentialOAuthService,
     OrganizationCredentialNotFoundError,
@@ -28,7 +27,6 @@ from agent_host.contracts import (
     CreateProviderCredentialPayload,
     CreateProviderCredentialRequest,
     CredentialAuthScheme,
-    LocalSubscriptionResponseBody,
     OrganizationCredentialResponseBody,
     OrganizationCredentialsResponseBody,
     ProviderCredentialBody,
@@ -92,9 +90,6 @@ async def list_credentials(
             org.organization_id,
             user_id=org.user_id,
         )
-        local_subscriptions = await credential_service.list_local_subscriptions(
-            session, org.organization_id, user_id=org.user_id
-        )
     except OrganizationNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except (OrganizationAccessError, OrganizationPermissionError) as exc:
@@ -106,10 +101,6 @@ async def list_credentials(
                 from_attributes=True,
             )
             for item in credentials
-        ],
-        local_subscriptions=[
-            LocalSubscriptionResponseBody.model_validate(item, from_attributes=True)
-            for item in local_subscriptions
         ],
         autorouting_allowed=await autorouting_allowed(
             session, organization_id=org.organization_id
@@ -330,17 +321,12 @@ async def delete_credential(
 ) -> OrganizationCredentialResponseBody:
     """Disconnect the caller's own subscription credential."""
     try:
-        await credential_service.refuse_local_subscription(
-            session, name, user_id=org.user_id
-        )
         deleted = await credential_service.delete_user_credential(
             session,
             org.organization_id,
             name,
             user_id=org.user_id,
         )
-    except LocalSubscriptionReadOnlyError as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except OrganizationCredentialNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except OrganizationNotFoundError as exc:
@@ -451,9 +437,6 @@ async def rename_subscription(
 ) -> OrganizationCredentialResponseBody:
     """Name one of the caller's subscriptions."""
     try:
-        await credential_service.refuse_local_subscription(
-            session, name, user_id=org.user_id
-        )
         credential = await credential_service.rename_user_subscription(
             session,
             org.organization_id,
@@ -461,8 +444,6 @@ async def rename_subscription(
             user_id=org.user_id,
             label=payload.label,
         )
-    except LocalSubscriptionReadOnlyError as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except (OrganizationCredentialNotFoundError, OrganizationNotFoundError) as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except (OrganizationAccessError, OrganizationPermissionError) as exc:
@@ -489,17 +470,12 @@ async def mark_credential_available(
 ) -> OrganizationCredentialResponseBody:
     """Clear a usage-limit hold on the caller's own subscription credential."""
     try:
-        await credential_service.refuse_local_subscription(
-            session, name, user_id=org.user_id
-        )
         credential = await credential_service.mark_credential_available(
             session,
             org.organization_id,
             name,
             user_id=org.user_id,
         )
-    except LocalSubscriptionReadOnlyError as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except OrganizationCredentialNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except OrganizationNotFoundError as exc:
@@ -527,15 +503,10 @@ async def list_subscription_resets(
 ) -> SubscriptionResetsResponseBody:
     """The banked resets the caller's ChatGPT or Claude Code subscription has left."""
     try:
-        await credential_service.refuse_local_subscription(
-            session, name, user_id=org.user_id
-        )
         record = await credential_service.resettable_subscription(
             session, org.organization_id, name, user_id=org.user_id
         )
         listed, read_at = await resets.list(session, record)
-    except LocalSubscriptionReadOnlyError as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except (OrganizationCredentialNotFoundError, OrganizationNotFoundError) as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except (OrganizationAccessError, OrganizationPermissionError) as exc:
@@ -566,15 +537,10 @@ async def use_subscription_reset(
 ) -> UseSubscriptionResetResponseBody:
     """Spend one of the caller's banked resets now."""
     try:
-        await credential_service.refuse_local_subscription(
-            session, name, user_id=org.user_id
-        )
         record = await credential_service.resettable_subscription(
             session, org.organization_id, name, user_id=org.user_id
         )
         result = await resets.use(session, record, reset_id)
-    except LocalSubscriptionReadOnlyError as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except (OrganizationCredentialNotFoundError, OrganizationNotFoundError) as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except (OrganizationAccessError, OrganizationPermissionError) as exc:

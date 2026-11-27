@@ -40,8 +40,7 @@ class FakeService:
         async def method(*args: Any, **kwargs: Any) -> Any:
             if self.exc is not None:
                 raise self.exc
-            # The caller's local plans are listed beside its credentials.
-            return [] if name == "list_local_subscriptions" else self.result
+            return self.result
 
         return method
 
