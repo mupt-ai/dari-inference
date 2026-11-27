@@ -6,8 +6,9 @@ import { hostedLink } from "../platform/hosted_link";
 import { requireInternalToken } from "./internal_token";
 
 /**
- * The control plane's developer console registers Dari Link apps and rotates
- * their secrets here, then stores what it gets: every app is checked and made
+ * The control plane's developer console registers Dari Link apps, changes
+ * their names and redirect URIs, and rotates their secrets here, then stores
+ * what it gets: every app is checked and made
  * by the gateway, as its own registration does. Callers authenticate with the
  * shared internal token. A secret is returned this once, beside its hash.
  */
@@ -22,6 +23,17 @@ export async function handleLinkAppNew(request: Request): Promise<Response> {
       client_secret: clientSecret ?? null,
       client_secret_hash: record.clientSecretHash,
     }, { headers: { "Cache-Control": "no-store" } });
+  } catch (error) {
+    return errorResponse(error);
+  }
+}
+
+/** An app's new name and redirect URIs, checked as registration checks them. */
+export async function handleLinkAppCheck(request: Request): Promise<Response> {
+  try {
+    requireInternalToken(request);
+    const { name, redirectUris } = linkAppMetadata(hostedLink, await parseJsonRequest(request));
+    return Response.json({ name, redirect_uris: redirectUris });
   } catch (error) {
     return errorResponse(error);
   }

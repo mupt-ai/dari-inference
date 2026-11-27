@@ -16,7 +16,7 @@ refuses them.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, time, timedelta
 from typing import Any, Literal
 
 from sqlalchemy import ColumnElement, and_, delete, func, select
@@ -99,6 +99,17 @@ class RoutingLinkApps:
             client_secret=made["client_secret"],
             client_secret_hash=made["client_secret_hash"],
         )
+
+    async def check_app(
+        self, *, name: str, redirect_uris: list[str]
+    ) -> tuple[str, list[str]]:
+        """A name and redirect URIs as the gateway keeps them; LinkGrantError
+        when it refuses them."""
+        checked = await self._post(
+            "/internal/link/apps/check",
+            {"name": name, "redirect_uris": redirect_uris},
+        )
+        return checked["name"], list(checked["redirect_uris"])
 
     async def new_client_secret(self) -> tuple[str, str]:
         """A new client secret, and its hash."""
@@ -204,6 +215,34 @@ async def disable_link_app(
     return True
 
 
+async def update_link_app(
+    session: AsyncSession,
+    *,
+    apps: RoutingLinkApps,
+    organization_id: str,
+    client_id: str,
+    name: str | None,
+    redirect_uris: list[str] | None,
+) -> LinkApp | None:
+    """Rename one of the organization's apps or change its redirect URIs, as
+    the gateway checks them. None when it registered no app by that id."""
+    app = await get_link_app(
+        session, organization_id=organization_id, client_id=client_id
+    )
+    if app is None:
+        return None
+    if app.disabled_at is not None:
+        raise LinkGrantError("invalid_request", f"{app.name} is disabled.")
+    app.name, app.redirect_uris = await apps.check_app(
+        name=app.name if name is None else name,
+        redirect_uris=list(app.redirect_uris)
+        if redirect_uris is None
+        else redirect_uris,
+    )
+    await session.commit()
+    return app
+
+
 async def rotate_link_app_secret(
     session: AsyncSession,
     *,
@@ -288,40 +327,32 @@ class LinkConnectionTotals:
     tokens: int
 
 
-async def list_link_connections(
-    session: AsyncSession, *, organization_id: str, limit: int
-) -> tuple[list[LinkConnection], LinkConnectionTotals]:
-    """The newest live grants of the organization's apps, each with its plans
-    and what its requests used; and the totals over every live grant."""
+_TOKENS_USED = (
+    LinkUsage.input_tokens
+    + LinkUsage.output_tokens
+    + LinkUsage.cache_read_tokens
+    + LinkUsage.cache_write_tokens
+)
+
+
+def _live_grants(organization_id: str, client_id: str | None) -> ColumnElement[bool]:
+    """The live grants of the organization's apps, or of one of them."""
     live = and_(
         LinkApp.organization_id == organization_id, LinkGrant.revoked_at.is_(None)
     )
-    tokens_used = (
-        LinkUsage.input_tokens
-        + LinkUsage.output_tokens
-        + LinkUsage.cache_read_tokens
-        + LinkUsage.cache_write_tokens
-    )
-    connections = await session.scalar(
-        select(func.count())
-        .select_from(LinkGrant)
-        .join(LinkApp, LinkApp.id == LinkGrant.app_id)
-        .where(live)
-    )
-    requests, tokens = (
-        await session.execute(
-            select(func.count(), func.sum(tokens_used))
-            .select_from(LinkUsage)
-            .join(LinkGrant, LinkGrant.id == LinkUsage.grant_id)
-            .join(LinkApp, LinkApp.id == LinkGrant.app_id)
-            .where(live)
-        )
-    ).one()
+    return live if client_id is None else and_(live, LinkApp.id == client_id)
+
+
+async def _connections(
+    session: AsyncSession, condition: ColumnElement[bool], *, limit: int
+) -> list[LinkConnection]:
+    """The newest grants matching ``condition``, each with its plans and what
+    its requests used."""
     used = (
         select(
             LinkUsage.grant_id,
             func.count().label("requests"),
-            func.sum(tokens_used).label("tokens"),
+            func.sum(_TOKENS_USED).label("tokens"),
             func.max(LinkUsage.received_at).label("last_used_at"),
         )
         .group_by(LinkUsage.grant_id)
@@ -334,7 +365,7 @@ async def list_link_connections(
             )
             .join(LinkApp, LinkApp.id == LinkGrant.app_id)
             .outerjoin(used, used.c.grant_id == LinkGrant.id)
-            .where(live)
+            .where(condition)
             .order_by(LinkGrant.created_at.desc(), LinkGrant.id.desc())
             .limit(limit)
         )
@@ -346,25 +377,180 @@ async def list_link_connections(
             list({id for grant, *_ in rows for id in grant.credential_ids}),
         )
     }
+    return [
+        LinkConnection(
+            grant=grant,
+            app=app,
+            plans=[plans[id] for id in grant.credential_ids if id in plans],
+            requests=int(requests or 0),
+            tokens=int(tokens or 0),
+            last_used_at=(
+                None if last_used_at is None else normalize_utc(last_used_at)
+            ),
+        )
+        for grant, app, requests, tokens, last_used_at in rows
+    ]
+
+
+async def count_link_connections(
+    session: AsyncSession, *, organization_id: str, client_id: str | None = None
+) -> int:
+    """How many live grants the organization's apps, or one of them, have."""
+    return int(
+        await session.scalar(
+            select(func.count())
+            .select_from(LinkGrant)
+            .join(LinkApp, LinkApp.id == LinkGrant.app_id)
+            .where(_live_grants(organization_id, client_id))
+        )
+        or 0
+    )
+
+
+async def list_link_connections(
+    session: AsyncSession,
+    *,
+    organization_id: str,
+    client_id: str | None = None,
+    limit: int,
+) -> tuple[list[LinkConnection], LinkConnectionTotals]:
+    """The newest live grants of the organization's apps, or of one of them,
+    and the totals over every such grant."""
+    live = _live_grants(organization_id, client_id)
+    requests, tokens = (
+        await session.execute(
+            select(func.count(), func.sum(_TOKENS_USED))
+            .select_from(LinkUsage)
+            .join(LinkGrant, LinkGrant.id == LinkUsage.grant_id)
+            .join(LinkApp, LinkApp.id == LinkGrant.app_id)
+            .where(live)
+        )
+    ).one()
     return (
-        [
-            LinkConnection(
-                grant=grant,
-                app=app,
-                plans=[plans[id] for id in grant.credential_ids if id in plans],
-                requests=int(requests or 0),
-                tokens=int(tokens or 0),
-                last_used_at=(
-                    None if last_used_at is None else normalize_utc(last_used_at)
-                ),
-            )
-            for grant, app, requests, tokens, last_used_at in rows
-        ],
+        await _connections(session, live, limit=limit),
         LinkConnectionTotals(
-            connections=int(connections or 0),
+            connections=await count_link_connections(
+                session, organization_id=organization_id, client_id=client_id
+            ),
             requests=int(requests or 0),
             tokens=int(tokens or 0),
         ),
+    )
+
+
+async def get_link_connection(
+    session: AsyncSession, *, organization_id: str, grant_id: str
+) -> LinkConnection | None:
+    """One live grant of the organization's apps; None when there is none."""
+    found = await _connections(
+        session,
+        and_(_live_grants(organization_id, None), LinkGrant.id == grant_id),
+        limit=1,
+    )
+    return found[0] if found else None
+
+
+async def get_link_app(
+    session: AsyncSession, *, organization_id: str, client_id: str
+) -> LinkApp | None:
+    """One of the organization's apps; None when it registered none by that id."""
+    app = await session.get(LinkApp, client_id)
+    return app if app is not None and app.organization_id == organization_id else None
+
+
+# Usage over time.
+
+# How many days, today included, a usage summary covers.
+LINK_USAGE_DAYS = 30
+
+
+@dataclass(frozen=True)
+class LinkUsageCount:
+    """What a set of requests used; ``users`` counts the grants that sent them."""
+
+    requests: int
+    tokens: int
+    cost_usd: float
+    users: int
+
+
+@dataclass(frozen=True)
+class LinkUsageSummary:
+    """What requests used over the last ``LINK_USAGE_DAYS`` UTC days: in all,
+    on each day (oldest first, every day present), per model and per plan
+    (most requests first)."""
+
+    since: date
+    total: LinkUsageCount
+    days: list[tuple[date, LinkUsageCount]]
+    models: list[tuple[str | None, LinkUsageCount]]
+    plans: dict[str, LinkUsageCount]
+
+
+async def link_usage_summary(
+    session: AsyncSession,
+    *,
+    client_id: str | None = None,
+    grant_id: str | None = None,
+    now: datetime | None = None,
+) -> LinkUsageSummary:
+    """What one app's grants, revoked ones included, or one grant used lately."""
+    today = (now or datetime.now(tz=UTC)).astimezone(UTC).date()
+    since = today - timedelta(days=LINK_USAGE_DAYS - 1)
+    condition = LinkUsage.received_at >= datetime.combine(since, time(), tzinfo=UTC)
+    if grant_id is not None:
+        condition = and_(condition, LinkUsage.grant_id == grant_id)
+    if client_id is not None:
+        condition = and_(condition, LinkGrant.app_id == client_id)
+    counts = (
+        func.count(),
+        func.sum(_TOKENS_USED),
+        func.sum(LinkUsage.cost_usd),
+        func.count(LinkUsage.grant_id.distinct()),
+    )
+
+    async def grouped(key: Any) -> list[tuple[Any, LinkUsageCount]]:
+        query = (
+            select(*([] if key is None else [key]), *counts)
+            .select_from(LinkUsage)
+            .join(LinkGrant, LinkGrant.id == LinkUsage.grant_id)
+            .where(condition)
+        )
+        if key is not None:
+            query = query.group_by(key).order_by(func.count().desc())
+        return [
+            (
+                None if key is None else row[0],
+                LinkUsageCount(
+                    requests=int(row[-4] or 0),
+                    tokens=int(row[-3] or 0),
+                    cost_usd=float(row[-2] or 0),
+                    users=int(row[-1] or 0),
+                ),
+            )
+            for row in (await session.execute(query)).all()
+        ]
+
+    [(_, total)] = await grouped(None)
+    # SQLite answers a day as text, Postgres as a date.
+    by_day = {
+        date.fromisoformat(str(day)[:10]): count
+        for day, count in await grouped(func.date(LinkUsage.received_at))
+    }
+    empty = LinkUsageCount(requests=0, tokens=0, cost_usd=0.0, users=0)
+    return LinkUsageSummary(
+        since=since,
+        total=total,
+        days=[
+            (day, by_day.get(day, empty))
+            for day in (since + timedelta(days=n) for n in range(LINK_USAGE_DAYS))
+        ],
+        models=await grouped(LinkUsage.model),
+        plans={
+            id: count
+            for id, count in await grouped(LinkUsage.credential_id)
+            if id is not None
+        },
     )
 
 

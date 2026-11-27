@@ -66,6 +66,7 @@ export type AppContext = {
   currentOrg: Organization;
   organizations: Organization[];
   onSwitchOrg: (organizationId: string) => Promise<void>;
+  onCreateOrg: (name: string) => Promise<Organization>;
   onRenameOrg: (organizationId: string, name: string) => Promise<Organization>;
   onDeleteOrg: (organizationId: string) => Promise<void>;
   onInvitationAccepted: (organization: Organization) => Promise<void>;
@@ -143,118 +144,23 @@ async function resolveBootstrappedAccount(
 
 export default function AppLayout({ session }: { session: Session }) {
   return (
-    <AccountLayout
-      session={session}
-      home="/routers"
-      nav={({ user, currentOrg }) => (
-        <>
-          <SidebarGroup>
-            <SidebarGroupLabel>Gateway</SidebarGroupLabel>
-            <SidebarGroupContent>
-              <SidebarMenu>
-                <SidebarNavItem
-                  to="/credentials"
-                  label="Subscriptions & Keys"
-                  icon={Lock}
-                />
-                <SidebarNavItem to="/routers" label="Routers" icon={RouteIcon} />
-                {canViewOrganizationActivity(currentOrg.role) ? (
-                  <SidebarNavItem
-                    to="/activity"
-                    label="Activity"
-                    icon={ChartSpline}
-                  />
-                ) : null}
-              </SidebarMenu>
-            </SidebarGroupContent>
-          </SidebarGroup>
-          {user.is_admin ? (
-            <SidebarGroup>
-              <SidebarGroupLabel>Admin</SidebarGroupLabel>
-              <SidebarGroupContent>
-                <SidebarMenu>
-                  <SidebarNavItem
-                    to="/admin/organizations"
-                    label="Organizations"
-                    icon={Building2}
-                  />
-                </SidebarMenu>
-              </SidebarGroupContent>
-            </SidebarGroup>
-          ) : null}
-          <SidebarGroup>
-            <SidebarGroupLabel>Organization</SidebarGroupLabel>
-            <SidebarGroupContent>
-              <SidebarMenu>
-                <SidebarNavItem
-                  to="/usage"
-                  label="Usage"
-                  icon={ChartNoAxesColumn}
-                />
-                <SidebarNavItem to="/api-keys" label="API Keys" icon={Key} />
-                <SidebarNavItem to="/models" label="Models" icon={Cpu} />
-                <SidebarNavItem to="/evals" label="Evals" icon={Trophy} />
-                <SidebarNavItem
-                  to="/settings"
-                  label="Settings"
-                  icon={SettingsIcon}
-                />
-              </SidebarMenu>
-            </SidebarGroupContent>
-          </SidebarGroup>
-          <SidebarGroup>
-            <SidebarGroupLabel>Resources</SidebarGroupLabel>
-            <SidebarGroupContent>
-              <SidebarMenu>
-                <SidebarExternalNavItem
-                  href="https://docs.dari.dev"
-                  label="Documentation"
-                  icon={BookOpen}
-                />
-              </SidebarMenu>
-            </SidebarGroupContent>
-          </SidebarGroup>
-        </>
-      )}
-    />
+    <AccountGate>{(ctx) => <AppShell session={session} ctx={ctx} />}</AccountGate>
   );
 }
 
 /**
- * The signed-in shell: loads the account and its organizations, and frames the
- * pages with a sidebar whose items are the caller's.
+ * Loads the signed-in account and its organizations, and renders the caller's
+ * shell for them once they are loaded.
  */
-export function AccountLayout({
-  session,
-  home,
-  product,
-  nav,
+export function AccountGate({
+  children,
 }: {
-  session: Session;
-  // Where the wordmark leads.
-  home: string;
-  // Named beside the wordmark when this is not the main app.
-  product?: string;
-  nav: (ctx: AppContext) => ReactNode;
+  children: (ctx: AppContext) => ReactNode;
 }) {
-  const navigate = useNavigate();
-  const location = useLocation();
   const [user, setUser] = useState<BootstrappedUser | null>(null);
   const [organizations, setOrganizations] = useState<Organization[]>([]);
   const [currentOrgId, setCurrentOrgId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [creditRequiredDetail, setCreditRequiredDetail] = useState<string | null>(null);
-
-  useEffect(() => {
-    const handleCreditRequired = (event: Event) => {
-      const detail = (event as CustomEvent<CreditRequiredEventDetail>).detail;
-      setCreditRequiredDetail(
-        detail?.detail || "Your organization needs more credits before sending requests."
-      );
-    };
-    window.addEventListener(CREDIT_REQUIRED_EVENT, handleCreditRequired);
-    return () => window.removeEventListener(CREDIT_REQUIRED_EVENT, handleCreditRequired);
-  }, []);
 
   const applyResolvedAccount = useCallback((account: ResolvedAccount) => {
     setUser(account.user);
@@ -424,35 +330,52 @@ export function AccountLayout({
     currentOrg,
     organizations,
     onSwitchOrg: handleSwitchOrg,
+    onCreateOrg: handleCreateOrg,
     onRenameOrg: handleRenameOrg,
     onDeleteOrg: handleDeleteOrg,
     onInvitationAccepted: handleInvitationAccepted,
     onCurrentUserRoleChanged: handleCurrentUserRoleChanged,
   };
 
+  return <>{children(ctx)}</>;
+}
+
+function AppShell({ session, ctx }: { session: Session; ctx: AppContext }) {
+  const navigate = useNavigate();
+  const location = useLocation();
+  const [creditRequiredDetail, setCreditRequiredDetail] = useState<string | null>(null);
+
+  useEffect(() => {
+    const handleCreditRequired = (event: Event) => {
+      const detail = (event as CustomEvent<CreditRequiredEventDetail>).detail;
+      setCreditRequiredDetail(
+        detail?.detail || "Your organization needs more credits before sending requests."
+      );
+    };
+    window.addEventListener(CREDIT_REQUIRED_EVENT, handleCreditRequired);
+    return () => window.removeEventListener(CREDIT_REQUIRED_EVENT, handleCreditRequired);
+  }, []);
+
   return (
     <SidebarProvider className="h-svh overflow-hidden">
       <Sidebar className="z-30 border-r border-border">
         <SidebarHeader className="flex h-14 shrink-0 flex-row items-center border-b border-border px-4">
-          <Link to={home} className="flex items-center gap-2.5">
+          <Link to="/routers" className="flex items-center gap-2.5">
             <img src="/logo-mark.svg" alt="" width={24} height={24} />
             <span className="font-wordmark text-base font-medium tracking-[-0.01em]">
               dari.dev
             </span>
-            {product ? (
-              <span className="text-[13px] text-muted-foreground">{product}</span>
-            ) : null}
           </Link>
         </SidebarHeader>
         <SidebarContent>
-          {nav(ctx)}
+          <AppNav ctx={ctx} />
         </SidebarContent>
         <SidebarFooter className="border-t border-border p-3">
           <OrgSwitcher
-            organizations={organizations}
-            currentOrgId={currentOrgId}
-            onSwitch={handleSwitchOrg}
-            onCreate={handleCreateOrg}
+            organizations={ctx.organizations}
+            currentOrgId={ctx.currentOrg.id}
+            onSwitch={ctx.onSwitchOrg}
+            onCreate={ctx.onCreateOrg}
           />
         </SidebarFooter>
       </Sidebar>
@@ -461,7 +384,7 @@ export function AccountLayout({
           <SidebarTrigger className="-ml-2" />
           <UserMenu
             email={session.user.email ?? ""}
-            displayName={user.display_name}
+            displayName={ctx.user.display_name}
             onSignOut={() => signOut()}
           />
         </header>
@@ -493,10 +416,82 @@ export function AccountLayout({
   );
 }
 
+function AppNav({ ctx: { user, currentOrg } }: { ctx: AppContext }) {
+  return (
+    <>
+      <SidebarGroup>
+        <SidebarGroupLabel>Gateway</SidebarGroupLabel>
+        <SidebarGroupContent>
+          <SidebarMenu>
+            <SidebarNavItem
+              to="/credentials"
+              label="Subscriptions & Keys"
+              icon={Lock}
+            />
+            <SidebarNavItem to="/routers" label="Routers" icon={RouteIcon} />
+            {canViewOrganizationActivity(currentOrg.role) ? (
+              <SidebarNavItem
+                to="/activity"
+                label="Activity"
+                icon={ChartSpline}
+              />
+            ) : null}
+          </SidebarMenu>
+        </SidebarGroupContent>
+      </SidebarGroup>
+      {user.is_admin ? (
+        <SidebarGroup>
+          <SidebarGroupLabel>Admin</SidebarGroupLabel>
+          <SidebarGroupContent>
+            <SidebarMenu>
+              <SidebarNavItem
+                to="/admin/organizations"
+                label="Organizations"
+                icon={Building2}
+              />
+            </SidebarMenu>
+          </SidebarGroupContent>
+        </SidebarGroup>
+      ) : null}
+      <SidebarGroup>
+        <SidebarGroupLabel>Organization</SidebarGroupLabel>
+        <SidebarGroupContent>
+          <SidebarMenu>
+            <SidebarNavItem
+              to="/usage"
+              label="Usage"
+              icon={ChartNoAxesColumn}
+            />
+            <SidebarNavItem to="/api-keys" label="API Keys" icon={Key} />
+            <SidebarNavItem to="/models" label="Models" icon={Cpu} />
+            <SidebarNavItem to="/evals" label="Evals" icon={Trophy} />
+            <SidebarNavItem
+              to="/settings"
+              label="Settings"
+              icon={SettingsIcon}
+            />
+          </SidebarMenu>
+        </SidebarGroupContent>
+      </SidebarGroup>
+      <SidebarGroup>
+        <SidebarGroupLabel>Resources</SidebarGroupLabel>
+        <SidebarGroupContent>
+          <SidebarMenu>
+            <SidebarExternalNavItem
+              href="https://docs.dari.dev"
+              label="Documentation"
+              icon={BookOpen}
+            />
+          </SidebarMenu>
+        </SidebarGroupContent>
+      </SidebarGroup>
+    </>
+  );
+}
 
 type IconComponent = ComponentType<{ className?: string }>;
 
-export function SidebarNavItem({
+function SidebarNavItem({
   to,
   label,
   icon: Icon,
@@ -521,7 +516,7 @@ export function SidebarNavItem({
   );
 }
 
-export function SidebarExternalNavItem({
+function SidebarExternalNavItem({
   href,
   label,
   icon: Icon,

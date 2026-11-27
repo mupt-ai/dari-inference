@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 import { linkHash } from "@mupt-ai/dari-gateway/link/grants";
-import { handleLinkAppNew, handleLinkClientSecretNew } from "./link_apps";
+import { handleLinkAppCheck, handleLinkAppNew, handleLinkClientSecretNew } from "./link_apps";
 
 const originalToken = process.env.DARI_ROUTING_INTERNAL_TOKEN;
 
@@ -42,6 +42,15 @@ test("the console's apps are made as the gateway's registration makes them", asy
   expect(refused.status).toBe(400);
   expect((await refused.json()).error.param).toBe("redirect_uris");
 
+  // A change to an app is checked the same way.
+  const changed = await (await handleLinkAppCheck(request("/internal/link/apps/check", {
+    name: " Notes 2 ",
+    redirect_uris: ["https://notes.example/new", "https://notes.example/new"],
+  }))).json();
+  expect(changed).toEqual({ name: "Notes 2", redirect_uris: ["https://notes.example/new"] });
+  const bad = await handleLinkAppCheck(request("/internal/link/apps/check", { name: "Notes", redirect_uris: [] }));
+  expect((await bad.json()).error.param).toBe("redirect_uris");
+
   const secret = await (await handleLinkClientSecretNew(request("/internal/link/client-secrets/new", {}))).json();
   expect(secret.client_secret_hash).toBe(linkHash(secret.client_secret));
 });
@@ -50,6 +59,7 @@ test("refuses callers without the internal token", async () => {
   process.env.DARI_ROUTING_INTERNAL_TOKEN = "internal";
   for (const response of [
     await handleLinkAppNew(request("/internal/link/apps/new", { name: "Notes", redirect_uris: ["https://n.example/cb"] }, "wrong")),
+    await handleLinkAppCheck(request("/internal/link/apps/check", { name: "Notes", redirect_uris: ["https://n.example/cb"] }, "wrong")),
     await handleLinkClientSecretNew(request("/internal/link/client-secrets/new", {}, "wrong")),
   ]) {
     expect(response.status).toBe(401);

@@ -47,6 +47,18 @@ export async function disableLinkApp(
   );
 }
 
+// Rename an app or change its redirect URIs; what is left out stays.
+export async function updateLinkApp(
+  organizationId: string,
+  clientId: string,
+  payload: { name?: string; redirect_uris?: string[] },
+): Promise<LinkRegisteredApp> {
+  return apiFetch<LinkRegisteredApp>(
+    `/v1/organizations/${organizationId}/link/apps/${encodeURIComponent(clientId)}`,
+    { method: "PATCH", body: payload },
+  );
+}
+
 export async function rotateLinkAppSecret(
   organizationId: string,
   clientId: string,
@@ -93,6 +105,60 @@ export type LinkConnectionsPage = {
 
 export async function listLinkConnections(
   organizationId: string,
+  clientId: string,
 ): Promise<LinkConnectionsPage> {
-  return apiFetch(`/v1/organizations/${organizationId}/link/connections`);
+  return apiFetch(
+    `/v1/organizations/${organizationId}/link/connections?${new URLSearchParams({ client_id: clientId })}`,
+  );
+}
+
+// What a set of requests used; `users` counts the connections that sent them.
+export type LinkUsageCount = {
+  requests: number;
+  tokens: number;
+  // At API prices, whoever's plan served the requests.
+  cost_usd: number;
+  users: number;
+};
+
+// The last 30 UTC days, today included: every day, oldest first, and each
+// model, most requests first.
+export type LinkUsage = {
+  since: string;
+  total: LinkUsageCount;
+  days: (LinkUsageCount & { day: string })[];
+  models: (LinkUsageCount & { model: string | null })[];
+};
+
+export type LinkAppUsage = LinkUsage & {
+  // The app's live connections.
+  connections: number;
+};
+
+export async function getLinkAppUsage(
+  organizationId: string,
+  clientId: string,
+): Promise<LinkAppUsage> {
+  return apiFetch(
+    `/v1/organizations/${organizationId}/link/apps/${encodeURIComponent(clientId)}/usage`,
+  );
+}
+
+export type LinkConnectionDetail = Omit<LinkConnection, "plans"> & {
+  plans: (LinkConnection["plans"][number] & {
+    usage: LinkUsageCount;
+    limit_percent: number | null;
+    monthly_limit_usd: number | null;
+  })[];
+  budget: { window_minutes: number; max_tokens: number }[] | null;
+  usage: LinkUsage;
+};
+
+export async function getLinkConnection(
+  organizationId: string,
+  grantId: string,
+): Promise<LinkConnectionDetail> {
+  return apiFetch(
+    `/v1/organizations/${organizationId}/link/connections/${encodeURIComponent(grantId)}`,
+  );
 }

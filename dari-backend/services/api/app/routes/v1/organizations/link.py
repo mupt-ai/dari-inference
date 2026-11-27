@@ -9,6 +9,8 @@ routing service's, which stores it in Postgres directly.
 
 from __future__ import annotations
 
+from typing import Any
+
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -17,15 +19,23 @@ from agent_host.application.errors import (
     OrganizationNotFoundError,
 )
 from agent_host.application.link import (
+    LinkConnection,
     LinkGrantError,
+    LinkUsageCount,
+    LinkUsageSummary,
     RoutingLinkApps,
+    count_link_connections,
     disable_link_app,
+    get_link_app,
+    get_link_connection,
+    link_usage_summary,
     link_plan_kind,
     link_plan_provider,
     list_link_apps,
     list_link_connections,
     register_link_app,
     rotate_link_app_secret,
+    update_link_app,
 )
 from agent_host.application.organizations import OrganizationService
 from agent_host.application.subscription_oauth import (
@@ -35,15 +45,24 @@ from agent_host.contracts.link_api import (
     LinkAppBody,
     LinkAppDisableResponseBody,
     LinkAppRegisterPublicPayload,
+    LinkAppUpdatePayload,
+    LinkAppUsageBody,
+    LinkBudgetWindowBody,
     LinkConnectionBody,
+    LinkConnectionDetailBody,
     LinkConnectionPlanBody,
+    LinkConnectionPlanUsageBody,
     LinkConnectionsResponseBody,
     LinkRegisteredAppBody,
     LinkRegisteredAppsResponseBody,
     LinkSignInTicketBody,
     LinkSignInTicketPayload,
+    LinkUsageBody,
+    LinkUsageCountBody,
+    LinkUsageDayBody,
+    LinkUsageModelBody,
 )
-from agent_host.db import LinkApp
+from agent_host.db import LinkApp, OrganizationCredential
 from agent_host.domain import OrganizationRole
 from app.dependencies import (
     OrganizationRouteAuthContext,
@@ -81,6 +100,11 @@ async def sign_in(
     return LinkSignInTicketBody(
         ticket=await oauth.link_sign_in_ticket(user_id=user_id, state=payload.state)
     )
+
+
+def _limit_value(limit: dict[str, Any] | None, key: str) -> float | None:
+    value = None if limit is None else limit.get(key)
+    return None if value is None else float(value)
 
 
 async def _require_admin(
@@ -165,6 +189,34 @@ async def register_app(
     return _registered_app_body(app, client_secret)
 
 
+@router.patch("/apps/{client_id}", response_model=LinkRegisteredAppBody)
+async def update_app(
+    client_id: str,
+    payload: LinkAppUpdatePayload,
+    session: AsyncSession = Depends(get_db_session),
+    org: OrganizationRouteAuthContext = Depends(get_organization_route_auth_context),
+    organizations: OrganizationService = Depends(get_organization_service),
+    apps: RoutingLinkApps = Depends(get_link_apps),
+) -> LinkRegisteredAppBody:
+    """Rename an app or change its redirect URIs; a new connection may return
+    only to the new ones."""
+    await _require_admin(session, organizations, org)
+    try:
+        app = await update_link_app(
+            session,
+            apps=apps,
+            organization_id=org.organization_id,
+            client_id=client_id,
+            name=payload.name,
+            redirect_uris=payload.redirect_uris,
+        )
+    except LinkGrantError as exc:
+        raise _refused(exc) from exc
+    if app is None:
+        raise HTTPException(status_code=404, detail=f"No app {client_id}.")
+    return _registered_app_body(app)
+
+
 @router.delete("/apps/{client_id}", response_model=LinkAppDisableResponseBody)
 async def disable_app(
     client_id: str,
@@ -206,45 +258,141 @@ async def rotate_app_secret(
     return _registered_app_body(app, client_secret)
 
 
+@router.get("/apps/{client_id}/usage", response_model=LinkAppUsageBody)
+async def app_usage(
+    client_id: str,
+    session: AsyncSession = Depends(get_db_session),
+    org: OrganizationRouteAuthContext = Depends(get_organization_route_auth_context),
+    organizations: OrganizationService = Depends(get_organization_service),
+) -> LinkAppUsageBody:
+    """What one app's connections used over the last 30 days, and how many
+    are live."""
+    await _require_admin(session, organizations, org)
+    if not await get_link_app(
+        session, organization_id=org.organization_id, client_id=client_id
+    ):
+        raise HTTPException(status_code=404, detail=f"No app {client_id}.")
+    return LinkAppUsageBody(
+        **_usage_body(
+            await link_usage_summary(session, client_id=client_id)
+        ).model_dump(),
+        connections=await count_link_connections(
+            session, organization_id=org.organization_id, client_id=client_id
+        ),
+    )
+
+
 # Enough for a page; `total` says when there are more.
 _CONNECTIONS_LIMIT = 200
 
 
+def _count_body(count: LinkUsageCount) -> LinkUsageCountBody:
+    return LinkUsageCountBody(
+        requests=count.requests,
+        tokens=count.tokens,
+        cost_usd=count.cost_usd,
+        users=count.users,
+    )
+
+
+def _usage_body(summary: LinkUsageSummary) -> LinkUsageBody:
+    return LinkUsageBody(
+        since=summary.since,
+        total=_count_body(summary.total),
+        days=[
+            LinkUsageDayBody(day=day, **_count_body(count).model_dump())
+            for day, count in summary.days
+        ],
+        models=[
+            LinkUsageModelBody(model=model, **_count_body(count).model_dump())
+            for model, count in summary.models
+        ],
+    )
+
+
+def _plan_body(plan: OrganizationCredential) -> LinkConnectionPlanBody:
+    return LinkConnectionPlanBody(
+        kind=link_plan_kind(plan),
+        provider=link_plan_provider(plan),
+        label=plan.label or plan.safe_metadata.get("account_email"),
+    )
+
+
+def _connection_body(connection: LinkConnection) -> LinkConnectionBody:
+    return LinkConnectionBody(
+        grant_id=connection.grant.id,
+        client_id=connection.app.id,
+        app_name=connection.app.name,
+        connected_at=connection.grant.created_at,
+        plans=[_plan_body(plan) for plan in connection.plans],
+        requests=connection.requests,
+        tokens=connection.tokens,
+        last_used_at=connection.last_used_at,
+    )
+
+
 @router.get("/connections", response_model=LinkConnectionsResponseBody)
 async def list_connections(
+    client_id: str | None = None,
     session: AsyncSession = Depends(get_db_session),
     org: OrganizationRouteAuthContext = Depends(get_organization_route_auth_context),
     organizations: OrganizationService = Depends(get_organization_service),
 ) -> LinkConnectionsResponseBody:
-    """The live connections users made to this organization's apps, newest
-    first: what each connected and has used. A user is named only by their
-    connection, never by their Dari account."""
+    """The live connections users made to this organization's apps, or to the
+    app ``client_id``, newest first: what each connected and has used. A user
+    is named only by their connection, never by their Dari account."""
     await _require_admin(session, organizations, org)
     connections, totals = await list_link_connections(
-        session, organization_id=org.organization_id, limit=_CONNECTIONS_LIMIT
+        session,
+        organization_id=org.organization_id,
+        client_id=client_id,
+        limit=_CONNECTIONS_LIMIT,
     )
     return LinkConnectionsResponseBody(
-        connections=[
-            LinkConnectionBody(
-                grant_id=connection.grant.id,
-                client_id=connection.app.id,
-                app_name=connection.app.name,
-                connected_at=connection.grant.created_at,
-                plans=[
-                    LinkConnectionPlanBody(
-                        kind=link_plan_kind(plan),
-                        provider=link_plan_provider(plan),
-                        label=plan.label or plan.safe_metadata.get("account_email"),
-                    )
-                    for plan in connection.plans
-                ],
-                requests=connection.requests,
-                tokens=connection.tokens,
-                last_used_at=connection.last_used_at,
-            )
-            for connection in connections
-        ],
+        connections=[_connection_body(connection) for connection in connections],
         total=totals.connections,
         requests=totals.requests,
         tokens=totals.tokens,
+    )
+
+
+@router.get("/connections/{grant_id}", response_model=LinkConnectionDetailBody)
+async def get_connection(
+    grant_id: str,
+    session: AsyncSession = Depends(get_db_session),
+    org: OrganizationRouteAuthContext = Depends(get_organization_route_auth_context),
+    organizations: OrganizationService = Depends(get_organization_service),
+) -> LinkConnectionDetailBody:
+    """One live connection: what it shares, its limits, and what it used over
+    the last 30 days, per day, model, and plan."""
+    await _require_admin(session, organizations, org)
+    connection = await get_link_connection(
+        session, organization_id=org.organization_id, grant_id=grant_id
+    )
+    if connection is None:
+        raise HTTPException(status_code=404, detail=f"No connection {grant_id}.")
+    summary = await link_usage_summary(session, grant_id=grant_id)
+    # A plan's limit is a share of its usage; an API key's is dollars a month.
+    limits = {
+        limit["credential_id"]: limit
+        for limit in connection.grant.credential_limits or []
+    }
+    unused = LinkUsageCount(requests=0, tokens=0, cost_usd=0.0, users=0)
+    return LinkConnectionDetailBody(
+        **_connection_body(connection).model_dump(exclude={"plans"}),
+        plans=[
+            LinkConnectionPlanUsageBody(
+                **_plan_body(plan).model_dump(),
+                usage=_count_body(summary.plans.get(plan.id, unused)),
+                limit_percent=_limit_value(limits.get(plan.id), "max_percent"),
+                monthly_limit_usd=_limit_value(limits.get(plan.id), "monthly_usd"),
+            )
+            for plan in connection.plans
+        ],
+        budget=(
+            None
+            if connection.grant.budget is None
+            else [LinkBudgetWindowBody(**window) for window in connection.grant.budget]
+        ),
+        usage=_usage_body(summary),
     )

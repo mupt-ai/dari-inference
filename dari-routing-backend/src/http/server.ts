@@ -13,7 +13,7 @@ import {
   type AutoRouterAuthorizer,
 } from "../ingress/auto_router";
 import { handleGatewayAccounts, handleGatewayRequests, handleGatewayRouter, handleGatewaySubscriptions } from "../ingress/gateway";
-import { handleLinkAppNew, handleLinkClientSecretNew } from "../ingress/link_apps";
+import { handleLinkAppCheck, handleLinkAppNew, handleLinkClientSecretNew } from "../ingress/link_apps";
 import { handleProviderKeyCheck } from "../ingress/provider_key_check";
 import { initPostHog, shutdownPostHog } from "../observability/posthog";
 import { initSentry, shutdownSentry } from "../observability/sentry";
@@ -45,6 +45,9 @@ export function createRequestHandler(
     }
     if (url.pathname === "/internal/link/apps/new" && request.method === "POST") {
       return await handleLinkAppNew(request);
+    }
+    if (url.pathname === "/internal/link/apps/check" && request.method === "POST") {
+      return await handleLinkAppCheck(request);
     }
     if (url.pathname === "/internal/link/client-secrets/new" && request.method === "POST") {
       return await handleLinkClientSecretNew(request);

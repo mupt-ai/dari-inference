@@ -1,201 +1,266 @@
-import { useEffect, useState } from "react";
-import { Link, useOutletContext } from "react-router-dom";
+import { useMemo, useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
+import { RefreshCw, Search, Users as UsersIcon } from "lucide-react";
 
-import { HelpTooltip } from "@/components/EvalFormSections";
-import { SUBSCRIPTION_PROVIDERS } from "@/components/SubscriptionConnectDialog";
-import { Button } from "@/components/ui/button";
 import {
-  listLinkConnections,
-  type LinkConnection,
-  type LinkConnectionsPage,
-} from "@/lib/link";
-import { errorMessage, formatDate } from "@/lib/utils";
-import type { AppContext } from "@/routes/AppLayout";
-import { providerLabel } from "@/routes/routerModels";
+  SortableTableHeader,
+  type TableSort,
+} from "@/components/SortableTableHeader";
+import { HelpTooltip } from "@/components/EvalFormSections";
+import { DropdownSelect } from "@/components/ui/dropdown-select";
+import { Input } from "@/components/ui/input";
+import { useProject } from "@/console/ConsoleShell";
+import {
+  ErrorNotice,
+  PageTitle,
+  PlanChip,
+  compact,
+  count,
+  planTitle,
+  useLoad,
+} from "@/console/parts";
+import { listLinkConnections, type LinkConnection } from "@/lib/link";
+import { formatDate } from "@/lib/utils";
 
-const count = new Intl.NumberFormat("en-US");
-const compact = new Intl.NumberFormat("en-US", {
-  notation: "compact",
-  maximumFractionDigits: 1,
-});
+type Column = "requests" | "tokens" | "last_used_at" | "connected_at";
 
-// What the app calls a connected plan: the subscription, or the provider of a key.
-function planTitle(plan: LinkConnection["plans"][number]): string {
-  return plan.kind === "api_key"
-    ? providerLabel(plan.provider)
-    : SUBSCRIPTION_PROVIDERS.find((config) => config.provider === plan.kind)?.title ?? plan.kind;
+function sortValue(connection: LinkConnection, column: Column): number {
+  if (column === "requests" || column === "tokens") return connection[column];
+  const at = column === "last_used_at" ? connection.last_used_at : connection.connected_at;
+  return at ? Date.parse(at) : 0;
+}
+
+const relative = new Intl.RelativeTimeFormat("en-US", { numeric: "auto" });
+
+// "3 hours ago", "yesterday": how long since a user's last request.
+function since(iso: string): string {
+  const seconds = (Date.parse(iso) - Date.now()) / 1000;
+  const units: [Intl.RelativeTimeFormatUnit, number][] = [
+    ["day", 86400],
+    ["hour", 3600],
+    ["minute", 60],
+  ];
+  for (const [unit, size] of units) {
+    if (Math.abs(seconds) >= size) return relative.format(Math.round(seconds / size), unit);
+  }
+  return "Just now";
 }
 
 /**
- * The users who connected to the organization's apps: what each connected and
- * has used. A user is their connection; the console never learns who they are
- * beyond what their app already sees.
+ * The users who connected to the project: what each shares and has used. A
+ * user is their connection; the console never learns who they are beyond
+ * what the app already sees.
  */
 export default function Users() {
-  const { currentOrg } = useOutletContext<AppContext>();
-  const canSee = currentOrg.role !== "member";
-  const [page, setPage] = useState<LinkConnectionsPage | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const { currentOrg, project } = useProject();
+  const navigate = useNavigate();
+  const { data: page, error, reload } = useLoad(
+    () => listLinkConnections(currentOrg.id, project.client_id),
+    [currentOrg.id, project.client_id],
+  );
+  const [query, setQuery] = useState("");
+  const [plan, setPlan] = useState("all");
+  const [sort, setSort] = useState<TableSort<Column>>({
+    column: "connected_at",
+    direction: "desc",
+  });
 
-  useEffect(() => {
-    setPage(null);
-    setError(null);
-    if (!canSee) return;
-    let cancelled = false;
-    listLinkConnections(currentOrg.id).then(
-      (result) => {
-        if (!cancelled) setPage(result);
-      },
-      (reason: unknown) => {
-        if (!cancelled) setError(errorMessage(reason));
-      },
+  const planOptions = useMemo(() => {
+    const titles = new Set(
+      (page?.connections ?? []).flatMap((connection) => connection.plans.map(planTitle)),
     );
-    return () => {
-      cancelled = true;
-    };
-  }, [currentOrg.id, canSee]);
+    return [
+      { value: "all", label: "All Plans" },
+      ...[...titles].sort().map((title) => ({ value: title, label: title })),
+    ];
+  }, [page]);
+
+  const rows = useMemo(() => {
+    const needle = query.trim().toLowerCase();
+    const sign = sort.direction === "asc" ? 1 : -1;
+    return (page?.connections ?? [])
+      .filter(
+        (connection) =>
+          (plan === "all" || connection.plans.some((p) => planTitle(p) === plan)) &&
+          (!needle ||
+            connection.grant_id.toLowerCase().includes(needle) ||
+            connection.plans.some((p) =>
+              `${planTitle(p)} ${p.label ?? ""}`.toLowerCase().includes(needle),
+            )),
+      )
+      .sort((a, b) => sign * (sortValue(a, sort.column) - sortValue(b, sort.column)));
+  }, [page, query, plan, sort]);
+
+  const onSort = (column: Column) =>
+    setSort((current) => ({
+      column,
+      direction:
+        current.column === column && current.direction === "desc" ? "asc" : "desc",
+    }));
+  const header = (column: Column, label: string, align: "left" | "right" = "left") => (
+    <SortableTableHeader
+      column={column}
+      label={label}
+      sort={sort}
+      defaultDirection="desc"
+      align={align}
+      onSort={onSort}
+      className="px-1 font-medium"
+    />
+  );
 
   return (
-    <div className="px-6 py-6">
-      <h1 className="mb-6 text-xl font-medium">Users</h1>
-      {!canSee ? (
-        <p className="text-sm text-muted-foreground">
-          Only organization owners and admins can see an app's users.
-        </p>
-      ) : error ? (
-        <div className="rounded-md border border-destructive/50 bg-destructive/10 p-3 text-sm">
-          {error}
-        </div>
-      ) : page === null ? (
-        <div className="text-sm text-muted-foreground">Loading…</div>
-      ) : page.connections.length === 0 ? (
-        <div className="border border-border bg-card p-4">
-          <h2 className="text-sm font-medium">No Users Yet</h2>
-          <p className="mt-1 text-sm text-muted-foreground">
-            A user appears here once they connect a plan to one of your apps.
-          </p>
-          <Button asChild size="sm" className="mt-4">
-            <Link to="/overview">Overview</Link>
-          </Button>
-        </div>
+    <>
+      <PageTitle>Users</PageTitle>
+      {error ? (
+        <ErrorNotice>{error}</ErrorNotice>
       ) : (
-        <div className="flex flex-col gap-4">
-          <Totals page={page} />
-          <UsersTable connections={page.connections} />
-          {page.total > page.connections.length ? (
-            <p className="text-xs text-muted-foreground">
+        <div className="border border-border bg-card">
+          <div className="flex flex-wrap items-center gap-2 border-b border-border px-3 py-2.5">
+            <div className="relative w-full sm:w-auto sm:flex-1 sm:max-w-xs">
+              <Search
+                className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-faint"
+                aria-hidden="true"
+              />
+              <Input
+                type="search"
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                placeholder="Search by ID or account"
+                aria-label="Search Users"
+                className="h-8 pl-8"
+              />
+            </div>
+            <DropdownSelect
+              value={plan}
+              onValueChange={setPlan}
+              options={planOptions}
+              ariaLabel="Plan"
+              className="h-8 min-w-[9rem]"
+            />
+            <div className="ml-auto flex items-center gap-3">
+              {page ? (
+                <span className="text-[13px] tabular-nums text-muted-foreground">
+                  {count.format(page.total)} {page.total === 1 ? "User" : "Users"}
+                </span>
+              ) : null}
+              <button
+                type="button"
+                aria-label="Refresh"
+                onClick={reload}
+                className="inline-flex size-8 items-center justify-center rounded-md border border-input text-muted-foreground hover:border-foreground/40 hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+              >
+                <RefreshCw className="size-3.5" aria-hidden="true" />
+              </button>
+            </div>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b border-border text-left text-xs text-faint">
+                  <th scope="col" className="px-3 py-2 font-medium">
+                    <span className="inline-flex items-center gap-1.5">
+                      User
+                      <HelpTooltip label="About Users" compact>
+                        A user is named by their connection id, the grant id
+                        your app also holds. Dari does not share who they are.
+                      </HelpTooltip>
+                    </span>
+                  </th>
+                  <th scope="col" className="px-3 py-2 font-medium">
+                    Connected Plans
+                  </th>
+                  {header("requests", "Requests", "right")}
+                  {header("tokens", "Tokens", "right")}
+                  {header("last_used_at", "Last Used")}
+                  {header("connected_at", "Connected")}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border">
+                {page === null ? (
+                  <tr>
+                    <td colSpan={6} className="px-3 py-10 text-center text-muted-foreground">
+                      Loading…
+                    </td>
+                  </tr>
+                ) : rows.length === 0 ? (
+                  <tr>
+                    <td colSpan={6} className="px-3 py-16">
+                      <div className="flex flex-col items-center text-center">
+                        <UsersIcon className="size-5 text-faint" aria-hidden="true" />
+                        <h2 className="mt-3 text-sm font-medium">
+                          {page.connections.length === 0 ? "No Users Yet" : "No Matching Users"}
+                        </h2>
+                        <p className="mt-1 text-[13px] text-muted-foreground">
+                          {page.connections.length === 0
+                            ? `A user appears here once they connect to ${project.name}.`
+                            : "Try another search or plan."}
+                        </p>
+                      </div>
+                    </td>
+                  </tr>
+                ) : (
+                  rows.map((connection) => {
+                    const to = `/projects/${project.client_id}/users/${connection.grant_id}`;
+                    return (
+                      <tr
+                        key={connection.grant_id}
+                        onClick={() => navigate(to)}
+                        className="cursor-pointer transition-colors hover:bg-accent"
+                      >
+                        <td className="px-3 py-2.5">
+                          <Link
+                            to={to}
+                            onClick={(event) => event.stopPropagation()}
+                            className="whitespace-nowrap rounded-sm font-mono text-xs text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                          >
+                            {connection.grant_id}
+                          </Link>
+                        </td>
+                        <td className="px-3 py-2">
+                          <div className="flex flex-wrap gap-1">
+                            {connection.plans.length === 0 ? (
+                              <span className="text-muted-foreground">None</span>
+                            ) : (
+                              connection.plans.map((p, index) => (
+                                <PlanChip key={index} plan={p} />
+                              ))
+                            )}
+                          </div>
+                        </td>
+                        <td className="px-3 py-2 text-right tabular-nums">
+                          {count.format(connection.requests)}
+                        </td>
+                        <td
+                          className="px-3 py-2 text-right tabular-nums"
+                          title={count.format(connection.tokens)}
+                        >
+                          {compact.format(connection.tokens)}
+                        </td>
+                        <td
+                          className="whitespace-nowrap px-3 py-2 text-muted-foreground"
+                          title={connection.last_used_at ?? undefined}
+                        >
+                          {connection.last_used_at ? since(connection.last_used_at) : "Never"}
+                        </td>
+                        <td className="whitespace-nowrap px-3 py-2 text-muted-foreground">
+                          {formatDate(connection.connected_at)}
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
+          {page && page.total > page.connections.length ? (
+            <p className="border-t border-border px-3 py-2 text-xs text-muted-foreground">
               Showing the newest {count.format(page.connections.length)} of{" "}
               {count.format(page.total)} users.
             </p>
           ) : null}
         </div>
       )}
-    </div>
-  );
-}
-
-// Over every live connection, not only the rows shown.
-function Totals({ page }: { page: LinkConnectionsPage }) {
-  const tiles = [
-    { label: "Users", value: count.format(page.total) },
-    { label: "Requests", value: count.format(page.requests) },
-    { label: "Tokens", value: compact.format(page.tokens) },
-  ];
-  return (
-    <dl className="grid gap-px border border-border bg-border sm:grid-cols-3">
-      {tiles.map((tile) => (
-        <div key={tile.label} className="min-w-0 bg-card px-4 py-3">
-          <dt className="text-xs text-muted-foreground">{tile.label}</dt>
-          <dd className="mt-1.5 text-2xl font-medium tabular-nums tracking-[-0.03em]">
-            {tile.value}
-          </dd>
-        </div>
-      ))}
-    </dl>
-  );
-}
-
-function UsersTable({ connections }: { connections: LinkConnection[] }) {
-  return (
-    <div className="overflow-x-auto border border-border bg-card">
-      <table className="w-full text-sm">
-        <thead>
-          <tr className="border-b border-border text-left text-xs font-medium text-faint">
-            <th scope="col" className="px-3 py-2 font-medium">
-              <span className="inline-flex items-center gap-1.5">
-                User
-                <HelpTooltip label="About Users" compact>
-                  A user is named by their connection, the grant id your app
-                  also holds. Dari does not share who they are.
-                </HelpTooltip>
-              </span>
-            </th>
-            <th scope="col" className="px-3 py-2 font-medium">
-              App
-            </th>
-            <th scope="col" className="px-3 py-2 font-medium">
-              Connected Plans
-            </th>
-            <th scope="col" className="px-3 py-2 text-right font-medium">
-              Requests
-            </th>
-            <th scope="col" className="px-3 py-2 text-right font-medium">
-              Tokens
-            </th>
-            <th scope="col" className="px-3 py-2 font-medium">
-              Last Used
-            </th>
-            <th scope="col" className="px-3 py-2 font-medium">
-              Connected
-            </th>
-          </tr>
-        </thead>
-        <tbody className="divide-y divide-border">
-          {connections.map((connection) => (
-            <tr key={connection.grant_id}>
-              <td className="px-3 py-2">
-                <code className="font-mono text-xs text-muted-foreground">
-                  {connection.grant_id}
-                </code>
-              </td>
-              <td className="px-3 py-2 font-medium">{connection.app_name}</td>
-              <td className="px-3 py-2">
-                {connection.plans.length === 0 ? (
-                  <span className="text-muted-foreground">None</span>
-                ) : (
-                  connection.plans.map((plan, index) => (
-                    <div key={index} className="flex items-baseline gap-2">
-                      <span>{planTitle(plan)}</span>
-                      {plan.label ? (
-                        <span className="truncate text-xs text-muted-foreground">
-                          {plan.label}
-                        </span>
-                      ) : null}
-                    </div>
-                  ))
-                )}
-              </td>
-              <td className="px-3 py-2 text-right tabular-nums">
-                {count.format(connection.requests)}
-              </td>
-              <td
-                className="px-3 py-2 text-right tabular-nums"
-                title={count.format(connection.tokens)}
-              >
-                {compact.format(connection.tokens)}
-              </td>
-              <td className="px-3 py-2 text-muted-foreground">
-                {connection.last_used_at
-                  ? formatDate(connection.last_used_at)
-                  : "Never"}
-              </td>
-              <td className="px-3 py-2 text-muted-foreground">
-                {formatDate(connection.connected_at)}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+    </>
   );
 }

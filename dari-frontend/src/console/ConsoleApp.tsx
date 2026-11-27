@@ -1,34 +1,22 @@
-import { Navigate, Route, useOutletContext } from "react-router-dom";
-import {
-  ArrowUpRight,
-  BookOpen,
-  LayoutGrid,
-  Rocket,
-  Users as UsersIcon,
-} from "lucide-react";
-
-import { LinkApps } from "@/components/LinkApps";
+import { Navigate, Route } from "react-router-dom";
 
 import {
-  SidebarGroup,
-  SidebarGroupContent,
-  SidebarGroupLabel,
-  SidebarMenu,
-} from "@/components/ui/sidebar";
+  ConsoleHome,
+  ConsoleShell,
+  ProjectLayout,
+} from "@/console/ConsoleShell";
+import NewProject from "@/console/NewProject";
 import Overview from "@/console/Overview";
+import ProjectSettings from "@/console/ProjectSettings";
+import UserDetail from "@/console/UserDetail";
 import Users from "@/console/Users";
-import { APP_URL } from "@/lib/env";
-import {
-  AccountLayout,
-  SidebarExternalNavItem,
-  SidebarNavItem,
-  type AppContext,
-} from "@/routes/AppLayout";
+import { AccountGate } from "@/routes/AppLayout";
 import { AuthRoutes } from "@/routes/AuthRoutes";
 
 /**
- * The developer console, for developers building on Dari Link: how to add
- * Connect with Dari, the apps they registered, and the users who connected.
+ * The developer console, for developers building on Dari Link. Each Dari Link
+ * app is a project, picked beside the organization: how to connect it, the
+ * users who connected, and its settings.
  */
 export default function ConsoleApp() {
   return (
@@ -36,70 +24,22 @@ export default function ConsoleApp() {
       {(session) => (
         <Route
           element={
-            <AccountLayout
-              session={session}
-              home="/overview"
-              product="Console"
-              nav={() => <ConsoleNav />}
-            />
+            <AccountGate>
+              {(ctx) => <ConsoleShell session={session} ctx={ctx} />}
+            </AccountGate>
           }
         >
-          <Route index element={<Navigate to="/overview" replace />} />
-          <Route path="/overview" element={<Overview />} />
-          <Route path="/apps" element={<Apps />} />
-          <Route path="/users" element={<Users />} />
-          <Route path="*" element={<Navigate to="/overview" replace />} />
+          <Route index element={<ConsoleHome />} />
+          <Route path="/new" element={<NewProject />} />
+          <Route path="/projects/:clientId" element={<ProjectLayout />}>
+            <Route index element={<Overview />} />
+            <Route path="users" element={<Users />} />
+            <Route path="users/:grantId" element={<UserDetail />} />
+            <Route path="settings" element={<ProjectSettings />} />
+          </Route>
+          <Route path="*" element={<Navigate to="/" replace />} />
         </Route>
       )}
     </AuthRoutes>
-  );
-}
-
-function ConsoleNav() {
-  return (
-    <>
-      <SidebarGroup>
-        <SidebarGroupLabel>Build</SidebarGroupLabel>
-        <SidebarGroupContent>
-          <SidebarMenu>
-            <SidebarNavItem to="/overview" label="Overview" icon={Rocket} />
-            <SidebarNavItem to="/apps" label="Apps" icon={LayoutGrid} />
-            <SidebarNavItem to="/users" label="Users" icon={UsersIcon} />
-          </SidebarMenu>
-        </SidebarGroupContent>
-      </SidebarGroup>
-      <SidebarGroup>
-        <SidebarGroupLabel>Resources</SidebarGroupLabel>
-        <SidebarGroupContent>
-          <SidebarMenu>
-            <SidebarExternalNavItem
-              href="https://docs.dari.dev/link/overview"
-              label="Documentation"
-              icon={BookOpen}
-            />
-            {APP_URL ? (
-              <SidebarExternalNavItem
-                href={APP_URL}
-                label="Dari App"
-                icon={ArrowUpRight}
-              />
-            ) : null}
-          </SidebarMenu>
-        </SidebarGroupContent>
-      </SidebarGroup>
-    </>
-  );
-}
-
-function Apps() {
-  const { currentOrg } = useOutletContext<AppContext>();
-  return (
-    <div className="px-6 py-6">
-      <h1 className="mb-6 text-xl font-medium">Apps</h1>
-      <LinkApps
-        organizationId={currentOrg.id}
-        canManage={currentOrg.role !== "member"}
-      />
-    </div>
   );
 }

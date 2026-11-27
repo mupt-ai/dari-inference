@@ -1128,25 +1128,38 @@ test("links agent sessions to the pull request they worked on", async ({ page, r
   await expect(page).toHaveURL(/\/activity\/pull-requests\/acme\/web\/482$/);
 });
 
-test("Dari Link: a developer registers an app in Settings", async ({ page, request, baseURL }) => {
+test("Dari Link: a developer creates a project in the console", async ({ page, request }) => {
+  const consoleURL = requiredEnv("BROWSER_TEST_CONSOLE_URL");
   const session = await createSession(request, "dari-link");
   await bootstrapUser(request, session.access_token);
-  await signIn(page, session);
-  const redirectUri = `${baseURL}/dari/callback`;
+  const storageKey = `sb-${new URL(supabaseURL).hostname.split(".")[0]}-auth-token`;
+  await page.addInitScript(
+    ({ key, value }) => window.localStorage.setItem(key, JSON.stringify(value)),
+    { key: storageKey, value: session },
+  );
 
-  // The developer registers the app in Settings: no CLI, no key.
-  await page.goto("/settings");
-  await expect(page.getByText("Dari Link Apps", { exact: true })).toBeVisible();
-  await expect(page.getByText("No apps yet. Register one to get a client id.")).toBeVisible();
-  await page.locator("#link-app-name").fill("Bench");
-  await page.getByLabel("Redirect URI 1").fill(redirectUri);
-  await page.getByRole("radio", { name: "Server" }).click();
-  await page.getByRole("button", { name: "Register App" }).click();
-  await expect(page.getByRole("heading", { name: "Copy Your Client Secret Now" })).toBeVisible();
-  const clientId = await page.getByRole("textbox", { name: "Client ID" }).innerText();
-  expect(clientId).toMatch(/^lnk_/);
-  await expect(page.getByRole("textbox", { name: "Client Secret" })).toContainText("dlk_cs_");
-  await page.screenshot({ path: "browser-test-results/dari-link-app-registered.png", fullPage: true });
+  // An organization with no projects opens on a new one: no CLI, no key.
+  await page.goto(consoleURL);
+  await expect(page).toHaveURL(/\/new$/);
+  await page.getByPlaceholder("My App").fill("Bench");
+  await page.getByLabel("Redirect URI 1").fill("https://bench.example/dari/callback");
+  await expect(page.getByRole("radio", { name: /^Server/ })).toHaveAttribute("aria-checked", "true");
+  await page.getByRole("button", { name: "Create Project" }).click();
+
+  // The environment, client secret included, is shown this once.
+  await expect(page.getByRole("heading", { name: "Bench Is Ready" })).toBeVisible();
+  const env = page.locator("pre");
+  await expect(env).toContainText(/DARI_CLIENT_ID=lnk_/);
+  await expect(env).toContainText(/DARI_CLIENT_SECRET=dlk_cs_/);
+  await page.getByRole("button", { name: "Continue To Project" }).click();
+
+  // A project nobody connected to yet shows how to connect, and no users.
+  await expect(page.getByRole("heading", { name: "Bench", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Project" })).toContainText("Bench");
+  await expect(page.locator("pre").first()).not.toContainText("dlk_cs_");
+  await page.getByRole("link", { name: "Users" }).click();
+  await expect(page.getByText("No Users Yet")).toBeVisible();
+  await page.screenshot({ path: "browser-test-results/dari-link-console.png", fullPage: true });
 });
 
 async function createSession(

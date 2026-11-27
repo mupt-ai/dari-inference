@@ -27,7 +27,7 @@ cleanup() {
     echo
     echo "browser tests failed; dumping stack state and logs" >&2
     "${COMPOSE_CMD[@]}" ps >&2 || true
-    "${COMPOSE_CMD[@]}" logs --no-color api db-migrate postgres web routing >&2 || true
+    "${COMPOSE_CMD[@]}" logs --no-color api db-migrate postgres web routing console >&2 || true
     if [[ -f "$AUTH_LOG_FILE" ]]; then
       echo "test auth server log:" >&2
       sed -n '1,240p' "$AUTH_LOG_FILE" >&2
@@ -101,18 +101,21 @@ export BROWSER_TEST_AUTH_URL="http://127.0.0.1:${auth_port}"
 echo "starting isolated browser test stack $COMPOSE_PROJECT_NAME"
 "${COMPOSE_CMD[@]}" down -v --remove-orphans >/dev/null 2>&1 || true
 # Routing makes Dari Link apps for the API, as in production.
-"${COMPOSE_CMD[@]}" up -d --build postgres db-migrate api web routing
+"${COMPOSE_CMD[@]}" up -d --build postgres db-migrate api web routing console
 
 api_port="$(compose_port api 8080)"
 web_port="$(compose_port web 5173)"
 routing_port="$(compose_port routing 8080)"
+console_port="$(compose_port console 5174)"
 export BROWSER_TEST_API_URL="http://127.0.0.1:${api_port}"
 export BROWSER_TEST_BASE_URL="http://127.0.0.1:${web_port}"
+export BROWSER_TEST_CONSOLE_URL="http://127.0.0.1:${console_port}"
 
 wait_for_http "$BROWSER_TEST_AUTH_URL/health" "test auth server" 30
 wait_for_http "$BROWSER_TEST_API_URL/healthz" "API" 180
 wait_for_http "http://127.0.0.1:${routing_port}/healthz" "routing" 180
 wait_for_http "$BROWSER_TEST_BASE_URL" "web app" 180
+wait_for_http "$BROWSER_TEST_CONSOLE_URL" "console" 180
 
 echo "running Playwright browser smoke tests"
 (cd dari-frontend && bun run test:browser:playwright -- "$@")

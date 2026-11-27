@@ -4,7 +4,7 @@ registration routes under ``/v1/organizations/{organization_id}/link``.
 Link's storage is the routing service's, which reads and writes Postgres.
 """
 
-from datetime import datetime
+from datetime import date, datetime
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -43,6 +43,16 @@ class LinkAppRegisterPublicPayload(BaseModel):
     name: str
     redirect_uris: list[str]
     confidential: bool = False
+
+
+class LinkAppUpdatePayload(BaseModel):
+    """An organization admin renames an app or changes its redirect URIs."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    # The gateway checks these, as it checks a registration.
+    name: str | None = None
+    redirect_uris: list[str] | None = None
 
 
 class LinkRegisteredAppBody(LinkAppBody):
@@ -93,3 +103,63 @@ class LinkConnectionsResponseBody(BaseModel):
     total: int
     requests: int
     tokens: int
+
+
+class LinkUsageCountBody(BaseModel):
+    requests: int
+    # Input + output + cache read + cache write.
+    tokens: int
+    # What the requests cost at API prices, whoever's plan served them.
+    cost_usd: float
+    # The connections that sent them.
+    users: int
+
+
+class LinkUsageDayBody(LinkUsageCountBody):
+    # A UTC day.
+    day: date
+
+
+class LinkUsageModelBody(LinkUsageCountBody):
+    model: str | None
+
+
+class LinkUsageBody(BaseModel):
+    """What requests used over the last 30 UTC days, today included."""
+
+    since: date
+    total: LinkUsageCountBody
+    # Every day of the window, oldest first.
+    days: list[LinkUsageDayBody]
+    # Most requests first.
+    models: list[LinkUsageModelBody]
+
+
+class LinkAppUsageBody(LinkUsageBody):
+    """What one app's connections used lately, disconnected ones included."""
+
+    # The app's live connections.
+    connections: int
+
+
+class LinkConnectionPlanUsageBody(LinkConnectionPlanBody):
+    # What the connection used on this plan over the usage window.
+    usage: LinkUsageCountBody
+    # The user's limit on it for the app, if any: a share of a plan's usage,
+    # or dollars a calendar month on an API key.
+    limit_percent: float | None
+    monthly_limit_usd: float | None
+
+
+class LinkBudgetWindowBody(BaseModel):
+    window_minutes: int
+    max_tokens: int
+
+
+class LinkConnectionDetailBody(LinkConnectionBody):
+    """One user's live connection, and what it used lately."""
+
+    plans: list[LinkConnectionPlanUsageBody]  # type: ignore[assignment]
+    # The most tokens the user lets the app use per rolling window.
+    budget: list[LinkBudgetWindowBody] | None
+    usage: LinkUsageBody
