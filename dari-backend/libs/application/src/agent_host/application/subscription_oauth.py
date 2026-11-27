@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import asdict
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 import json
 from typing import Any, Protocol
 
@@ -17,7 +17,7 @@ from agent_host.contracts import (
     SubscriptionOAuthProvider,
     SubscriptionOAuthStart,
 )
-from agent_host.db import LocalSubscription, OrganizationCredential
+from agent_host.db import OrganizationCredential
 
 from .credentials import (
     CredentialCipher,
@@ -109,14 +109,10 @@ class OrganizationCredentialOAuthService:
         *,
         user_id: str,
         credential_name: str | None = None,
-        moving_from: str | None = None,
     ) -> SubscriptionOAuthStart:
         """Start a user-scoped subscription authorization flow.
 
         `credential_name` reconnects that subscription instead of adding one.
-        `moving_from` is the plan on one of the user's computers this sign-in
-        moves to Dari, by its gateway's id for it: its account is not a
-        second copy, since the caller disconnects it there next.
         """
         await _require_membership(
             session,
@@ -136,8 +132,6 @@ class OrganizationCredentialOAuthService:
         # adding a subscription keeps that session shape across a rollout.
         if credential_name is not None:
             flow_state["credential_name"] = credential_name
-        if moving_from is not None:
-            flow_state["moving_from"] = moving_from
         session_token = await self._seal(flow_state)
         return SubscriptionOAuthStart(
             provider=provider,
@@ -174,7 +168,6 @@ class OrganizationCredentialOAuthService:
             user_id=user_id,
             credential=credential,
             reconnect_name=state.get("credential_name"),
-            moving_from=state.get("moving_from"),
         )
 
     async def link_sign_in_ticket(self, *, user_id: str, state: str) -> str:
@@ -216,14 +209,12 @@ class OrganizationCredentialOAuthService:
         user_id: str,
         credential: SubscriptionOAuthCredential,
         reconnect_name: str | None = None,
-        moving_from: str | None = None,
     ) -> OrganizationCredentialSummary:
-        await self._refuse_connected_elsewhere(
+        await self._refuse_second_copy(
             session,
             user_id=user_id,
             credential=credential,
             reconnect_name=reconnect_name,
-            moving_from=moving_from,
         )
         encrypted_value = await self._cipher.encrypt(
             serialize_subscription_oauth_credential(credential)
@@ -239,23 +230,21 @@ class OrganizationCredentialOAuthService:
         )
         return stored.credential
 
-    async def _refuse_connected_elsewhere(
+    async def _refuse_second_copy(
         self,
         session: AsyncSession,
         *,
         user_id: str,
         credential: SubscriptionOAuthCredential,
         reconnect_name: str | None,
-        moving_from: str | None = None,
     ) -> None:
-        """Refuse a second copy of an account this user already has connected.
+        """Refuse a second copy on Dari of an account this user already has here.
 
-        Reconnecting the plan that already holds the account is allowed, and so
-        is a sign-in to an account no other plan of the user holds. Hosted plans
-        match by the rule that picks which connection a sign-in replaces; plans
-        on the user's computers match by account id, or by email when one side
-        has no id (Claude Code sign-ins carry only an email). The computer plan
-        ``moving_from`` names is being moved here and is not a copy.
+        Reconnecting the plan that already holds the account is allowed. Plans
+        match by the rule that picks which connection a sign-in replaces. The
+        user's computers never block: their copy of the account leaves them at
+        their next sync (`PUT /v1/gateway/subscriptions`), since Dari's plan
+        serves them too.
         """
         records = list(
             await session.scalars(
@@ -281,24 +270,6 @@ class OrganizationCredentialOAuthService:
                     f"This {label} account is already connected on Dari as {record.name}. "
                     f"Reconnect that plan with `dari accounts subscription connect --reconnect {record.name}`, "
                     "or disconnect it first."
-                )
-        # A connected gateway reports its plans at least hourly; a computer
-        # silent for a day is gone and no longer holds its accounts.
-        computers = await session.scalars(
-            select(LocalSubscription).where(
-                LocalSubscription.owner_user_id == user_id,
-                LocalSubscription.provider == credential.provider.value,
-                LocalSubscription.updated_at > datetime.now(UTC) - timedelta(days=1),
-            )
-        )
-        for row in computers:
-            if row.local_id != moving_from and _same_connected_account(
-                row.account_id, row.account_email, credential
-            ):
-                raise SubscriptionAccountConnectedError(
-                    f"This {label} account is already connected on {row.gateway_name}. "
-                    "Run `dari accounts subscription connect` there again and choose Move, "
-                    "or disconnect it there first."
                 )
 
     async def _seal(self, value: dict[str, Any]) -> str:
@@ -330,14 +301,14 @@ class OrganizationCredentialOAuthService:
             if set(decoded) != _LINK_FLOW_KEYS or decoded["link"] is not True:
                 raise ValueError("Invalid subscription authorization session.")
         else:
-            # credential_name and moving_from are set only when they apply.
+            # credential_name is set only when it applies. Flows started
+            # before this release may carry moving_from, which nothing reads.
             if set(decoded) - {"credential_name", "moving_from"} != _FLOW_KEYS:
                 raise ValueError("Invalid subscription authorization session.")
-            for optional in ("credential_name", "moving_from"):
-                if decoded.get(optional) is not None and not isinstance(
-                    decoded[optional], str
-                ):
-                    raise ValueError("Invalid subscription authorization session.")
+            if decoded.get("credential_name") is not None and not isinstance(
+                decoded["credential_name"], str
+            ):
+                raise ValueError("Invalid subscription authorization session.")
             if not isinstance(decoded.get("organization_id"), str) or not isinstance(
                 decoded.get("user_id"), str
             ):
@@ -351,21 +322,6 @@ class OrganizationCredentialOAuthService:
         except ValueError as exc:
             raise ValueError("Invalid subscription authorization session.") from exc
         return decoded
-
-
-def _same_connected_account(
-    account_id: str | None,
-    account_email: str | None,
-    credential: SubscriptionOAuthCredential,
-) -> bool:
-    """Whether a plan on one of the user's computers holds the account a sign-in brings."""
-    if account_id is not None and credential.account_id is not None:
-        return account_id == credential.account_id
-    return (
-        account_email is not None
-        and credential.account_email is not None
-        and account_email.lower() == credential.account_email.lower()
-    )
 
 
 def serialize_subscription_oauth_credential(

@@ -105,10 +105,19 @@ function subscriptionReport(value: unknown, index: number): LocalSubscriptionRep
   };
 }
 
-/** `PUT /v1/gateway/subscriptions`: replaces the caller's plans on one gateway. */
+/**
+ * `PUT /v1/gateway/subscriptions`: replaces the caller's plans on one gateway.
+ * `on_dari` names the reported plans whose account the user connected on Dari
+ * after connecting it there: Dari's plan serves that computer too, so the
+ * gateway drops its copy. A plan connected on the computer later stays, as
+ * in a move off Dari, whose sign-in lands before Dari's plan is disconnected.
+ * Only the account id matches, never the email alone: one email can hold
+ * several ChatGPT workspaces or Claude organizations.
+ */
 export async function handleGatewaySubscriptions(
   request: Request,
   db: () => RoutingDb = sharedRoutingDb,
+  cipher: () => CredentialCipher = sharedCipher,
 ): Promise<Response> {
   try {
     const auth = await authenticate(request, db);
@@ -130,7 +139,15 @@ export async function handleGatewaySubscriptions(
       subscriptions,
     });
     if (stored === null) throw new HttpError(409, "gateway_id belongs to another user.", "conflict_error");
-    return new Response(JSON.stringify({ subscriptions: stored }), { headers: JSON_HEADERS });
+    const onDari = subscriptions.length === 0 ? [] : await db().run((sql) => liveUserAccounts(sql, auth.credentialUserId, cipher()));
+    const moved = subscriptions.filter((plan) => plan.accountId !== null && onDari.some((account) =>
+      account.provider === plan.provider
+      && account.accountId === plan.accountId
+      && account.connectedAt > new Date(plan.connectedAt)));
+    return new Response(
+      JSON.stringify({ subscriptions: stored, on_dari: moved.map((plan) => plan.localId) }),
+      { headers: JSON_HEADERS },
+    );
   } catch (error) {
     return errorResponse(error);
   }

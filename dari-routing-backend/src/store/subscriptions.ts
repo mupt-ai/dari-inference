@@ -458,19 +458,20 @@ export async function liveUserSubscriptions(
 /**
  * The accounts a user's hosted subscriptions hold, for a gateway's check before
  * it connects a sign-in: the provider, the account identity (inside the
- * encrypted bundle), the email, and the plan's name. No tokens leave this function.
+ * encrypted bundle), the email, the plan's name, and when it was connected
+ * (a sign-in that revives a name connects anew). No tokens leave this function.
  */
 export async function liveUserAccounts(
   sql: SQL,
   userId: string,
   cipher: CredentialCipher,
-): Promise<Array<{ provider: SubscriptionOAuthProvider; accountId: string | null; accountEmail: string | null; name: string }>> {
+): Promise<Array<{ provider: SubscriptionOAuthProvider; accountId: string | null; accountEmail: string | null; name: string; connectedAt: Date }>> {
   const rows = (await sql`
-    SELECT name, oauth_provider, ciphertext, kms_key_name, safe_metadata
+    SELECT name, oauth_provider, ciphertext, kms_key_name, safe_metadata, created_at
     FROM organization_credentials
     WHERE scope = 'user' AND owner_user_id = ${userId} AND credential_kind = 'oauth' AND deleted_at IS NULL
     ORDER BY created_at ASC, id ASC
-  `) as Array<{ name: string; oauth_provider: SubscriptionOAuthProvider; ciphertext: string; kms_key_name: string; safe_metadata: unknown }>;
+  `) as Array<{ name: string; oauth_provider: SubscriptionOAuthProvider; ciphertext: string; kms_key_name: string; safe_metadata: unknown; created_at: Date }>;
   return await Promise.all(rows.map(async (row) => {
     // A plan that cannot be decrypted still counts by its email, and does not
     // block the check for the user's other plans.
@@ -486,6 +487,7 @@ export async function liveUserAccounts(
       accountId,
       accountEmail: typeof email === "string" && email ? email : null,
       name: row.name,
+      connectedAt: new Date(row.created_at),
     };
   }));
 }

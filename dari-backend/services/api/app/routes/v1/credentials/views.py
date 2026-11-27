@@ -139,7 +139,6 @@ async def start_subscription_oauth(
             payload.provider,
             user_id=org.user_id,
             credential_name=payload.credential_name,
-            moving_from=payload.moving_from,
         )
     except OrganizationNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc

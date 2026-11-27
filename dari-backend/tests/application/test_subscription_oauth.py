@@ -1037,10 +1037,12 @@ async def test_an_account_already_on_dari_is_refused_until_it_is_reconnected() -
 
 
 @pytest.mark.asyncio
-async def test_an_account_on_one_of_the_users_computers_is_refused_on_dari() -> None:
+async def test_an_account_on_one_of_the_users_computers_connects_on_dari() -> None:
+    # The computer drops its copy at its next sync, so it never blocks.
     engine, session_factory = await build_database()
     cipher = InsecureTestCredentialCipher()
     fake_client = FakeOAuthClient()
+    fake_client.account_email = "a@example.test"
     service = OrganizationCredentialOAuthService(
         cipher=cipher,
         credential_service=OrganizationCredentialService(
@@ -1050,86 +1052,37 @@ async def test_an_account_on_one_of_the_users_computers_is_refused_on_dari() -> 
     )
     provider = SubscriptionOAuthProvider.ANTHROPIC_CLAUDE_CODE
     connected_at = datetime.now(tz=UTC)
-
-    async def connect(email: str, moving_from: str | None = None):
-        fake_client.account_email = email
+    try:
+        async with session_factory() as session:
+            session.add(
+                LocalSubscription(
+                    id="lsub_owner",
+                    organization_id="org_123",
+                    owner_user_id="usr_owner",
+                    gateway_id="gw_laptop",
+                    gateway_name="Laptop",
+                    local_id="owner-plan",
+                    provider=provider.value,
+                    account_email="a@example.test",
+                    connected_at=connected_at,
+                    updated_at=connected_at,
+                )
+            )
+            await session.commit()
         async with session_factory() as session:
             started = await service.start(
-                session,
-                "org_123",
-                provider,
-                user_id="usr_owner",
-                moving_from=moving_from,
+                session, "org_123", provider, user_id="usr_owner"
             )
-            return await service.complete(
+            # A flow started before this release still names the moved plan.
+            flow = await service._unseal(started.session_token)
+            token = await service._seal({**flow, "moving_from": "owner-plan"})
+            connected = await service.complete(
                 session,
                 "org_123",
-                session_token=started.session_token,
+                session_token=token,
                 authorization_response="authorization-code",
                 user_id="usr_owner",
             )
-
-    try:
-        async with session_factory() as session:
-            session.add_all(
-                [
-                    LocalSubscription(
-                        id="lsub_owner",
-                        organization_id="org_123",
-                        owner_user_id="usr_owner",
-                        gateway_id="gw_laptop",
-                        gateway_name="Laptop",
-                        local_id="owner-plan",
-                        provider=provider.value,
-                        account_email="a@example.test",
-                        connected_at=connected_at,
-                        updated_at=connected_at,
-                    ),
-                    LocalSubscription(
-                        id="lsub_admin",
-                        organization_id="org_123",
-                        owner_user_id="usr_admin",
-                        gateway_id="gw_desk",
-                        gateway_name="Desk",
-                        local_id="admin-plan",
-                        provider=provider.value,
-                        account_email="c@example.test",
-                        connected_at=connected_at,
-                        updated_at=connected_at,
-                    ),
-                    # A computer silent for over a day no longer holds its accounts.
-                    LocalSubscription(
-                        id="lsub_gone",
-                        organization_id="org_123",
-                        owner_user_id="usr_owner",
-                        gateway_id="gw_gone",
-                        gateway_name="Old Laptop",
-                        local_id="gone-plan",
-                        provider=provider.value,
-                        account_email="b@example.test",
-                        connected_at=connected_at - timedelta(days=3),
-                        updated_at=connected_at - timedelta(days=2),
-                    ),
-                ]
-            )
-            await session.commit()
-        # Emails match case-insensitively; the message names the computer.
-        with pytest.raises(
-            SubscriptionAccountConnectedError,
-            match=r"already connected on Laptop\. Run `dari accounts subscription connect` there again and choose Move",
-        ):
-            await connect("A@example.test")
-        # Another user's computer does not hold this user's account.
-        connected = await connect("c@example.test")
         assert connected.name == "ANTHROPIC_CLAUDE_CODE_OAUTH_TOKEN"
-        assert (
-            await connect("b@example.test")
-        ).name == "ANTHROPIC_CLAUDE_CODE_OAUTH_TOKEN_2"
-        # Moving the laptop's plan to Dari signs its account in here; naming
-        # another plan does not.
-        with pytest.raises(SubscriptionAccountConnectedError):
-            await connect("a@example.test", moving_from="admin-plan")
-        moved = await connect("a@example.test", moving_from="owner-plan")
-        assert moved.name == "ANTHROPIC_CLAUDE_CODE_OAUTH_TOKEN_3"
     finally:
         await engine.dispose()

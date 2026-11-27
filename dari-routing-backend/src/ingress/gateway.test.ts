@@ -38,6 +38,8 @@ const plan = (localId: string, extra: Record<string, unknown> = {}) => ({
   ...extra,
 });
 
+const cipher = () => credentialCipher({ CREDENTIALS_CIPHER_BACKEND: "insecure" });
+
 describeWithDatabase("gateway sync", () => {
   let admin: SQL;
   let writer: SQL;
@@ -79,7 +81,7 @@ describeWithDatabase("gateway sync", () => {
     const { key } = await issueKey(organizationId, userId);
     const gateway = { gateway_id: crypto.randomUUID(), gateway_name: "Laptop" };
 
-    const first = await handleGatewaySubscriptions(put(key, { ...gateway, subscriptions: [plan("a"), plan("b")] }), () => db);
+    const first = await handleGatewaySubscriptions(put(key, { ...gateway, subscriptions: [plan("a"), plan("b")] }), () => db, cipher);
     expect(first.status).toBe(200);
     const firstIds = (await first.json()).subscriptions;
     expect(firstIds.map((row: { local_id: string }) => row.local_id)).toEqual(["a", "b"]);
@@ -87,6 +89,7 @@ describeWithDatabase("gateway sync", () => {
     const second = await handleGatewaySubscriptions(
       put(key, { ...gateway, gateway_name: "Desk", subscriptions: [plan("a", { plan: "Pro" })] }),
       () => db,
+      cipher,
     );
     expect((await second.json()).subscriptions).toEqual([firstIds[0]]);
     const rows = await admin`SELECT local_id, gateway_name, plan, owner_user_id, usage, model_holds FROM local_subscriptions WHERE gateway_id = ${gateway.gateway_id}`;
@@ -95,12 +98,12 @@ describeWithDatabase("gateway sync", () => {
     ]);
     expect(rows[0].usage.usage_utilization).toBe("0.4200");
 
-    const unknown = await handleGatewaySubscriptions(put(key, { ...gateway, subscriptions: [plan("c", { provider: "openai_api" })] }), () => db);
+    const unknown = await handleGatewaySubscriptions(put(key, { ...gateway, subscriptions: [plan("c", { provider: "openai_api" })] }), () => db, cipher);
     expect(unknown.status).toBe(400);
 
     const other = await seedOrganization(admin);
     const otherKey = await issueKey(other.organizationId, other.userId);
-    const taken = await handleGatewaySubscriptions(put(otherKey.key, { ...gateway, subscriptions: [] }), () => db);
+    const taken = await handleGatewaySubscriptions(put(otherKey.key, { ...gateway, subscriptions: [] }), () => db, cipher);
     expect(taken.status).toBe(409);
 
     // The same user, now syncing as another organization, moves the gateway's plans there.
@@ -108,7 +111,7 @@ describeWithDatabase("gateway sync", () => {
     await admin`INSERT INTO organizations (id, name, slug, created_by_user_id) VALUES (${newOrganization}, 'New Org', ${newOrganization}, ${userId})`;
     await admin`INSERT INTO organization_memberships (organization_id, user_id, role) VALUES (${newOrganization}, ${userId}, 'OWNER')`;
     const newKey = await issueKey(newOrganization, userId);
-    const moved = await handleGatewaySubscriptions(put(newKey.key, { ...gateway, subscriptions: [plan("a")] }), () => db);
+    const moved = await handleGatewaySubscriptions(put(newKey.key, { ...gateway, subscriptions: [plan("a")] }), () => db, cipher);
     expect(moved.status).toBe(200);
     expect(await admin`SELECT organization_id FROM local_subscriptions WHERE gateway_id = ${gateway.gateway_id}`)
       .toEqual([{ organization_id: newOrganization }]);
@@ -117,9 +120,9 @@ describeWithDatabase("gateway sync", () => {
   test("refuses keys that act for no user", async () => {
     const { organizationId, userId } = await seedOrganization(admin);
     const { key } = await issueKey(organizationId, userId, null);
-    const response = await handleGatewaySubscriptions(put(key, { gateway_id: "g", gateway_name: "G", subscriptions: [] }), () => db);
+    const response = await handleGatewaySubscriptions(put(key, { gateway_id: "g", gateway_name: "G", subscriptions: [] }), () => db, cipher);
     expect(response.status).toBe(403);
-    expect((await handleGatewaySubscriptions(put("dak_unknown", {}), () => db)).status).toBe(401);
+    expect((await handleGatewaySubscriptions(put("dak_unknown", {}), () => db, cipher)).status).toBe(401);
   });
 
   test("stores requests as the key's organization, key, and user, once", async () => {
@@ -217,7 +220,7 @@ describeWithDatabase("gateway sync", () => {
     // plans are not listed.
     const desk = { gateway_id: crypto.randomUUID(), gateway_name: "Desk" };
     const deskPlan = plan("gpt", { provider: "openai_codex", account_id: "acct_desk", account_email: "gpt@example.test" });
-    await handleGatewaySubscriptions(put(key, { ...desk, subscriptions: [deskPlan] }), () => db);
+    await handleGatewaySubscriptions(put(key, { ...desk, subscriptions: [deskPlan] }), () => db, cipher);
 
     // A hosted plan of the user, and another user's, which is never listed.
     const sealed = (fields: Record<string, unknown>) => Buffer.from(JSON.stringify({ ...fields, version: 1 })).toString("base64");
@@ -255,7 +258,6 @@ describeWithDatabase("gateway sync", () => {
       )
     `;
 
-    const cipher = () => credentialCipher({ CREDENTIALS_CIPHER_BACKEND: "insecure" });
     const response = await handleGatewayAccounts(
       new Request("https://routing.dari.dev/v1/gateway/accounts", { headers: { Authorization: `Bearer ${key}` } }),
       () => db,
@@ -268,6 +270,19 @@ describeWithDatabase("gateway sync", () => {
       { provider: "openai_codex", account_id: null, account_email: "broken@example.test", where: "dari", name: "OPENAI_CODEX_OAUTH_TOKEN_2", gateway_name: null },
     ]);
     expect(text).not.toContain("secret");
+
+    // A computer's plan connected before Dari's plan of the same account id
+    // is named for the gateway to drop. One connected later (a move off Dari
+    // in flight), or matching only by email, stays.
+    const laptop = { gateway_id: crypto.randomUUID(), gateway_name: "Laptop" };
+    const synced = await handleGatewaySubscriptions(put(key, { ...laptop, subscriptions: [
+      plan("older", { provider: "openai_codex", account_id: "acct_hosted", account_email: "other@example.test" }),
+      plan("newer", { provider: "openai_codex", account_id: "acct_hosted", connected_at: "2099-01-01T00:00:00Z" }),
+      plan("email-only", { provider: "openai_codex", account_id: null, account_email: "broken@example.test" }),
+      plan("own", { provider: "openai_codex", account_id: "acct_laptop", account_email: "hosted@example.test" }),
+    ] }), () => db, cipher);
+    expect(synced.status).toBe(200);
+    expect((await synced.json()).on_dari).toEqual(["older"]);
   });
   test("serves a router's every enabled model with its thinking levels and sources", async () => {
     const { organizationId, userId } = await seedOrganization(admin);
