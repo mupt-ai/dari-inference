@@ -12,7 +12,7 @@ from agent_host.contracts import (
 
 from .execution import validate_platform_execution_metadata
 from .gateways import GATEWAYS
-from .providers import normalize_provider_name, validate_provider_name
+from .providers import normalize_provider_name, provider_label, validate_provider_name
 from .schemas import (
     CatalogFile,
     CatalogModelMapping,
@@ -134,6 +134,9 @@ def built_in_router_model_offerings() -> tuple[RouterModelCatalogEntry, ...]:
     models = {model.id: model for model in catalog.models}
     if len(models) != len(catalog.models):
         raise ValueError("Canonical router model ids must be unique.")
+    for model_id in models:
+        if model_id.split("/", 1)[0] not in catalog.makers:
+            raise ValueError(f"Canonical router model {model_id!r} has no maker.")
     entries_list: list[RouterModelCatalogEntry] = []
     for mapping in provider_model_mappings_document().provider_model_mappings:
         provider = normalize_provider_name(mapping.provider)
@@ -319,6 +322,13 @@ def initial_router_configuration() -> InitialRouterConfiguration:
         primary_retries=config.primary_retries,
         eval_score_imputation=config.eval_score_imputation,
     )
+
+
+def model_maker(model_id: str) -> str:
+    """Who made a model, from its id's namespace: the catalog's name for it,
+    else the namespace's provider label (OpenRouter, or an org's own)."""
+    namespace = model_id.split("/", 1)[0]
+    return catalog_document().makers.get(namespace) or provider_label(namespace)
 
 
 def provider_for_model(model: str) -> str:

@@ -86,6 +86,9 @@ class InitialRouterConfigFile(InitialRouterSettingsFile):
 class CatalogFile(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
+    # Who makes the models, by model id namespace: what model pickers
+    # group them under.
+    makers: dict[str, str]
     models: tuple[CatalogCanonicalModel, ...]
 
 

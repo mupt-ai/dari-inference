@@ -76,6 +76,15 @@ def test_org_router_model_catalog_hides_deprecated_by_default() -> None:
     ]
     assert managed_deepseek
     assert managed_deepseek[0]["default_provider"] == "fireworks"
+    # Every offering names who made the model, not who serves it.
+    makers = {
+        model["id"]: model["maker"]
+        for group in catalog.json()["groups"]
+        for model in group["models"]
+    }
+    assert makers["deepseek-ai/DeepSeek-V4.1-Flash-1017"] == "DeepSeek"
+    assert makers["moonshotai/Kimi-K3.1-Pro"] == "Moonshot AI"
+    assert makers["anthropic/claude-fable-5-2"] == "Anthropic"
 
     model_ids_with_deprecated = {
         model["id"]

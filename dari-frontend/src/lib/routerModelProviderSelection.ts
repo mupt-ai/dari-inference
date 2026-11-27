@@ -9,6 +9,7 @@ export type CanonicalModelOffering = {
 export type CanonicalModelRow = {
   id: string;
   displayName: string;
+  maker: string;
   deprecated: boolean;
   offerings: CanonicalModelOffering[];
 };
@@ -30,6 +31,7 @@ export function canonicalModelRows(groups: RouterModelGroup[]): CanonicalModelRo
       const row = rows.get(model.id) ?? {
         id: model.id,
         displayName: model.display_name,
+        maker: model.maker,
         deprecated: model.deprecated === true,
         offerings: [],
       };
@@ -142,9 +144,4 @@ export function deselectCanonicalModel(
     modelThinkingLevels,
     fastModels: state.fastModels.filter((candidate) => candidate !== modelId),
   };
-}
-
-export function modelFamilyLabel(modelId: string): string {
-  const family = modelId.split("/", 1)[0];
-  return ({ openai: "OpenAI", anthropic: "Anthropic", google: "Google", xai: "xAI", meta: "Meta", fireworks: "Fireworks" } as Record<string, string>)[family] ?? family;
 }

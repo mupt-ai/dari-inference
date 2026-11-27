@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 
-import type { EvalSummary } from "../src/lib/auth";
+import type { EvalSummary, RouterModel } from "../src/lib/auth";
 import {
   buildEvalFilterModelGroups,
   evalMatchesModelFilter,
@@ -68,13 +68,18 @@ test("groups scored models into Your Models, providers, then the rest", () => {
       ]),
       evalSummary("evl_2", [{ model_id: FABLE, thinking_levels: ["medium"] }]),
     ],
-    new Set(["acme/house-model"]),
+    [
+      catalogModel(FABLE, "Anthropic"),
+      catalogModel("zai-org/GLM-5.3", "Z.ai"),
+      { ...catalogModel("acme/house-model", "Acme"), custom: true },
+    ],
   );
 
+  // A prefix the catalog has no model for is named by the prefix itself.
   expect(groups.map((group) => group.label)).toEqual([
     "Your Models",
     "Anthropic",
-    "OpenAI",
+    "openai",
     "Other Models",
   ]);
   expect(groups[0].models[0].label).toBe("acme/house-model");
@@ -104,3 +109,13 @@ test("round-trips the filter through the API's model query format", () => {
     "ollama/llama3:8b": [],
   });
 });
+
+function catalogModel(id: string, maker: string): RouterModel {
+  return {
+    id,
+    maker,
+    provider: id.split("/", 1)[0],
+    display_name: id,
+    cost: { input: 0, output: 0 },
+  };
+}

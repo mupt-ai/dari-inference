@@ -59,6 +59,13 @@ class RouterModelCatalogEntry:
     def custom(self) -> bool:
         return self.organization_id is not None
 
+    @property
+    def maker(self) -> str:
+        # The loader builds entries from this module.
+        from .loader import model_maker
+
+        return model_maker(self.id)
+
 
 @dataclass(frozen=True, slots=True)
 class RouterModelCatalogGroup:

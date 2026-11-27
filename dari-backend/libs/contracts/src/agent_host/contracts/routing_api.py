@@ -380,6 +380,8 @@ class RouterModelResponseBody(BaseModel):
     id: str
     provider: str
     display_name: str
+    # Who made the model, which pickers group by; provider is who serves it.
+    maker: str
     cost: RouterModelCostResponseBody
     default_provider: str | None = None
     deprecated: bool = False

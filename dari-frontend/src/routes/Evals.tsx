@@ -50,12 +50,7 @@ export default function Evals() {
     setSearchParams(withEvalModelFilter(searchParams, next), { replace: true });
   const filterModelGroups = useMemo(
     () =>
-      buildEvalFilterModelGroups(
-        evals ?? [],
-        new Set(
-          catalogModels.filter((model) => model.custom).map((model) => model.id),
-        ),
-      ),
+      buildEvalFilterModelGroups(evals ?? [], catalogModels),
     [evals, catalogModels],
   );
   const modelLabel = useMemo(() => {

@@ -1,10 +1,9 @@
-import type { EvalSummary } from "./auth";
+import type { EvalSummary, RouterModel } from "./auth";
 import {
   REASONING_EFFORTS,
   isReasoningEffort,
   type ReasoningEffort,
 } from "./reasoning";
-import { modelFamilyLabel } from "./routerModelProviderSelection";
 
 /** Selected model id -> thinking levels; an empty list matches any level. */
 export type EvalModelFilter = Record<string, ReasoningEffort[]>;
@@ -45,12 +44,19 @@ export function evalMatchesModelFilter(
 
 /**
  * Models scored by any eval: the org's own models first, then one group per
- * provider prefix, then ids without a prefix.
+ * id prefix, named for its maker as the catalog names it, then ids without a
+ * prefix.
  */
 export function buildEvalFilterModelGroups(
   evals: EvalSummary[],
-  customModelIds: ReadonlySet<string>,
+  catalogModels: readonly RouterModel[],
 ): EvalFilterModelGroup[] {
+  const customModelIds = new Set(
+    catalogModels.filter((model) => model.custom).map((model) => model.id),
+  );
+  const makers = new Map(
+    catalogModels.map((model) => [model.id.split("/", 1)[0], model.maker]),
+  );
   const scored = new Map<string, { levels: Set<string>; evalCount: number }>();
   for (const item of evals) {
     for (const model of item.models) {
@@ -79,7 +85,7 @@ export function buildEvalFilterModelGroups(
           ? "Your Models"
           : key === OTHER_MODELS_KEY
             ? "Other Models"
-            : modelFamilyLabel(id),
+            : (makers.get(key) ?? key),
       models: [],
     };
     group.models.push({

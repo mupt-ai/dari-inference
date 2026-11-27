@@ -33,7 +33,6 @@ import {
   addCanonicalModels,
   canonicalModelRows,
   deselectCanonicalModel,
-  modelFamilyLabel,
   selectedOffering,
   selectableCanonicalModelRows,
   selectModelProvider,
@@ -116,11 +115,12 @@ export function RouterModelChecklist({
         [
           row.id,
           row.displayName,
+          row.maker,
           ...row.offerings.map((item) => item.providerLabel),
         ].some((term) => term.toLowerCase().includes(normalizedQuery)),
   );
   const groupedAvailableRows = availableRows.reduce((groupsByProvider, row) => {
-    const group = modelFamilyLabel(row.id);
+    const group = row.maker;
     const groupRows = groupsByProvider.get(group) ?? [];
     groupRows.push(row);
     groupsByProvider.set(group, groupRows);
@@ -808,6 +808,7 @@ function missingCatalogRow(modelId: string): CanonicalModelRow {
   return {
     id: modelId,
     displayName: modelId.split("/").at(-1) ?? modelId,
+    maker: modelId.split("/", 1)[0],
     deprecated: false,
     offerings: [],
   };

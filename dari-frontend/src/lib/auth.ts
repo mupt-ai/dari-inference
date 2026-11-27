@@ -313,6 +313,8 @@ type RouterModelCost = {
 
 export type RouterModel = {
   id: string;
+  /** Who made the model, which pickers group by; provider is who serves it. */
+  maker: string;
   provider: string;
   default_provider?: string | null;
   provider_label?: string | null;

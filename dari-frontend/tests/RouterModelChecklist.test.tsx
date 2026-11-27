@@ -87,6 +87,7 @@ const groups: RouterModelGroup[] = [
     provider_label: "OpenAI",
     models: [{
       id: "openai/gpt-5.6-terra",
+      maker: "OpenAI",
       provider: "openai",
       display_name: "GPT-5.6 Terra",
       supported_thinking_levels: ["medium", "high", "max"],
@@ -100,6 +101,7 @@ const groups: RouterModelGroup[] = [
     provider_label: "OpenRouter",
     models: [{
       id: "openai/gpt-5.6-terra",
+      maker: "OpenAI",
       provider: "openrouter",
       display_name: "GPT-5.6 Terra",
       supported_thinking_levels: ["high"],
@@ -182,6 +184,7 @@ const anthropicGroup: RouterModelGroup = {
   provider_label: "Anthropic",
   models: [{
     id: "anthropic/claude-opus-5",
+    maker: "Anthropic",
     provider: "anthropic",
     display_name: "Claude Opus 5",
     supported_thinking_levels: ["medium", "high"],
@@ -197,6 +200,7 @@ const fireworksGroup: RouterModelGroup = {
   provider_label: "Fireworks",
   models: [{
     id: "zai-org/glm-5.3",
+    maker: "Z.ai",
     provider: "fireworks",
     display_name: "GLM 5.3",
     supported_thinking_levels: ["medium"],
@@ -209,6 +213,7 @@ const fireworksGroup: RouterModelGroup = {
 // An open-weights model on Fireworks that two flat plans also serve.
 const kimiModel = {
   id: "moonshotai/kimi-k3",
+  maker: "Moonshot AI",
   display_name: "Kimi K3",
   supported_thinking_levels: ["medium" as const],
   supports_fast_mode: false,
