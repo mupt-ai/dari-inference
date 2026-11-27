@@ -103,6 +103,8 @@ export type RoutingConversationStep = {
   selected_model: string | null;
   selected_reasoning_effort: ReasoningEffort | null;
   selected_provider: string | null;
+  // The name of the user's plan that served the step, when one did.
+  subscription_account?: string | null;
   provider_input_tokens: number | null;
   provider_cache_read_tokens: number | null;
   provider_cache_write_tokens: number | null;

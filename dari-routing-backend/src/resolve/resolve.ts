@@ -10,6 +10,7 @@ import {
   activeModelHolds,
   storedCredential,
   subscriptionAccess,
+  subscriptionAccount,
   touchLastUsed,
   userPlanToServe,
   type SubscriptionAccessDeps,
@@ -515,6 +516,7 @@ async function resolvedRouter(
         apiKey: first.key,
         subscription: first.oauth_provider,
         credentialId: first.subscription_credential_id,
+        ...(first.subscription_account === null ? {} : { account: first.subscription_account }),
       };
     }
     if (list.length > 1) {
@@ -710,6 +712,7 @@ async function userPlan(
       key: accessToken.trim(),
       oauth_provider: oauth,
       subscription_credential_id: row.id,
+      subscription_account: subscriptionAccount(row),
     }),
     heldModels: new Set(activeModelHolds(row).keys()),
   };

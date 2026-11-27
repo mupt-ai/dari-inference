@@ -138,6 +138,9 @@ class _RoutingRequestObservabilityMetadata(_RoutingObservabilityModel):
     prompt_cache_key_present: bool
     user_present: bool
     controls: _RoutingRequestControls
+    # The name of the user's plan that served the request: its label, else its
+    # account's email.
+    subscription_account: str | None = Field(default=None, max_length=320)
 
     @model_validator(mode="after")
     def validate_derived_values(self) -> _RoutingRequestObservabilityMetadata:

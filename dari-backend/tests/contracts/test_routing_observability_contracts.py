@@ -90,6 +90,12 @@ def test_retains_allowlisted_agent_headers_even_under_zdr() -> None:
     assert sanitize_routing_request_metadata(value) is None
 
 
+def test_keeps_the_name_of_the_plan_that_served_the_request() -> None:
+    value = metadata()
+    value["subscription_account"] = "me@example.com"
+    assert sanitize_routing_request_metadata(value) == value
+
+
 def test_accepts_only_the_fixed_content_free_schema() -> None:
     value = metadata()
 

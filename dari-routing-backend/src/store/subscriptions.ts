@@ -33,6 +33,7 @@ export type SubscriptionRow = {
   unavailableUntil: number | null;
   modelHolds: Record<string, { until: string; reason: string }>;
   safeMetadata: Record<string, unknown>;
+  label: string | null;
   lastUsedAt: number | null;
 };
 
@@ -406,7 +407,7 @@ function us(column: string): string {
 }
 
 const SELECT_ROW = `
-  SELECT id, oauth_provider, ciphertext, kms_key_name, model_holds, safe_metadata,
+  SELECT id, oauth_provider, ciphertext, kms_key_name, model_holds, safe_metadata, label,
     ${us("created_at")} AS created_at, ${us("subscription_activated_at")} AS activated_at,
     ${us("unavailable_until")} AS unavailable_until, ${us("last_used_at")} AS last_used_at
   FROM organization_credentials`;
@@ -418,6 +419,7 @@ type RawRow = {
   kms_key_name: string;
   model_holds: unknown;
   safe_metadata: unknown;
+  label: string | null;
   created_at: number;
   activated_at: number | null;
   unavailable_until: number | null;
@@ -435,8 +437,18 @@ function toRow(raw: RawRow): SubscriptionRow {
     unavailableUntil: raw.unavailable_until === null ? null : Number(raw.unavailable_until),
     modelHolds: json(raw.model_holds),
     safeMetadata: json(raw.safe_metadata),
+    label: raw.label,
     lastUsedAt: raw.last_used_at === null ? null : Number(raw.last_used_at),
   };
+}
+
+/**
+ * A plan's name, as Activity shows the request it served: the user's label,
+ * else its account's email; null when it has neither.
+ */
+export function subscriptionAccount(row: SubscriptionRow): string | null {
+  const email = row.safeMetadata.account_email;
+  return row.label || (typeof email === "string" && email ? email : null);
 }
 
 /** One user's connected subscriptions for a provider, in connection order. */

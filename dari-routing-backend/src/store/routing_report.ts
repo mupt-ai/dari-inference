@@ -776,6 +776,7 @@ function strictMetadata(value: unknown): Json {
     "schema_version", "agent_context", "item_counts", "message_role_counts", "tool_call_counts",
     "declared_tool_counts", "item_content_modality_counts", "continuation_state_counts",
     "instructions_present", "reasoning_history_present", "prompt_cache_key_present", "user_present", "controls",
+    "subscription_account",
   ]);
   if (v.schema_version !== 1) fail("schema_version must be 1.");
   const items = counts(v.item_counts, "item_counts", [
@@ -852,5 +853,6 @@ function strictMetadata(value: unknown): Json {
     prompt_cache_key_present: bool(v.prompt_cache_key_present, "prompt_cache_key_present"),
     user_present: bool(v.user_present, "user_present"),
     controls,
+    ...strictOptStr(v, "subscription_account", "request_metadata", 320),
   };
 }

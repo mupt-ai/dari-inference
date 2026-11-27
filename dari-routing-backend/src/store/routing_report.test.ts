@@ -83,6 +83,11 @@ test("request metadata is stored as its schema dumps it: defaults filled, nulls 
   expect(parsed.requestMetadata?.controls).not.toHaveProperty("tool_choice");
 });
 
+test("request metadata keeps the name of the plan that served the request", () => {
+  const parsed = parseRoutingRequestReport(report({ request_metadata: metadata({ subscription_account: "me@example.com" }) }));
+  expect(parsed.requestMetadata).toMatchObject({ subscription_account: "me@example.com" });
+});
+
 test.each([
   ["a count that disagrees with the report", metadata({ declared_tool_counts: { total: 1, function: 1, custom: 0, hosted: 0 } })],
   ["an inconsistent total", metadata({ item_counts: { total: 2, message: 1, reasoning: 0, tool_call: 0, tool_result: 0, hosted_tool_call: 0, hosted_tool_result: 0 } })],

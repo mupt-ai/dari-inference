@@ -667,6 +667,7 @@ function selectorThinking(text: string): string | null {
 
 function StepMetadata({ step }: { step: RoutingConversationStep }) {
   const fields = [
+    ...(step.subscription_account ? [["Plan", step.subscription_account]] : []),
     ["Input Tokens", nullableNumber(step.provider_input_tokens)],
     ["Cache-Read Tokens", nullableNumber(step.provider_cache_read_tokens)],
     ["Cache-Write Tokens", nullableNumber(step.provider_cache_write_tokens)],

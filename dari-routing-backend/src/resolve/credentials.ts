@@ -23,8 +23,9 @@ export type StoredCredential = {
   aws_assume_role: AwsAssumeRole | null;
   azure_endpoint: string | null;
   oauth_provider: string | null;
-  /** The user's subscription row serving this provider. */
+  /** The user's subscription row serving this provider, and its name. */
   subscription_credential_id: string | null;
+  subscription_account: string | null;
 };
 
 /** A stored configuration resolve cannot use; it answers with a 503. */
@@ -40,6 +41,7 @@ export function stored(source: KeySource, fields: Partial<StoredCredential> = {}
     azure_endpoint: null,
     oauth_provider: null,
     subscription_credential_id: null,
+    subscription_account: null,
     ...fields,
   };
 }

@@ -138,7 +138,7 @@ describeWithDatabase("resolve composed from Postgres", () => {
   const subscription = async (
     userId: string,
     oauthProvider: string,
-    options: { heldUntil?: Date; modelHolds?: Record<string, { until: string; reason: string }>; token?: string } = {},
+    options: { heldUntil?: Date; modelHolds?: Record<string, { until: string; reason: string }>; token?: string; label?: string } = {},
   ): Promise<string> => {
     const id = newId("ocr");
     const bundle = JSON.stringify({
@@ -152,10 +152,10 @@ describeWithDatabase("resolve composed from Postgres", () => {
     await admin`
       INSERT INTO organization_credentials
         (id, owner_user_id, scope, name, ciphertext, kms_key_name, value_fingerprint, created_by_user_id,
-         updated_by_user_id, credential_kind, oauth_provider, unavailable_until, model_holds)
+         updated_by_user_id, credential_kind, oauth_provider, unavailable_until, model_holds, label)
       VALUES (${id}, ${userId}, 'user', ${id}, ${encrypt(bundle)}, 'test-kms://local', 'fp', ${userId}, ${userId},
         'oauth', ${oauthProvider}, ${options.heldUntil?.toISOString() ?? null}::timestamptz,
-        ${JSON.stringify(options.modelHolds ?? {})}::jsonb)
+        ${JSON.stringify(options.modelHolds ?? {})}::jsonb, ${options.label ?? null})
     `;
     return id;
   };
@@ -342,12 +342,13 @@ describeWithDatabase("resolve composed from Postgres", () => {
     const codex = await subscription(userId, "openai_codex", {
       modelHolds: { [GPT]: { until: new Date(Date.now() + 3600_000).toISOString(), reason: "limit" } },
     });
-    const codex2 = await subscription(userId, "openai_codex");
+    const codex2 = await subscription(userId, "openai_codex", { label: "Work" });
     await subscription(userId, "anthropic_claude_code");
 
     // Not Claude Code: Opus goes to Dari's key, Sonnet (plan only) is dropped.
     const body = ok(await resolve(routerId, { api_key: key }));
-    expect(body.provider_credentials[GPT]).toMatchObject({ subscription: "openai_codex", credentialId: codex2 });
+    // Named, so Activity says which plan served.
+    expect(body.provider_credentials[GPT]).toMatchObject({ subscription: "openai_codex", credentialId: codex2, account: "Work" });
     expect(body.model_configs[GPT].provider).toBe("openai-codex");
     expect(body.provider_credentials[OPUS]).toEqual({ apiKey: MANAGED.anthropic, managed: true });
     expect(body.enabled_models).toEqual([GPT, OPUS]);

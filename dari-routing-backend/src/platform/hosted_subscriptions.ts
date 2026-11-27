@@ -10,6 +10,7 @@ import {
   nextUserSubscription,
   recordUserSubscriptionUsage,
   subscriptionAccess,
+  subscriptionAccount,
   touchLastUsed,
   type SubscriptionAccessDeps,
 } from "../store/subscriptions";
@@ -35,7 +36,7 @@ export type HostedSubscriptions = {
     provider: SubscriptionOAuthProvider;
     model: string;
     linkGrantId?: string;
-  }): Promise<{ credentialId: string; apiKey: string } | undefined>;
+  }): Promise<{ credentialId: string; apiKey: string; account?: string } | undefined>;
   recordUsage(report: SubscriptionUsageReport): Promise<void>;
 };
 
@@ -83,7 +84,8 @@ export function hostedSubscriptions(
       if (row === null) return undefined;
       const access = await subscriptionAccess(db(), row, accessDeps());
       await db().run((sql) => touchLastUsed(sql, row));
-      return { credentialId: row.id, apiKey: access.accessToken };
+      const account = subscriptionAccount(row);
+      return { credentialId: row.id, apiKey: access.accessToken, ...(account === null ? {} : { account }) };
     },
 
     async recordUsage(report) {

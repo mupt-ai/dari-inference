@@ -270,9 +270,10 @@ describeWithDatabase("hosted subscriptions", () => {
     expect(stored.value_fingerprint).toBe(new Bun.CryptoHasher("sha256").update("tok_new").digest("hex"));
     expect(stored.safe_metadata).toMatchObject({ account_email: "a@example.test", plan: "Max" });
 
-    // The refreshed token now serves without another provider call.
+    // The refreshed token now serves without another provider call, under
+    // the account the refresh named.
     reset();
-    expect(await subscriptions.next(request)).toEqual({ credentialId: id, apiKey: "tok_new" });
+    expect(await subscriptions.next(request)).toEqual({ credentialId: id, apiKey: "tok_new", account: "a@example.test" });
     expect(calls).toEqual([]);
   });
 
