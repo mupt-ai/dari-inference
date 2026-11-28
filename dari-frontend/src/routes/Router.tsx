@@ -32,7 +32,6 @@ import {
 import {
   assignRouterCodingAgent,
   listRouters,
-  type CodingAgent,
   type Router as ModelRouter,
 } from "@/lib/auth";
 import {
@@ -42,7 +41,11 @@ import {
   unpublishExperimentalRouter,
   type ExperimentalRouter,
 } from "@/lib/experimentalRouters";
-import { CODING_AGENTS, routerCodingAgents } from "@/lib/routerCodingAgents";
+import {
+  CODING_AGENTS,
+  routerCodingAgents,
+  type CodingAgent,
+} from "@/lib/routerCodingAgents";
 import {
   formatRouterMessageCount,
   formatRouterUsd,

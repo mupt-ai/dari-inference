@@ -1,4 +1,5 @@
 import { isRecord } from "@mupt-ai/dari-router/policy-engine";
+import { OWN_PLAN_HARNESSES } from "@mupt-ai/dari-gateway/harnesses/index";
 import { HttpError } from "@mupt-ai/dari-gateway/http/errors";
 import {
   type LinkGrantedPlan,
@@ -92,7 +93,7 @@ async function resolveWith(compose: ComposeResolve, args: ResolveRouterRequest):
     ...(args.conversationId ? { conversation_id: args.conversationId } : {}),
     ...(args.includePublicEvalCatalog ? { include_public_eval_catalog: true } : {}),
     // Resolve takes only the clients a subscription is limited to.
-    ...(args.clientHarness === "claude_code" || args.clientHarness === "muse_code"
+    ...(args.clientHarness !== undefined && OWN_PLAN_HARNESSES.includes(args.clientHarness)
       ? { client_harness: args.clientHarness }
       : {}),
   };

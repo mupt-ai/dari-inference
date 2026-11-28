@@ -9,18 +9,14 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import {
-  assignRouterCodingAgent,
-  type CodingAgent,
-  type Router,
-} from "@/lib/auth";
+import { assignRouterCodingAgent, type Router } from "@/lib/auth";
 import {
   applyExperimentalRouter,
   experimentCommand,
   TEMPLATE_AGENTS,
   type ExperimentalRouter,
 } from "@/lib/experimentalRouters";
-import { CODING_AGENTS } from "@/lib/routerCodingAgents";
+import type { CodingAgent } from "@/lib/routerCodingAgents";
 import { errorMessage } from "@/lib/utils";
 
 // Templates other organizations published. Using one for an agent copies it
@@ -110,10 +106,7 @@ export function ExperimentalRouters({
                   </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end">
-                  {TEMPLATE_AGENTS.map(({ value }) => {
-                    const label =
-                      CODING_AGENTS.find((agent) => agent.value === value)
-                        ?.label ?? value;
+                  {TEMPLATE_AGENTS.map(({ value, label }) => {
                     const inUse = usedBy.includes(value);
                     return (
                       <DropdownMenuItem

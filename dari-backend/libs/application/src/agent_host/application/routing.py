@@ -16,6 +16,7 @@ from agent_host.contracts import (
     CodingAgent,
     REASONING_EFFORT_VALUES,
     ROUTER_PRIMARY_RETRIES_DEFAULT,
+    SHARED_DEFAULT_CODING_AGENTS,
     ReasoningEffort,
     RoutingRequestBlobFormat,
     SubscriptionOAuthProvider,
@@ -1900,10 +1901,6 @@ def _normalize_name(value: str) -> str:
     if not normalized:
         raise ValueError("Router name must be non-empty.")
     return normalized
-
-
-# Coding agents that use the organization's default router while unassigned.
-SHARED_DEFAULT_CODING_AGENTS = frozenset({"opencode", "pi", "openclaw", "hermes"})
 
 
 async def _assign_coding_agent(

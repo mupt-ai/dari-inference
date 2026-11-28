@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
 from typing import Annotated, Any, Literal
@@ -27,11 +28,35 @@ from .routing_billing_api import (
 from .routing_observability_api import sanitize_routing_request_metadata
 
 
-ClientHarness = Literal["claude_code", "muse_code"]
-# Coding agents `dari` launches; each uses its assigned router or the default.
-CodingAgent = Literal[
-    "claude_code", "codex", "muse_code", "opencode", "pi", "openclaw", "hermes"
-]
+@dataclass(frozen=True)
+class CodingAgentInfo:
+    """One coding agent `dari` launches."""
+
+    # Its id in router assignments.
+    id: str
+    # The `dari` subcommand that launches it.
+    command: str
+    # Whether it uses the organization's default router until assigned to
+    # another; the others get a router of their own when `dari` sets them up.
+    shared_default: bool = False
+
+
+# Every coding agent `dari` launches. Everything else in the backend that
+# names coding agents reads this list.
+CODING_AGENTS = (
+    CodingAgentInfo("claude_code", "claude"),
+    CodingAgentInfo("codex", "codex"),
+    CodingAgentInfo("muse_code", "muse"),
+    CodingAgentInfo("opencode", "opencode", shared_default=True),
+    CodingAgentInfo("pi", "pi", shared_default=True),
+    CodingAgentInfo("openclaw", "openclaw", shared_default=True),
+    CodingAgentInfo("hermes", "hermes", shared_default=True),
+)
+CodingAgent = Literal[tuple(agent.id for agent in CODING_AGENTS)]
+CodingAgentCommand = Literal[tuple(agent.command for agent in CODING_AGENTS)]
+SHARED_DEFAULT_CODING_AGENTS = frozenset(
+    agent.id for agent in CODING_AGENTS if agent.shared_default
+)
 ProviderKeys = dict[str, str]
 ProviderCredentialIds = dict[str, str]
 RoutingSourceProtocol = Literal[

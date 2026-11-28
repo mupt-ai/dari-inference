@@ -1,25 +1,24 @@
-import type { CodingAgent, Router } from "@/lib/auth";
+import type { Router } from "@/lib/auth";
 
-export const CODING_AGENTS: readonly { value: CodingAgent; label: string }[] = [
-  { value: "claude_code", label: "Claude Code" },
-  { value: "codex", label: "Codex" },
-  { value: "muse_code", label: "Muse Code" },
-  { value: "opencode", label: "OpenCode" },
-  { value: "pi", label: "Pi" },
-  { value: "openclaw", label: "OpenClaw" },
-  { value: "hermes", label: "Hermes Agent" },
-];
+// Every coding agent `dari` launches. Everything else in the app that names
+// coding agents reads this list.
+//
+// sharedDefault: the agent uses the default router until it is assigned
+// elsewhere. The others get a router when `dari` sets them up, so until then
+// they appear on no router.
+// picksRouter: a launch picks its router, so a template can be used for it.
+// OpenClaw and Hermes Agent route on their own setup.
+export const CODING_AGENTS = [
+  { value: "claude_code", label: "Claude Code", sharedDefault: false, picksRouter: true },
+  { value: "codex", label: "Codex", sharedDefault: false, picksRouter: true },
+  { value: "muse_code", label: "Muse Code", sharedDefault: false, picksRouter: true },
+  { value: "opencode", label: "OpenCode", sharedDefault: true, picksRouter: true },
+  { value: "pi", label: "Pi", sharedDefault: true, picksRouter: true },
+  { value: "openclaw", label: "OpenClaw", sharedDefault: true, picksRouter: false },
+  { value: "hermes", label: "Hermes Agent", sharedDefault: true, picksRouter: false },
+] as const;
 
-// OpenCode, Pi, OpenClaw, and Hermes Agent share the default router until they
-// are assigned elsewhere.
-// The other agents get a router when `dari` sets them up, so until then they
-// appear on no router.
-const SHARED_DEFAULT_AGENTS: ReadonlySet<CodingAgent> = new Set([
-  "opencode",
-  "pi",
-  "openclaw",
-  "hermes",
-]);
+export type CodingAgent = (typeof CODING_AGENTS)[number]["value"];
 
 // The coding agents a router serves: those assigned to it, plus, on the
 // default router, the shared agents assigned nowhere.
@@ -31,8 +30,6 @@ export function routerCodingAgents(
   return CODING_AGENTS.filter(
     (agent) =>
       router.coding_agents.includes(agent.value) ||
-      (router.is_default &&
-        SHARED_DEFAULT_AGENTS.has(agent.value) &&
-        !assigned.has(agent.value)),
+      (router.is_default && agent.sharedDefault && !assigned.has(agent.value)),
   );
 }

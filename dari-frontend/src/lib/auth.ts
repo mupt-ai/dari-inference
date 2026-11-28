@@ -3,6 +3,7 @@ import type { Session } from "@supabase/supabase-js";
 
 import { apiFetch } from "@/lib/api";
 import type { ReasoningEffort } from "@/lib/reasoning";
+import type { CodingAgent } from "@/lib/routerCodingAgents";
 import { getSupabaseClient, resetSupabaseClient } from "@/lib/supabase";
 
 export type OrganizationRole = "owner" | "admin" | "member";
@@ -896,15 +897,6 @@ export async function setDefaultRouter(
     { method: "POST" },
   );
 }
-
-export type CodingAgent =
-  | "claude_code"
-  | "codex"
-  | "muse_code"
-  | "opencode"
-  | "pi"
-  | "openclaw"
-  | "hermes";
 
 // Moves a coding agent onto this router, off any router it used before.
 export async function assignRouterCodingAgent(

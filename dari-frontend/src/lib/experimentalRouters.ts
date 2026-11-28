@@ -1,5 +1,6 @@
 import { apiFetch } from "@/lib/api";
-import type { CodingAgent, Router } from "@/lib/auth";
+import type { Router } from "@/lib/auth";
+import { CODING_AGENTS } from "@/lib/routerCodingAgents";
 
 // A router an organization published for `dari <any agent> --router <name>`.
 export type ExperimentalRouter = {
@@ -15,15 +16,8 @@ export type ExperimentalRouter = {
   updated_at: string;
 };
 
-// Agents whose launch picks a router, with the `dari` subcommand that launches
-// each. OpenClaw and Hermes route on their own setup.
-export const TEMPLATE_AGENTS: readonly { value: CodingAgent; command: string }[] = [
-  { value: "claude_code", command: "claude" },
-  { value: "codex", command: "codex" },
-  { value: "muse_code", command: "muse" },
-  { value: "opencode", command: "opencode" },
-  { value: "pi", command: "pi" },
-];
+// Agents whose launch picks a router, so a template can be used for them.
+export const TEMPLATE_AGENTS = CODING_AGENTS.filter((agent) => agent.picksRouter);
 
 // Any of those agents launches a template.
 export function experimentCommand(flag: string): string {

@@ -1,12 +1,11 @@
 """User-owned launcher preferences shared across computers."""
 
-from typing import Literal
-
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from agent_host.contracts import CodingAgentCommand
 from agent_host.db.models import OrganizationMembership
 from app.dependencies import (
     OrganizationRouteAuthContext,
@@ -14,7 +13,6 @@ from app.dependencies import (
     get_organization_route_auth_context,
 )
 
-Agent = Literal["claude", "codex", "opencode", "pi", "muse", "openclaw", "hermes"]
 router = APIRouter(
     prefix="/organizations/{organization_id}/agent-preferences", tags=["organizations"]
 )
@@ -42,7 +40,7 @@ async def _membership(
 
 @router.get("/{agent}", response_model=AgentPreferences)
 async def get_agent_preferences(
-    agent: Agent,
+    agent: CodingAgentCommand,
     session: AsyncSession = Depends(get_db_session),
     org: OrganizationRouteAuthContext = Depends(get_organization_route_auth_context),
 ) -> AgentPreferences:
@@ -54,7 +52,7 @@ async def get_agent_preferences(
 
 @router.put("/{agent}", response_model=AgentPreferences)
 async def put_agent_preferences(
-    agent: Agent,
+    agent: CodingAgentCommand,
     payload: AgentPreferences,
     session: AsyncSession = Depends(get_db_session),
     org: OrganizationRouteAuthContext = Depends(get_organization_route_auth_context),
