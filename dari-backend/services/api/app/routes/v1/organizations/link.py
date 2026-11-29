@@ -1,7 +1,7 @@
 """Dari Link apps: the organization's owners and admins register and manage
-them, and see the connections users made to them, signed in or with an
-organization key. A signed-in user also gets the ticket that signs the Link
-pages in as them.
+them, see the connections users made to them, and pay for those users,
+signed in or with an organization key. A signed-in user also gets the ticket
+that signs the Link pages in as them.
 
 Everything else in Link (consent, plans, a user's own connections) is the
 routing service's, which stores it in Postgres directly.
@@ -37,6 +37,12 @@ from agent_host.application.link import (
     rotate_link_app_secret,
     update_link_app,
 )
+from agent_host.application.billing import BillingService
+from agent_host.application.link_billing import (
+    link_billing_state,
+    set_link_cancel_at_period_end,
+    start_link_checkout,
+)
 from agent_host.application.organizations import OrganizationService
 from agent_host.application.subscription_oauth import (
     OrganizationCredentialOAuthService,
@@ -47,6 +53,11 @@ from agent_host.contracts.link_api import (
     LinkAppRegisterPublicPayload,
     LinkAppUpdatePayload,
     LinkAppUsageBody,
+    LinkBillingBody,
+    LinkBillingCheckoutBody,
+    LinkBillingCheckoutPayload,
+    LinkBillingMonthBody,
+    LinkBillingSubscriptionBody,
     LinkBudgetWindowBody,
     LinkConnectionBody,
     LinkConnectionDetailBody,
@@ -62,10 +73,12 @@ from agent_host.contracts.link_api import (
     LinkUsageDayBody,
     LinkUsageModelBody,
 )
+from agent_host.contracts.helpers.datetimes import normalize_utc
 from agent_host.db import LinkApp, OrganizationCredential
 from agent_host.domain import OrganizationRole
 from app.dependencies import (
     OrganizationRouteAuthContext,
+    get_billing_service,
     get_current_user_id,
     get_db_session,
     get_link_apps,
@@ -396,3 +409,114 @@ async def get_connection(
         ),
         usage=_usage_body(summary),
     )
+
+
+async def _billing_body(session: AsyncSession, organization_id: str) -> LinkBillingBody:
+    state = await link_billing_state(session, organization_id=organization_id)
+    billing = state.billing
+    return LinkBillingBody(
+        price_per_user_usd=state.terms.price_per_user_usd,
+        free_users=state.terms.free_users,
+        subscription=(
+            None
+            if billing is None
+            else LinkBillingSubscriptionBody(
+                status=billing.status or "unknown",
+                cancel_at_period_end=billing.cancel_at_period_end,
+                current_period_start=normalize_utc(billing.current_period_start),
+                current_period_end=normalize_utc(billing.current_period_end),
+            )
+        ),
+        since=state.since,
+        users=state.users,
+        estimated_usd=state.estimated_usd,
+        months=[
+            LinkBillingMonthBody(month=month.month, users=month.users)
+            for month in state.months
+        ],
+    )
+
+
+@router.get("/billing", response_model=LinkBillingBody)
+async def get_billing(
+    session: AsyncSession = Depends(get_db_session),
+    org: OrganizationRouteAuthContext = Depends(get_organization_route_auth_context),
+    organizations: OrganizationService = Depends(get_organization_service),
+) -> LinkBillingBody:
+    """The organization's Link billing: its subscription, if any, and the
+    users it is billed for so far this period."""
+    await _require_admin(session, organizations, org)
+    return await _billing_body(session, org.organization_id)
+
+
+@router.post(
+    "/billing/checkout",
+    response_model=LinkBillingCheckoutBody,
+    status_code=status.HTTP_201_CREATED,
+)
+async def start_billing_checkout(
+    payload: LinkBillingCheckoutPayload,
+    session: AsyncSession = Depends(get_db_session),
+    org: OrganizationRouteAuthContext = Depends(get_organization_route_auth_context),
+    organizations: OrganizationService = Depends(get_organization_service),
+    billing: BillingService = Depends(get_billing_service),
+) -> LinkBillingCheckoutBody:
+    """A Stripe Checkout page that saves a card and starts Link billing."""
+    await _require_admin(session, organizations, org)
+    try:
+        url = await start_link_checkout(
+            session,
+            stripe=billing.require_stripe(),
+            organization_id=org.organization_id,
+            success_url=str(payload.success_url),
+            cancel_url=str(payload.cancel_url),
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    return LinkBillingCheckoutBody(checkout_url=url)
+
+
+async def _set_cancel_at_period_end(
+    session: AsyncSession,
+    org: OrganizationRouteAuthContext,
+    organizations: OrganizationService,
+    billing: BillingService,
+    cancel_at_period_end: bool,
+) -> LinkBillingBody:
+    await _require_admin(session, organizations, org)
+    try:
+        await set_link_cancel_at_period_end(
+            session,
+            stripe=billing.require_stripe(),
+            organization_id=org.organization_id,
+            cancel_at_period_end=cancel_at_period_end,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    return await _billing_body(session, org.organization_id)
+
+
+@router.post("/billing/cancel", response_model=LinkBillingBody)
+async def cancel_billing(
+    session: AsyncSession = Depends(get_db_session),
+    org: OrganizationRouteAuthContext = Depends(get_organization_route_auth_context),
+    organizations: OrganizationService = Depends(get_organization_service),
+    billing: BillingService = Depends(get_billing_service),
+) -> LinkBillingBody:
+    """End Link billing with the current period, which is still billed."""
+    return await _set_cancel_at_period_end(session, org, organizations, billing, True)
+
+
+@router.post("/billing/resume", response_model=LinkBillingBody)
+async def resume_billing(
+    session: AsyncSession = Depends(get_db_session),
+    org: OrganizationRouteAuthContext = Depends(get_organization_route_auth_context),
+    organizations: OrganizationService = Depends(get_organization_service),
+    billing: BillingService = Depends(get_billing_service),
+) -> LinkBillingBody:
+    """Keep Link billing past the current period after all."""
+    return await _set_cancel_at_period_end(session, org, organizations, billing, False)

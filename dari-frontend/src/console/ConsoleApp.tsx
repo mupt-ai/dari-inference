@@ -1,5 +1,6 @@
 import { Navigate, Route } from "react-router-dom";
 
+import Billing from "@/console/Billing";
 import {
   ConsoleHome,
   ConsoleShell,
@@ -16,7 +17,8 @@ import { AuthRoutes } from "@/routes/AuthRoutes";
 /**
  * The developer console, for developers building on Dari Link. Each Dari Link
  * app is a project, picked beside the organization: how to connect it, the
- * users who connected, and its settings.
+ * users who connected, and its settings. Billing is the organization's, shown
+ * in each project.
  */
 export default function ConsoleApp() {
   return (
@@ -36,6 +38,7 @@ export default function ConsoleApp() {
             <Route path="users" element={<Users />} />
             <Route path="users/:grantId" element={<UserDetail />} />
             <Route path="settings" element={<ProjectSettings />} />
+            <Route path="billing" element={<Billing />} />
           </Route>
           <Route path="*" element={<Navigate to="/" replace />} />
         </Route>

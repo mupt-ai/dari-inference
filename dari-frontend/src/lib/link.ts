@@ -162,3 +162,56 @@ export async function getLinkConnection(
     `/v1/organizations/${organizationId}/link/connections/${encodeURIComponent(grantId)}`,
   );
 }
+
+// What the organization pays for Dari Link: a price for each user connected
+// to its apps in a month beyond the free ones, however many plans or accounts
+// they connected.
+export type LinkBilling = {
+  price_per_user_usd: string;
+  // The users each month that are not charged for.
+  free_users: number;
+  // Null until the organization adds a card.
+  subscription: {
+    status: string;
+    cancel_at_period_end: boolean;
+    current_period_start: string | null;
+    current_period_end: string | null;
+  } | null;
+  // The users billed for so far: connected at any point since `since`.
+  since: string;
+  users: number;
+  // What those users cost beyond the free ones.
+  estimated_usd: string;
+  // The users of each recent UTC calendar month, oldest first, this one last.
+  months: { month: string; users: number }[];
+};
+
+export async function getLinkBilling(organizationId: string): Promise<LinkBilling> {
+  return apiFetch<LinkBilling>(`/v1/organizations/${organizationId}/link/billing`);
+}
+
+// A Stripe Checkout page that saves a card and starts billing; it returns to
+// `successUrl` once paid, or `cancelUrl` when backed out of.
+export async function startLinkBillingCheckout(
+  organizationId: string,
+  urls: { successUrl: string; cancelUrl: string },
+): Promise<string> {
+  const { checkout_url } = await apiFetch<{ checkout_url: string }>(
+    `/v1/organizations/${organizationId}/link/billing/checkout`,
+    {
+      method: "POST",
+      body: { success_url: urls.successUrl, cancel_url: urls.cancelUrl },
+    },
+  );
+  return checkout_url;
+}
+
+export async function setLinkBillingCanceled(
+  organizationId: string,
+  canceled: boolean,
+): Promise<LinkBilling> {
+  return apiFetch<LinkBilling>(
+    `/v1/organizations/${organizationId}/link/billing/${canceled ? "cancel" : "resume"}`,
+    { method: "POST" },
+  );
+}

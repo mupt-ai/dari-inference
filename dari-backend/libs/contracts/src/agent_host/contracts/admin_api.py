@@ -58,12 +58,33 @@ class AdminOrganizationSearchResponseBody(BaseModel):
     organizations: list[AdminOrganizationSummaryResponseBody]
 
 
+class AdminLinkTermsResponseBody(BaseModel):
+    """What an organization pays for Dari Link: each month's users beyond the
+    free ones, at a price each. None where it has the standard terms."""
+
+    free_users_per_month: int | None
+    price_per_user_usd: Decimal | None
+    standard_free_users_per_month: int
+    standard_price_per_user_usd: Decimal
+
+
 class AdminOrganizationDetailResponseBody(BaseModel):
     """Admin dashboard data scoped to one organization."""
 
     organization: AdminOrganizationSummaryResponseBody
     users: list[AdminUserSummaryResponseBody]
     routers: list[AdminRouterSummaryResponseBody]
+    link_terms: AdminLinkTermsResponseBody
+
+
+class AdminUpdateLinkTermsPayload(BaseModel):
+    """Give an organization its own Dari Link terms; None restores the
+    standard one."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    free_users_per_month: int | None = Field(ge=0)
+    price_per_user_usd: Decimal | None = Field(ge=0, max_digits=12, decimal_places=6)
 
 
 class AdminGrantCreditsPayload(BaseModel):

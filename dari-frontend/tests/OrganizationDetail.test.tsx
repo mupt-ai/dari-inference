@@ -9,6 +9,9 @@ mock.module("@/components/ui/button", () => ({
     <button {...props} />
   ),
 }));
+mock.module("@/components/admin/LinkTermsSection", () => ({
+  LinkTermsSection: () => null,
+}));
 mock.module("@/components/admin/OrganizationStatusBadges", () => ({
   ActiveBadge: () => null,
   DeletedBadge: () => null,
@@ -44,6 +47,12 @@ const detail: AdminOrganizationDetail = {
     },
   ],
   routers: [],
+  link_terms: {
+    free_users_per_month: null,
+    price_per_user_usd: null,
+    standard_free_users_per_month: 100,
+    standard_price_per_user_usd: "0.25",
+  },
 };
 
 test("each organization user row offers Erase User", () => {
@@ -60,6 +69,7 @@ test("each organization user row offers Erase User", () => {
       updatingComplimentaryPro={false}
       onUpdateComplimentaryPro={async () => undefined}
       onEraseUser={() => undefined}
+      onLinkTermsSaved={() => undefined}
     />,
   );
 

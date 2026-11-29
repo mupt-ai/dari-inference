@@ -8,9 +8,11 @@ import {
   X,
 } from "lucide-react";
 
+import { LinkTermsSection } from "@/components/admin/LinkTermsSection";
 import { ActiveBadge, DeletedBadge } from "@/components/admin/OrganizationStatusBadges";
 import { Button } from "@/components/ui/button";
 import type {
+  AdminLinkTerms,
   AdminOrganizationDetail,
   AdminOrganizationSummary,
   AdminRouterSummary,
@@ -30,6 +32,7 @@ export function OrganizationDetail({
   updatingComplimentaryPro,
   onUpdateComplimentaryPro,
   onEraseUser,
+  onLinkTermsSaved,
 }: {
   detail: AdminOrganizationDetail;
   currentOrgId: string;
@@ -48,6 +51,7 @@ export function OrganizationDetail({
     enabled: boolean,
   ) => Promise<void>;
   onEraseUser: (user: AdminUserSummary) => void;
+  onLinkTermsSaved: (terms: AdminLinkTerms) => void;
 }) {
   const org = detail.organization;
   const isCurrent = currentOrgId === org.id;
@@ -269,6 +273,13 @@ export function OrganizationDetail({
             }))}
           />
         </section>
+
+        <LinkTermsSection
+          organizationId={org.id}
+          terms={detail.link_terms}
+          disabled={isDeleted}
+          onSaved={onLinkTermsSaved}
+        />
       </div>
     </div>
   );

@@ -25,6 +25,7 @@ import {
   searchAdminOrganizations,
   updateAdminComplimentaryPro,
   updateAdminRouterRetention,
+  type AdminLinkTerms,
   type AdminOrganizationDetail,
   type AdminOrganizationSummary,
   type AdminRouterSummary,
@@ -205,6 +206,19 @@ export function OrganizationAdminPanel({
     }
   };
 
+  const handleLinkTermsSaved = (terms: AdminLinkTerms) => {
+    setError(null);
+    setDetail((current) =>
+      current ? { ...current, link_terms: terms } : current,
+    );
+    const name = detail?.organization.name ?? "the organization";
+    setInfo(
+      terms.free_users_per_month === null && terms.price_per_user_usd === null
+        ? `${name} has the standard Dari Link terms.`
+        : `Saved ${name}'s Dari Link terms.`,
+    );
+  };
+
   const openErase = (user: AdminUserSummary) => {
     setErasingUser(user);
     setEraseEmail("");
@@ -314,6 +328,7 @@ export function OrganizationAdminPanel({
               updatingComplimentaryPro={updatingComplimentaryPro}
               onUpdateComplimentaryPro={updateComplimentaryPro}
               onEraseUser={openErase}
+              onLinkTermsSaved={handleLinkTermsSaved}
             />
           ) : (
             <EmptyState>

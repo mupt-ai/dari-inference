@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import (
@@ -1999,6 +2000,53 @@ class LinkApp(Base):
     # A disabled app is refused consent and tokens; its grants are revoked.
     disabled_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
+    )
+
+
+class LinkBilling(Base):
+    """An organization's Dari Link billing: the Stripe subscription that
+    charges it each month for every user connected to its apps, and any terms
+    a platform admin set for it in place of the standard ones.
+
+    Stripe holds the card and the subscription; this mirrors its state. One
+    row per organization, whose subscription is replaced when the
+    organization subscribes again. A row with only terms has no subscription.
+    """
+
+    __tablename__ = "link_billing"
+
+    organization_id: Mapped[str] = mapped_column(
+        Text,
+        ForeignKey(
+            "organizations.id",
+            name="fk_link_billing_organization_id_organizations",
+            ondelete="RESTRICT",
+        ),
+        primary_key=True,
+    )
+    stripe_subscription_id: Mapped[str | None] = mapped_column(
+        Text, nullable=True, unique=True
+    )
+    # Stripe's subscription status; None until the organization subscribes.
+    status: Mapped[str | None] = mapped_column(Text, nullable=True)
+    cancel_at_period_end: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default=false()
+    )
+    current_period_start: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    current_period_end: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    # Set by a platform admin; None means the standard terms.
+    free_users_per_month: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    price_per_user_usd: Mapped[Decimal | None] = mapped_column(
+        Numeric(12, 6), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
     )
 
 

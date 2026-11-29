@@ -16,6 +16,7 @@ import {
   BookOpen,
   Check,
   ChevronsUpDown,
+  CreditCard,
   House,
   Menu,
   Plus,
@@ -467,6 +468,8 @@ function ConsoleNav({
           { to: base, label: "Overview", icon: House, end: true },
           { to: `${base}/users`, label: "Users", icon: UsersIcon },
           { to: `${base}/settings`, label: "Settings", icon: SettingsIcon },
+          // The organization's, shown in each of its projects.
+          { to: `${base}/billing`, label: "Billing", icon: CreditCard },
         ]
       : [];
   const links = [

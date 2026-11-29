@@ -5,8 +5,9 @@ Link's storage is the routing service's, which reads and writes Postgres.
 """
 
 from datetime import date, datetime
+from decimal import Decimal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import AnyHttpUrl, BaseModel, ConfigDict, Field
 
 
 _ID = Field(min_length=1, max_length=255)
@@ -163,3 +164,50 @@ class LinkConnectionDetailBody(LinkConnectionBody):
     # The most tokens the user lets the app use per rolling window.
     budget: list[LinkBudgetWindowBody] | None
     usage: LinkUsageBody
+
+
+# Billing: the organization pays each month for every user connected to its
+# apps, counted once however many plans or accounts they connected.
+
+
+class LinkBillingSubscriptionBody(BaseModel):
+    # Stripe's subscription status, such as "active" or "past_due".
+    status: str
+    cancel_at_period_end: bool
+    current_period_start: datetime | None
+    current_period_end: datetime | None
+
+
+class LinkBillingMonthBody(BaseModel):
+    # The UTC calendar month, as its first day.
+    month: date
+    users: int
+
+
+class LinkBillingBody(BaseModel):
+    price_per_user_usd: Decimal
+    # The users each month that are not charged for.
+    free_users: int
+    # None until the organization adds a card.
+    subscription: LinkBillingSubscriptionBody | None
+    # The users billed for so far: those connected at any point since
+    # ``since``, the period's start, or the month's when not subscribed.
+    since: datetime
+    users: int
+    # What those users cost beyond the free ones.
+    estimated_usd: Decimal
+    # The users of each recent UTC calendar month, oldest first, this one last.
+    months: list[LinkBillingMonthBody]
+
+
+class LinkBillingCheckoutPayload(BaseModel):
+    """Where Stripe Checkout returns the admin, paid or not."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    success_url: AnyHttpUrl
+    cancel_url: AnyHttpUrl
+
+
+class LinkBillingCheckoutBody(BaseModel):
+    checkout_url: str

@@ -1160,6 +1160,19 @@ test("Dari Link: a developer creates a project in the console", async ({ page, r
   await page.getByRole("link", { name: "Users" }).click();
   await expect(page.getByText("No Users Yet")).toBeVisible();
   await page.screenshot({ path: "browser-test-results/dari-link-console.png", fullPage: true });
+
+  // Billing is the organization's, shown in the project: nobody connected,
+  // no card yet.
+  await page.getByRole("link", { name: "Billing" }).click();
+  await expect(page).toHaveURL(/\/projects\/lnk_[^/]+\/billing$/);
+  await expect(page.getByRole("heading", { name: "Billing" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "This Month" })).toBeVisible();
+  await expect(page.getByText("0 of 100 free users")).toBeVisible();
+  await expect(page.getByText("$0.25 per user a month")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Users By Month" })).toBeVisible();
+  await expect(page.getByText("No Card On File")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Users" })).toBeVisible();
+  await page.screenshot({ path: "browser-test-results/dari-link-billing.png", fullPage: true });
 });
 
 async function createSession(

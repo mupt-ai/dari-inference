@@ -40,10 +40,20 @@ export type AdminOrganizationSearch = {
   organizations: AdminOrganizationSummary[];
 };
 
+// What the organization pays for Dari Link; null where it has the standard
+// terms.
+export type AdminLinkTerms = {
+  free_users_per_month: number | null;
+  price_per_user_usd: string | null;
+  standard_free_users_per_month: number;
+  standard_price_per_user_usd: string;
+};
+
 export type AdminOrganizationDetail = {
   organization: AdminOrganizationSummary;
   users: AdminUserSummary[];
   routers: AdminRouterSummary[];
+  link_terms: AdminLinkTerms;
 };
 
 export type AdminCreditGrant = {
@@ -113,6 +123,22 @@ export async function updateAdminComplimentaryPro(
     )}/complimentary-pro`,
     {
       method: "PATCH",
+      body: params,
+    },
+  );
+}
+
+export async function updateAdminLinkTerms(
+  organizationId: string,
+  params: {
+    free_users_per_month: number | null;
+    price_per_user_usd: string | null;
+  },
+): Promise<AdminLinkTerms> {
+  return apiFetch<AdminLinkTerms>(
+    `/v1/admin/organizations/${encodeURIComponent(organizationId)}/link-terms`,
+    {
+      method: "PUT",
       body: params,
     },
   );

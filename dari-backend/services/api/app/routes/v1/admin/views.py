@@ -10,19 +10,27 @@ from agent_host.application import (
     BillingService,
     UserErasureService,
 )
+from agent_host.application.constants import (
+    LINK_FREE_USERS_PER_MONTH,
+    LINK_USER_MONTHLY_USD,
+)
+from agent_host.application.link_billing import set_link_terms
 from agent_host.contracts import (
     AdminCreditGrantResponseBody,
     AdminEraseUserPayload,
     AdminEraseUserResponseBody,
     AdminGrantCreditsPayload,
+    AdminLinkTermsResponseBody,
     AdminOrganizationDetailResponseBody,
     AdminOrganizationSearchResponseBody,
     AdminOrganizationSummaryResponseBody,
     AdminRouterSummaryResponseBody,
     AdminUpdateComplimentaryProPayload,
+    AdminUpdateLinkTermsPayload,
     AdminUpdateRouterRetentionPayload,
     AdminUserSummaryResponseBody,
 )
+from agent_host.db import LinkBilling
 from app.dependencies import (
     get_admin_service,
     get_admin_user_id,
@@ -92,7 +100,41 @@ async def get_admin_organization_detail(
             AdminRouterSummaryResponseBody.model_validate(router, from_attributes=True)
             for router in detail.routers
         ],
+        link_terms=_link_terms_body(await session.get(LinkBilling, organization_id)),
     )
+
+
+def _link_terms_body(billing: LinkBilling | None) -> AdminLinkTermsResponseBody:
+    return AdminLinkTermsResponseBody(
+        free_users_per_month=billing.free_users_per_month if billing else None,
+        price_per_user_usd=billing.price_per_user_usd if billing else None,
+        standard_free_users_per_month=LINK_FREE_USERS_PER_MONTH,
+        standard_price_per_user_usd=LINK_USER_MONTHLY_USD,
+    )
+
+
+@router.put(
+    "/organizations/{organization_id}/link-terms",
+    response_model=AdminLinkTermsResponseBody,
+)
+async def update_admin_link_terms(
+    organization_id: str,
+    payload: AdminUpdateLinkTermsPayload,
+    _admin_user_id: str = Depends(get_admin_user_id),
+    session: AsyncSession = Depends(get_db_session),
+) -> AdminLinkTermsResponseBody:
+    """Give one organization its own Dari Link terms, such as more free
+    users or another price, or restore the standard ones."""
+    try:
+        billing = await set_link_terms(
+            session,
+            organization_id=organization_id,
+            free_users_per_month=payload.free_users_per_month,
+            price_per_user_usd=payload.price_per_user_usd,
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return _link_terms_body(billing)
 
 
 @router.patch(

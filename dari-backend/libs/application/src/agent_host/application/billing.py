@@ -19,6 +19,7 @@ from agent_host.db import (
 )
 from agent_host.domain import generate_prefixed_id
 
+from .link_billing import handle_link_event, link_metadata
 from .constants import (
     MONTHLY_SUBSCRIPTION_CREDIT_USD,
     PRO_BILLING_SUBSCRIPTION_STATUSES,
@@ -75,7 +76,7 @@ class BillingService:
         organization_id: str,
         amount_usd: Decimal,
     ) -> CreatedCheckoutSession:
-        client = self._require_stripe()
+        client = self.require_stripe()
         if self._web_app_url is None:
             raise RuntimeError("DARI_WEB_APP_URL is required for Stripe Checkout.")
         normalized_amount = normalize_credit_purchase_amount(amount_usd)
@@ -95,7 +96,7 @@ class BillingService:
         *,
         organization_id: str,
     ) -> CreatedCheckoutSession:
-        client = self._require_stripe()
+        client = self.require_stripe()
         if self._web_app_url is None:
             raise RuntimeError("DARI_WEB_APP_URL is required for Stripe Checkout.")
         if self._monthly_subscription_price_id is None:
@@ -129,7 +130,7 @@ class BillingService:
         keeps issuing invoices, so credits arrive through the same webhook as
         paid Pro.
         """
-        client = self._require_stripe()
+        client = self.require_stripe()
         if self._monthly_subscription_price_id is None:
             raise RuntimeError(
                 "STRIPE_MONTHLY_SUBSCRIPTION_PRICE_ID is required for complimentary Pro."
@@ -171,7 +172,7 @@ class BillingService:
         organization_id: str,
     ) -> StripeSubscription:
         """Take complimentary Pro away; a card-backed subscription resumes charging."""
-        client = self._require_stripe()
+        client = self.require_stripe()
         if not await _billable_organization_exists(
             session, organization_id=organization_id
         ):
@@ -196,7 +197,7 @@ class BillingService:
         *,
         organization_id: str,
     ) -> StripeSubscription:
-        client = self._require_stripe()
+        client = self.require_stripe()
         current = await self._find_subscription(
             session, organization_id=organization_id
         )
@@ -217,7 +218,7 @@ class BillingService:
         *,
         organization_id: str,
     ) -> StripeSubscription:
-        client = self._require_stripe()
+        client = self.require_stripe()
         current = await self._find_subscription(
             session, organization_id=organization_id
         )
@@ -255,14 +256,14 @@ class BillingService:
         if comp is None or comp.cancel_at_period_end:
             return
         ended = await asyncio.to_thread(
-            self._require_stripe().cancel_subscription,
+            self.require_stripe().cancel_subscription,
             subscription_id=comp.provider_subscription_id,
         )
         await _record_subscription(
             session, organization_id=organization_id, subscription=ended
         )
 
-    def _require_stripe(self) -> StripeCheckoutClient:
+    def require_stripe(self) -> StripeCheckoutClient:
         if self._stripe_client is None:
             raise RuntimeError("Stripe billing is not configured.")
         return self._stripe_client
@@ -286,7 +287,7 @@ class BillingService:
                 complimentary=row.complimentary,
             )
         found = await asyncio.to_thread(
-            self._require_stripe().find_active_subscription_for_organization,
+            self.require_stripe().find_active_subscription_for_organization,
             organization_id=organization_id,
         )
         if found is not None:
@@ -302,11 +303,21 @@ class BillingService:
         payload: bytes,
         signature: str,
     ) -> bool:
-        event = self._require_stripe().parse_webhook_event(
+        event = self.require_stripe().parse_webhook_event(
             payload=payload,
             signature=signature,
         )
         event_type = event.get("type")
+        obj = event.get("data", {}).get("object")
+        metadata = link_metadata(obj)
+        if metadata is not None and isinstance(event_type, str):
+            return await handle_link_event(
+                session,
+                stripe=self.require_stripe(),
+                event_type=event_type,
+                obj=obj,
+                metadata=metadata,
+            )
         if event_type == "checkout.session.completed":
             return await self._handle_checkout_session_completed(session, event)
         if event_type == "invoice.paid":
