@@ -876,6 +876,60 @@ test("filters conversations and opens conversation detail", async ({
   await expect(focusedContinuation).toHaveAttribute("aria-expanded", "false");
 });
 
+test("the activity chart's series are models or thinking levels, never both", async ({ page, request }) => {
+  const session = await createSession(request, "activity-series");
+  const user = await bootstrapUser(request, session.access_token);
+  const organizationId = user.organizations[0]?.id;
+  if (!organizationId) throw new Error("Bootstrapped user has no organization.");
+  const router = await createRouterFixture(request, session.access_token, organizationId);
+  await ingestConversation(organizationId, router.id, "browser-series-session");
+  await signIn(page, session, { expectOnboarding: false });
+
+  await page.goto("/activity");
+  await expect(page.getByRole("heading", { name: "Model Mix" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Hide openai/gpt-5.6-sol" })).toBeVisible();
+  await page.getByRole("button", { name: "Thinking Level", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Thinking Level Mix" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Hide No Thinking Level" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Hide openai/gpt-5.6-sol" })).toHaveCount(0);
+
+  // Another tab over the same filters shows its own data, not what this one remembered.
+  await page.getByRole("link", { name: "Models & Routing" }).click();
+  await expect(page.getByRole("heading", { name: "Provider & Model Allocation" })).toBeVisible();
+});
+
+test("returning to an Activity tab shows what it last loaded while it refreshes", async ({
+  page,
+  request,
+}) => {
+  const session = await createSession(request, "activity-tabs");
+  const user = await bootstrapUser(request, session.access_token);
+  const organizationId = user.organizations[0]?.id;
+  if (!organizationId) throw new Error("Bootstrapped user has no organization.");
+  const router = await createRouterFixture(request, session.access_token, organizationId);
+  await ingestConversation(organizationId, router.id, "browser-tabs-session");
+  await signIn(page, session, { expectOnboarding: false });
+
+  await page.goto("/activity/conversations");
+  const listed = page.getByRole("button", { name: "Open Agent Session browser-tabs-session" });
+  await expect(listed).toBeVisible();
+  await page.getByRole("link", { name: "Models & Routing" }).click();
+  await expect(listed).toHaveCount(0);
+
+  // Hold the list's refresh: the remembered page shows anyway.
+  let releaseList = () => {};
+  const listHeld = new Promise<void>((resolve) => {
+    releaseList = resolve;
+  });
+  await page.route(/\/routing\/activity\/conversations\?/, async (route) => {
+    await listHeld;
+    await route.continue();
+  });
+  await page.getByRole("link", { name: "Agent Sessions" }).click();
+  await expect(listed).toBeVisible();
+  releaseList();
+});
+
 test("jumps between correlated tool calls and results", async ({
   page,
   request,
@@ -1078,6 +1132,15 @@ test("agent sessions separate main, individual agents and background query lists
     await expect(page.getByRole("heading", { name: "Context Runs" })).toHaveCount(0);
     await expect(page.getByText("1 of 1 Queries Loaded")).toBeVisible();
   }
+  // A tab opened before shows again without loading, and the session's
+  // header stays up while a tab loads.
+  detailRequests.length = 0;
+  await page.getByRole("button", { name: /^Main 1$/ }).click();
+  await expect(page.getByRole("heading", { name: "Conversation Timeline" })).toBeVisible();
+  await page.getByRole("button", { name: /^Auxiliary 1$/ }).click();
+  await expect(page.getByText("1 of 1 Queries Loaded")).toBeVisible();
+  expect(detailRequests).toHaveLength(0);
+  await expect(page.getByLabel("Loading Conversation")).toHaveCount(0);
 });
 
 test("links agent sessions to the pull request they worked on", async ({ page, request }) => {

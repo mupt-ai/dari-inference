@@ -1,6 +1,11 @@
 import type { RoutingActivitySeriesPoint } from "@/lib/routingActivity";
-import { routeLabel } from "../../lib/reasoning";
+import {
+  compareThinkingLevels,
+  thinkingLevelLabel,
+  type ReasoningEffort,
+} from "../../lib/reasoning";
 import { sum } from "./activityMetrics";
+import { modelColorMap, thinkingLevelColor } from "./modelColors";
 
 export type ActivityMetric = "messages" | "tokens" | "spend";
 
@@ -9,6 +14,16 @@ export const activityMetricLabels: Record<ActivityMetric, string> = {
   tokens: "Tokens",
   spend: "Provider Spend",
 };
+
+/** What a chart's series are: one per model, or one per thinking level. */
+export type ActivityGroupBy = "model" | "thinking";
+
+export const activityGroupByLabels: Record<ActivityGroupBy, string> = {
+  model: "Model",
+  thinking: "Thinking Level",
+};
+
+export const NO_THINKING_LEVEL_LABEL = "No Thinking Level";
 
 export function activityMetricValue(
   points: RoutingActivitySeriesPoint[],
@@ -26,31 +41,60 @@ export function activityMetricValue(
   return priced.length > 0 ? sum(priced) : null;
 }
 
-export function seriesRouteLabel(point: RoutingActivitySeriesPoint): string {
-  return routeLabel(point.model, point.thinking_level);
+/** The series a point belongs to. */
+export function seriesGroupLabel(
+  point: RoutingActivitySeriesPoint,
+  groupBy: ActivityGroupBy,
+): string {
+  if (groupBy === "model") return point.model;
+  return point.thinking_level === null
+    ? NO_THINKING_LEVEL_LABEL
+    : thinkingLevelLabel(point.thinking_level);
 }
 
-export function activityModelMixRows(
+/**
+ * One row per series, with its color. Models rank by model steps; thinking
+ * levels run from the highest down, each always in the same color, with the
+ * steps that have none last.
+ */
+export function activityMixRows(
   series: RoutingActivitySeriesPoint[],
   metric: ActivityMetric,
-): Array<{ label: string; value: number }> {
-  const pointsByModel = new Map<string, RoutingActivitySeriesPoint[]>();
-  const modelSteps = new Map<string, number>();
-
+  groupBy: ActivityGroupBy,
+): Array<{ label: string; value: number; color: string }> {
+  const groups = new Map<
+    string,
+    {
+      points: RoutingActivitySeriesPoint[];
+      modelSteps: number;
+      thinkingLevel: ReasoningEffort | null;
+    }
+  >();
   for (const point of series) {
-    const label = seriesRouteLabel(point);
-    const modelPoints = pointsByModel.get(label) ?? [];
-    modelPoints.push(point);
-    pointsByModel.set(label, modelPoints);
-    modelSteps.set(label, (modelSteps.get(label) ?? 0) + point.model_steps);
+    const label = seriesGroupLabel(point, groupBy);
+    const group = groups.get(label) ?? {
+      points: [],
+      modelSteps: 0,
+      thinkingLevel: point.thinking_level,
+    };
+    group.points.push(point);
+    group.modelSteps += point.model_steps;
+    groups.set(label, group);
   }
 
-  return Array.from(pointsByModel, ([label, points]) => ({
-    label,
-    value: activityMetricValue(points, metric) ?? 0,
-  })).sort(
-    (left, right) =>
-      (modelSteps.get(right.label) ?? 0) - (modelSteps.get(left.label) ?? 0) ||
-      left.label.localeCompare(right.label),
+  const ranked = [...groups].sort(([leftLabel, left], [rightLabel, right]) =>
+    groupBy === "thinking"
+      ? compareThinkingLevels(right.thinkingLevel, left.thinkingLevel)
+      : right.modelSteps - left.modelSteps ||
+        leftLabel.localeCompare(rightLabel),
   );
+  const modelColors = modelColorMap(ranked.map(([label]) => label));
+  return ranked.map(([label, group]) => ({
+    label,
+    value: activityMetricValue(group.points, metric) ?? 0,
+    color:
+      groupBy === "thinking"
+        ? thinkingLevelColor(group.thinkingLevel)
+        : (modelColors.get(label) ?? ""),
+  }));
 }

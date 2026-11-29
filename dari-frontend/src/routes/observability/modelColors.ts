@@ -1,4 +1,4 @@
-import type { ReasoningEffort } from "@/lib/reasoning";
+import { REASONING_EFFORTS, type ReasoningEffort } from "../../lib/reasoning";
 
 const palette = [
   "var(--chart-1)",
@@ -36,6 +36,12 @@ export function modelColorMap(models: readonly string[]): Map<string, string> {
     colorIndex += 1;
   }
   return colors;
+}
+
+/** A thinking level's color in every chart: the palette, from the highest level down. */
+export function thinkingLevelColor(level: ReasoningEffort | null): string {
+  if (level === null) return OTHER_MODELS_COLOR;
+  return palette[REASONING_EFFORTS.length - 1 - REASONING_EFFORTS.indexOf(level)];
 }
 
 export function modelRouteKey(

@@ -28,6 +28,7 @@ export default function ActivityOverviewPage() {
   } = useActivityOutletContext();
   const overviewScopeKey = activityFilterScopeKey(organizationId, filters);
   const overview = useScopedActivityResource<RoutingActivityOverview>(
+    "overview",
     overviewScopeKey,
   );
 

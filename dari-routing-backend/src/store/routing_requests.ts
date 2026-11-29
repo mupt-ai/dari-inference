@@ -475,6 +475,12 @@ function usageColumns(prefix: "selector" | "provider", usage: UsageReport | null
   };
 }
 
+function selectedReasoningEffort(details: unknown): string | null {
+  if (details === null || typeof details !== "object" || Array.isArray(details)) return null;
+  const effort = (details as Record<string, unknown>).selected_reasoning_effort;
+  return typeof effort === "string" ? effort : null;
+}
+
 /** `build_request_row`: the bounded `routing_requests` row. */
 function requestRow(
   report: RoutingRequestReport,
@@ -517,6 +523,9 @@ function requestRow(
     model_switched: args.modelSwitched,
     selected_model: clipOptionalString(report.selectedModel, MODEL_NAME_MAX_CHARS),
     selected_provider: report.selectedProvider,
+    // Its own column, so Activity's aggregates read it from an index instead
+    // of every row's decision_details.
+    selected_reasoning_effort: selectedReasoningEffort(report.decisionDetails),
     provider_key_source: report.providerKeySource,
     blob_bucket: wroteBlobs ? args.bucket : null,
     request_blob_key: args.blobKeys.client_request,

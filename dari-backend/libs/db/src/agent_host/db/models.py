@@ -1494,6 +1494,35 @@ class RoutingSessionPin(Base):
     )
 
 
+ACTIVITY_INDEX_COLUMNS = [
+    "id",
+    "source_protocol",
+    "router_id",
+    "api_key_id",
+    "attributed_user_id",
+    "agent_session_id",
+    "conversation_id",
+    "selected_model",
+    "selected_reasoning_effort",
+    "selected_provider",
+    "provider_key_source",
+    "status",
+    "request_kind",
+    "model_switched",
+    "prefix_warm_tokens",
+    "provider_input_tokens",
+    "provider_cache_read_tokens",
+    "provider_cache_write_tokens",
+    "provider_output_tokens",
+    "provider_total_tokens",
+    "provider_total_cost_usd",
+    "provider_pricing_known",
+    "provider_latency_ms",
+    "benchmark_model_id",
+    "benchmark_replay_cost_usd",
+]
+
+
 class RoutingRequest(Base):
     """One inference request served by the routing runtime.
 
@@ -1550,6 +1579,24 @@ class RoutingRequest(Base):
         ),
         Index("ix_routing_requests_conversation_id", "conversation_id"),
         Index("ix_routing_requests_agent_session_id", "agent_session_id"),
+        # Activity's aggregates read only this index (an index-only scan),
+        # never the wide rows. Every column they group, filter, or sum is in
+        # it; a query that needs one more column reads the heap again.
+        Index(
+            "ix_routing_requests_activity",
+            "organization_id",
+            "received_at",
+            postgresql_include=ACTIVITY_INDEX_COLUMNS,
+        ),
+        # Activity's conversation key, for a conversation's steps in any range.
+        Index(
+            "ix_routing_requests_conversation_key",
+            "organization_id",
+            text(
+                "coalesce(nullif(agent_session_id, ''), nullif(conversation_id, ''), id)"
+            ),
+            "received_at",
+        ),
     )
 
     id: Mapped[str] = mapped_column(Text, primary_key=True)
@@ -1648,6 +1695,9 @@ class RoutingRequest(Base):
         server_default=text("false"),
     )
     selected_provider: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # decision_details' selected_reasoning_effort: the thinking level that
+    # served the step, as a column Activity's index can carry.
+    selected_reasoning_effort: Mapped[str | None] = mapped_column(Text, nullable=True)
     provider_key_source: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     # Internal object-store locations for stored payloads; all NULL for ZDR

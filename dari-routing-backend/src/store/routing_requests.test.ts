@@ -96,7 +96,7 @@ describeWithDatabase("routing request log", () => {
         reason: "Cheapest capable model.",
         output_text: "anthropic/claude",
       },
-      decision_details: { decision_source: "selector" },
+      decision_details: { decision_source: "selector", selected_reasoning_effort: "high" },
       provider_call: { stop_reason: "stop", usage: { input_tokens: 10, output_tokens: 5, pricing_known: false } },
       tool_skill_events: [
         { event_type: "tool_call", capability_id: "tool:bash", observed_name: "bash", evidence_source: "model_tool_call", ordinal: 0 },
@@ -155,7 +155,9 @@ describeWithDatabase("routing request log", () => {
 
     const { requests, fees, children } = await rowsFor(payload.request_id);
     expect(requests).toHaveLength(1);
-    expect(requests[0]).toMatchObject({ id, router_id: seed.routerId, conversation_id: "conv-1", zdr: false });
+    expect(requests[0]).toMatchObject({
+      id, router_id: seed.routerId, conversation_id: "conv-1", zdr: false, selected_reasoning_effort: "high",
+    });
     expect(fees).toHaveLength(1);
     expect(fees[0]).toMatchObject({ provider: "dari", managed: true, total_cost_usd: "0.0100000000" });
     expect(children).toBe(3);

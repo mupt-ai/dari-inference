@@ -98,9 +98,13 @@ export function PeopleKeysView({
     comparisonPersonIds,
   ]);
   const identityResource =
-    useScopedActivityResource<RoutingActivityPeopleKeys>(identityPageScopeKey);
+    useScopedActivityResource<RoutingActivityPeopleKeys>(
+      "people-identities",
+      identityPageScopeKey,
+    );
   const peopleSeriesResource =
     useScopedActivityResource<RoutingActivityPeopleSeries>(
+      "people-series",
       peopleSeriesScopeKey,
     );
   const identityPage = identityResource.data;

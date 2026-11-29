@@ -43,6 +43,21 @@ import {
 
 type ReturnLocationState = { returnTo?: string } | null;
 
+/** What one stream of the session has loaded so far. */
+type StreamPage = {
+  filteredSteps: number;
+  contextRuns: RoutingContextRunSummary[];
+  steps: RoutingConversationStep[];
+  toolExchanges: RoutingToolExchange[];
+  toolExchangesTruncated: boolean;
+  hasMore: boolean;
+  nextOffset: number | null;
+};
+
+function streamKey(requestClass: AgentRequestClass | undefined, agentId: string | undefined): string {
+  return JSON.stringify([requestClass ?? null, agentId ?? null]);
+}
+
 export default function ConversationDetailPage() {
   const ctx = useOutletContext<AppContext>();
   const { conversationRef } = useParams<{ conversationRef: string }>();
@@ -81,28 +96,36 @@ function ConversationDetailContent({
   const [conversation, setConversation] =
     useState<RoutingConversationDetail["conversation"] | null>(null);
   const [commits, setCommits] = useState<ConversationCommit[]>([]);
-  const [contextRuns, setContextRuns] = useState<RoutingContextRunSummary[]>([]);
   const [streams, setStreams] = useState<RoutingConversationStream[]>([]);
   const [requestClass, setRequestClass] = useState<AgentRequestClass | undefined>();
   const [agentId, setAgentId] = useState<string | undefined>();
-  const [filteredSteps, setFilteredSteps] = useState(0);
-  const [steps, setSteps] = useState<RoutingConversationStep[]>([]);
-  const [toolExchanges, setToolExchanges] = useState<RoutingToolExchange[]>([]);
-  const [toolExchangesTruncated, setToolExchangesTruncated] = useState(false);
-  const [hasMore, setHasMore] = useState(false);
-  const [nextOffset, setNextOffset] = useState<number | null>(null);
-  const [loading, setLoading] = useState(true);
+  // The shown stream's page; null while its first page loads. Every stream
+  // opened so far keeps its page, so returning to one shows it at once, with
+  // the older pages it had loaded, instead of loading it again.
+  const [page, setPage] = useState<StreamPage | null>(null);
+  const pagesRef = useRef(new Map<string, StreamPage>());
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loadMoreError, setLoadMoreError] = useState<string | null>(null);
-  // Monotonic request id so an in-flight older-page fetch can't clobber a
-  // newer reload of the same conversation.
-  const requestIdRef = useRef(0);
 
   // Resolve a deep link inside its authorized session before loading pages.
   // Correlation navigation within the current stream must not reset pagination.
   const streamStateRef = useRef({ requestClass, agentId });
   streamStateRef.current = { requestClass, agentId };
+  // Show a stream, with the page it already loaded if it has one, in one
+  // render: the previous stream's steps never show under the new one.
+  const showStream = useCallback((value: AgentRequestClass, id: string | undefined) => {
+    // At once, not at the next render: a response that lands in between
+    // must already see which stream is shown.
+    streamStateRef.current = { requestClass: value, agentId: id };
+    setRequestClass(value);
+    setAgentId(id);
+    setPage(pagesRef.current.get(streamKey(value, id)) ?? null);
+  }, []);
+  const isShown = useCallback((key: string) => {
+    const current = streamStateRef.current;
+    return streamKey(current.requestClass, current.agentId) === key;
+  }, []);
   const [resolvedFocusStepId, setResolvedFocusStepId] = useState<string>();
   useEffect(() => {
     const controller = new AbortController();
@@ -116,32 +139,27 @@ function ConversationDetailContent({
     }).then((detail) => {
       if (controller.signal.aborted) return;
       const initial = detail.streams.find((stream) => stream.request_class === "main") ?? detail.streams[0];
-      setRequestClass(detail.focused_request_class ?? initial?.request_class ?? "unknown");
-      setAgentId(focusStepId ? detail.focused_agent_id ?? undefined : initial?.agent_id ?? undefined);
+      showStream(
+        detail.focused_request_class ?? initial?.request_class ?? "unknown",
+        focusStepId ? detail.focused_agent_id ?? undefined : initial?.agent_id ?? undefined,
+      );
       setResolvedFocusStepId(focusStepId);
     }).catch((requestError: unknown) => {
       if (!controller.signal.aborted && !isAbort(requestError)) {
         setError(errorMessage(requestError));
-        setLoading(false);
       }
     });
     return () => controller.abort();
-  }, [conversationRef, organizationId, focusStepId]);
+  }, [conversationRef, organizationId, focusStepId, showStream]);
 
   useEffect(() => {
     if (requestClass === undefined) return;
-    const controller = new AbortController();
-    const requestId = ++requestIdRef.current;
-    setLoading(true);
+    const key = streamKey(requestClass, agentId);
     setLoadingMore(false);
     setError(null);
     setLoadMoreError(null);
-    setContextRuns([]);
-    setSteps([]);
-    setToolExchanges([]);
-    setToolExchangesTruncated(false);
-    setHasMore(false);
-    setNextOffset(null);
+    if (pagesRef.current.has(key)) return;
+    const controller = new AbortController();
     void getRoutingConversation(organizationId, conversationRef, {
       limit: CONVERSATION_DETAIL_FETCH_LIMIT,
       offset: 0,
@@ -150,64 +168,76 @@ function ConversationDetailContent({
       agentId,
     })
       .then((detail) => {
-        if (requestId !== requestIdRef.current) return;
+        if (controller.signal.aborted) return;
+        const loaded: StreamPage = {
+          filteredSteps: detail.filtered_model_steps,
+          contextRuns: detail.context_runs,
+          steps: detail.steps,
+          toolExchanges: detail.tool_exchanges,
+          toolExchangesTruncated: detail.tool_exchanges_truncated,
+          hasMore: detail.has_more,
+          nextOffset: detail.next_offset,
+        };
+        pagesRef.current.set(key, loaded);
         setConversation(detail.conversation);
         setCommits(detail.commits);
         setStreams(detail.streams);
-        setFilteredSteps(detail.filtered_model_steps);
-        setContextRuns(detail.context_runs);
-        setSteps(detail.steps);
-        setToolExchanges(detail.tool_exchanges);
-        setToolExchangesTruncated(detail.tool_exchanges_truncated);
-        setHasMore(detail.has_more);
-        setNextOffset(detail.next_offset);
+        // The stream may have been left before this effect was cleaned up:
+        // its page is kept for the return, and the shown stream's stays.
+        if (isShown(key)) setPage(loaded);
       })
       .catch((requestError: unknown) => {
-        if (isAbort(requestError)) return;
-        if (requestId !== requestIdRef.current) return;
+        if (controller.signal.aborted || isAbort(requestError)) return;
         setError(errorMessage(requestError));
-      })
-      .finally(() => {
-        if (requestId === requestIdRef.current) setLoading(false);
       });
     return () => controller.abort();
-  }, [conversationRef, organizationId, requestClass, agentId]);
+  }, [conversationRef, organizationId, requestClass, agentId, isShown]);
 
   const loadMore = useCallback(async () => {
-    if (!hasMore || nextOffset === null || loadingMore) return;
-    const controller = new AbortController();
-    const requestId = requestIdRef.current;
+    if (page === null || !page.hasMore || page.nextOffset === null || loadingMore) return;
+    const key = streamKey(requestClass, agentId);
+    // The stream may no longer be the shown one when its older page arrives:
+    // the page still joins that stream's steps, and only the shown stream's
+    // state changes.
+    const shown = () => isShown(key);
+    const offset = page.nextOffset;
     setLoadingMore(true);
     setLoadMoreError(null);
     try {
       const detail = await getRoutingConversation(organizationId, conversationRef, {
         limit: CONVERSATION_DETAIL_FETCH_LIMIT,
-        offset: nextOffset,
-        signal: controller.signal,
+        offset,
         requestClass,
         agentId,
       });
-      if (requestId !== requestIdRef.current) return;
+      const current = pagesRef.current.get(key);
+      // Leaving a stream and returning to it can ask for the same older page
+      // twice; only the first answer for an offset joins the steps.
+      if (current === undefined || current.nextOffset !== offset) return;
       // The returned page is chronological (oldest -> newest within the page)
       // and is strictly older than every already-loaded step, so it prepends.
-      setFilteredSteps(detail.filtered_model_steps);
-      setSteps((current) => [...detail.steps, ...current]);
-      setToolExchanges((current) =>
-        mergeToolExchanges(detail.tool_exchanges, current),
-      );
-      setToolExchangesTruncated(
-        (current) => current || detail.tool_exchanges_truncated,
-      );
-      setHasMore(detail.has_more);
-      setNextOffset(detail.next_offset);
+      const merged: StreamPage = {
+        filteredSteps: detail.filtered_model_steps,
+        contextRuns: current.contextRuns,
+        steps: [...detail.steps, ...current.steps],
+        toolExchanges: mergeToolExchanges(detail.tool_exchanges, current.toolExchanges),
+        toolExchangesTruncated: current.toolExchangesTruncated || detail.tool_exchanges_truncated,
+        hasMore: detail.has_more,
+        nextOffset: detail.next_offset,
+      };
+      pagesRef.current.set(key, merged);
+      if (shown()) setPage(merged);
     } catch (requestError: unknown) {
       if (isAbort(requestError)) return;
-      if (requestId !== requestIdRef.current) return;
-      setLoadMoreError(errorMessage(requestError));
+      if (shown()) setLoadMoreError(errorMessage(requestError));
     } finally {
-      if (requestId === requestIdRef.current) setLoadingMore(false);
+      if (shown()) setLoadingMore(false);
     }
-  }, [conversationRef, hasMore, loadingMore, nextOffset, organizationId, requestClass, agentId]);
+  }, [conversationRef, isShown, loadingMore, organizationId, page, requestClass, agentId]);
+
+  const loading = page === null;
+  const hasMore = page?.hasMore ?? false;
+  const steps = page?.steps ?? [];
 
   // If a deep link targets a step outside the initial page, walk older pages
   // until the step is loaded or the conversation is exhausted. Bounded by the
@@ -245,8 +275,7 @@ function ConversationDetailContent({
   const background = requestClass === "auxiliary" || requestClass === "compaction" || requestClass === "side_reply";
   const changeStream = (value: AgentRequestClass, id?: string) => {
     setFollowFocus(false);
-    setRequestClass(value);
-    setAgentId(id);
+    showStream(value, id);
   };
 
   const state = location.state as ReturnLocationState;
@@ -278,7 +307,7 @@ function ConversationDetailContent({
               description={error}
             />
           </div>
-        ) : loading || !conversation ? (
+        ) : !conversation ? (
           <ConversationDetailSkeleton />
         ) : (
           <>
@@ -291,16 +320,20 @@ function ConversationDetailContent({
               <SessionStreamPicker streams={streams} requestClass={requestClass ?? "unknown"}
                 agentId={agentId} onChange={changeStream} />
             )}
-            {conversation.retention === "zdr" ? null : background ? (
-              <ConversationQueryList steps={steps} totalSteps={filteredSteps}
+            {conversation.retention === "zdr" ? null : page === null ? (
+              <div className="mt-5" aria-label="Loading Steps">
+                <Skeleton className="h-80 w-full" />
+              </div>
+            ) : background ? (
+              <ConversationQueryList steps={steps} totalSteps={page.filteredSteps}
                 hasMore={hasMore} loadingMore={loadingMore} loadMoreError={loadMoreError}
                 onLoadMore={loadMore} focusStepId={activeFocusStepId} />
-            ) : contextRuns.length > 1 ? (
+            ) : page.contextRuns.length > 1 ? (
               <ConversationContextRuns
-                runs={contextRuns}
+                runs={page.contextRuns}
                 steps={steps}
-                toolExchanges={toolExchanges}
-                toolExchangesTruncated={toolExchangesTruncated}
+                toolExchanges={page.toolExchanges}
+                toolExchangesTruncated={page.toolExchangesTruncated}
                 hasMore={hasMore}
                 loadingMore={loadingMore}
                 loadMoreError={loadMoreError}
@@ -313,13 +346,13 @@ function ConversationDetailContent({
                 <ConversationModelRoute
                   steps={steps}
                   routePath={routePath}
-                  totalModelSteps={filteredSteps}
+                  totalModelSteps={page.filteredSteps}
                 />
                 <ConversationTimeline
                   steps={steps}
-                  toolExchanges={toolExchanges}
-                  toolExchangesTruncated={toolExchangesTruncated}
-                  totalSteps={filteredSteps}
+                  toolExchanges={page.toolExchanges}
+                  toolExchangesTruncated={page.toolExchangesTruncated}
+                  totalSteps={page.filteredSteps}
                   hasMore={hasMore}
                   loadingMore={loadingMore}
                   loadMoreError={loadMoreError}

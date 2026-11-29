@@ -39,7 +39,10 @@ export function ModelsRoutingActivity({
   const sourceProtocols = filters.sourceProtocols;
   const activityScopeKey = activityFilterScopeKey(organizationId, filters);
   const activity =
-    useScopedActivityResource<RoutingActivityModels>(activityScopeKey);
+    useScopedActivityResource<RoutingActivityModels>(
+      "models",
+      activityScopeKey,
+    );
 
   useEffect(() => {
     const controller = new AbortController();

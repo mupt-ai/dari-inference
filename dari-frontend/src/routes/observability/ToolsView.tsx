@@ -100,7 +100,10 @@ export function ToolsView({
     requestedSeriesIds,
   ]);
   const activityResource =
-    useScopedActivityResource<RoutingToolSkillActivity>(activityScopeKey);
+    useScopedActivityResource<RoutingToolSkillActivity>(
+      "tool-skill-activity",
+      activityScopeKey,
+    );
   const activity = activityResource.data;
   const inventoryScopeKey = JSON.stringify([
     filterScopeKey,
@@ -111,6 +114,7 @@ export function ToolsView({
   ]);
   const inventoryResource =
     useScopedActivityResource<RoutingToolSkillInventoryPage>(
+      "tool-skill-inventory",
       inventoryScopeKey,
     );
   const inventory = inventoryResource.data;
@@ -121,7 +125,10 @@ export function ToolsView({
     selectedId,
   ]);
   const detailResource =
-    useScopedActivityResource<RoutingToolSkillDetail>(detailScopeKey);
+    useScopedActivityResource<RoutingToolSkillDetail>(
+      "tool-skill-detail",
+      detailScopeKey,
+    );
   const detailTriggerRef = useRef<HTMLButtonElement | null>(null);
 
   const bucketSeconds = activityBucketSeconds(timeRange);

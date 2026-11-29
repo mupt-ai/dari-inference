@@ -22,6 +22,24 @@ export type ActivityResourceUpdate<T> = {
   fail: (error: string) => void;
 };
 
+// The last data each scope loaded, kept across unmounts: returning to an
+// Activity tab shows what it last showed while it refreshes, instead of
+// loading from nothing.
+const MAX_REMEMBERED_SCOPES = 100;
+const remembered = new Map<string, unknown>();
+
+function remember(scopeKey: string, data: unknown): void {
+  remembered.delete(scopeKey);
+  remembered.set(scopeKey, data);
+  if (remembered.size > MAX_REMEMBERED_SCOPES) {
+    remembered.delete(remembered.keys().next().value!);
+  }
+}
+
+function rememberedData<T>(scopeKey: string): T | null {
+  return (remembered.get(scopeKey) as T | undefined) ?? null;
+}
+
 export function activityFilterScopeKey(
   organizationId: string,
   filters: DashboardFilters,
@@ -29,9 +47,16 @@ export function activityFilterScopeKey(
   return `${organizationId}?${activityFilterSearchParams(filters).toString()}`;
 }
 
+/**
+ * One Activity read: `resource` names what is read and `scope` the filters it
+ * is read under. Two reads under the same filters are different resources,
+ * and never see each other's data.
+ */
 export function useScopedActivityResource<T>(
-  scopeKey: string,
+  resource: string,
+  scope: string,
 ): ActivityResource<T> {
+  const scopeKey = `${resource}\n${scope}`;
   const [stored, setStored] = useState<StoredActivityResource<T> | null>(null);
   const committedScopeKey = useRef(scopeKey);
   const activeRequest = useRef<{ scopeKey: string; token: symbol } | null>(
@@ -48,7 +73,10 @@ export function useScopedActivityResource<T>(
     activeRequest.current = { scopeKey, token };
     setStored((current) => ({
       scopeKey,
-      data: current?.scopeKey === scopeKey ? current.data : null,
+      data:
+        current?.scopeKey === scopeKey
+          ? current.data
+          : rememberedData<T>(scopeKey),
       error: null,
       isLoading: true,
     }));
@@ -62,6 +90,7 @@ export function useScopedActivityResource<T>(
       succeed: (data: T) => {
         if (!ownsCurrentRequest()) return;
         activeRequest.current = null;
+        remember(scopeKey, data);
         setStored({ scopeKey, data, error: null, isLoading: false });
       },
       fail: (error: string) => {
@@ -69,7 +98,10 @@ export function useScopedActivityResource<T>(
         activeRequest.current = null;
         setStored((current) => ({
           scopeKey,
-          data: current?.scopeKey === scopeKey ? current.data : null,
+          data:
+            current?.scopeKey === scopeKey
+              ? current.data
+              : rememberedData<T>(scopeKey),
           error,
           isLoading: false,
         }));
@@ -80,7 +112,7 @@ export function useScopedActivityResource<T>(
   const current =
     stored?.scopeKey === scopeKey
       ? stored
-      : { data: null, error: null, isLoading: true };
+      : { data: rememberedData<T>(scopeKey), error: null, isLoading: true };
 
   return {
     data: current.data,

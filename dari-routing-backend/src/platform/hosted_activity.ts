@@ -46,6 +46,11 @@ export function hostedActivity(env: Env = process.env, deps: HostedActivityDeps 
     connection: {
       statement_timeout: String(STATEMENT_TIMEOUT_MS),
       default_transaction_read_only: "on",
+      // Compiling a read costs more than the read saves: these scan a few
+      // hundred thousand index entries, where JIT's setup is tens of ms.
+      jit: "off",
+      // Room to hash a week of steps into groups instead of sorting them on disk.
+      work_mem: "64MB",
     },
   });
   const db = deps.db ?? sharedRoutingDb;

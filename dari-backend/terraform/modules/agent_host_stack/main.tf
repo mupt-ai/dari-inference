@@ -958,8 +958,9 @@ resource "google_cloud_run_v2_job" "db_migrate" {
   template {
     template {
       service_account = google_service_account.worker.email
-      timeout         = "600s"
-      max_retries     = 0
+      # Room for a migration that rewrites a column across routing_requests.
+      timeout     = "1800s"
+      max_retries = 0
 
       vpc_access {
         connector = google_vpc_access_connector.main.id

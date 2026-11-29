@@ -95,6 +95,7 @@ export function useActivityFilters(
   ]);
   const filterOptionsResource =
     useScopedActivityResource<RoutingActivityFilterOptions>(
+      "filter-options",
       filterOptionsScopeKey,
     );
   const refreshScopeKey = JSON.stringify([

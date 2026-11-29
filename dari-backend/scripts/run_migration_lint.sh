@@ -87,7 +87,9 @@ buffer = io.StringIO()
 context = MigrationContext.configure(
     dialect_name="postgresql", opts={"as_sql": True, "output_buffer": buffer}
 )
-with Operations.context(context):
+# Inside the transaction Alembic runs it in, so an autocommit block (for
+# CREATE INDEX CONCURRENTLY) renders as the COMMIT and BEGIN around it.
+with Operations.context(context), context.begin_transaction():
     module.upgrade()
 sys.stdout.write(buffer.getvalue())
 PY

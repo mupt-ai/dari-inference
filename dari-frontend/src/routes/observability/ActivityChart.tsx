@@ -10,20 +10,19 @@ import {
   YAxis,
 } from "recharts";
 
-import { HelpTooltip } from "@/components/EvalFormSections";
 import type { RoutingActivitySeriesPoint } from "@/lib/routingActivity";
 import {
   formatNumber,
   formatUsd,
-  unique,
 } from "@/routes/observability/activityMetrics";
 import {
+  activityGroupByLabels,
   activityMetricLabels,
   activityMetricValue,
-  seriesRouteLabel,
+  seriesGroupLabel,
+  type ActivityGroupBy,
   type ActivityMetric,
 } from "@/routes/observability/activityModelMix";
-import { modelColorMap } from "@/routes/observability/modelColors";
 import {
   buildTimeBuckets,
   chartTickInterval,
@@ -41,21 +40,22 @@ type ChartRow = {
 export function ActivityChart({
   series,
   timeRange,
-  hiddenModels,
-  title = "Usage & Spend",
-  description = null,
-  modelOrder,
-  modelColors,
+  title,
+  groups,
+  hidden,
+  groupBy,
+  onGroupByChange,
   metric,
   onMetricChange,
 }: {
   series: RoutingActivitySeriesPoint[];
   timeRange: TimeRange;
-  hiddenModels: string[];
-  title?: string;
-  description?: string | null;
-  modelOrder?: string[];
-  modelColors?: Map<string, string>;
+  title: string;
+  /** The series to stack, first on top, each with its color. */
+  groups: ReadonlyArray<{ label: string; color: string }>;
+  hidden: string[];
+  groupBy: ActivityGroupBy;
+  onGroupByChange: (groupBy: ActivityGroupBy) => void;
   metric: ActivityMetric;
   onMetricChange: (metric: ActivityMetric) => void;
 }) {
@@ -66,35 +66,30 @@ export function ActivityChart({
     metric === "spend"
       ? (value: number) => formatUsd(value, true)
       : formatNumber;
+  const visibleKey = JSON.stringify(
+    groups
+      .filter((group) => !hidden.includes(group.label))
+      .map((group) => [group.label, group.color]),
+  );
   const {
     rows,
     segmentSlots,
-    stackOrderKey,
     tickInterval,
   } = useMemo(() => {
-    const fallbackOrder = modelsByAverageDailyMessages(series, timeRange);
-    const availableModels = new Set(fallbackOrder);
-    const orderedModels = modelOrder
-      ? [
-          ...modelOrder.filter((model) => availableModels.has(model)),
-          ...fallbackOrder.filter((model) => !modelOrder.includes(model)),
-        ]
-      : fallbackOrder;
-    const colors = modelColors ?? modelColorMap(orderedModels);
-    const visible = orderedModels.filter(
-      (model) => !hiddenModels.includes(model),
-    );
-    const modelPoints = series.filter(
-      (point) => !hiddenModels.includes(seriesRouteLabel(point)),
+    const visible = JSON.parse(visibleKey) as Array<[string, string]>;
+    const slotByLabel = new Map(
+      visible.map(([label], index) => [label, index]),
     );
     const buckets = buildTimeBuckets(timeRange, "activity");
-    const pointsByBucket = Array.from(
-      { length: buckets.length },
-      () => [] as RoutingActivitySeriesPoint[],
+    const pointsBySlot = buckets.map(() =>
+      visible.map(() => [] as RoutingActivitySeriesPoint[]),
     );
-    for (const point of modelPoints) {
+    for (const point of series) {
+      const slot = slotByLabel.get(seriesGroupLabel(point, groupBy));
       const bucketIndex = timeBucketIndex(point.bucket_start, buckets);
-      if (bucketIndex !== null) pointsByBucket[bucketIndex].push(point);
+      if (slot !== undefined && bucketIndex !== null) {
+        pointsBySlot[bucketIndex][slot].push(point);
+      }
     }
     const chartRows: ChartRow[] = buckets.map((bucket, bucketIndex) => {
       const row: ChartRow = {
@@ -102,62 +97,38 @@ export function ActivityChart({
         label: bucket.label,
         tooltipLabel: bucket.tooltipLabel,
       };
-      const bucketPoints = pointsByBucket[bucketIndex];
-      visible.forEach((model, index) => {
+      visible.forEach(([label, color], index) => {
         row[`slot${index}`] =
-          activityMetricValue(
-            bucketPoints.filter((point) => seriesRouteLabel(point) === model),
-            metric,
-          ) ?? 0;
-        row[`slot${index}Model`] = model;
-        row[`slot${index}Color`] = colors.get(model) ?? "";
+          activityMetricValue(pointsBySlot[bucketIndex][index], metric) ?? 0;
+        row[`slot${index}Model`] = label;
+        row[`slot${index}Color`] = color;
       });
       return row;
     });
     return {
       rows: chartRows,
       segmentSlots: visible.map((_, index) => index),
-      // Recharts registers stack layers on mount, so order changes must remount.
-      stackOrderKey: JSON.stringify(visible),
       tickInterval: chartTickInterval(chartRows.length),
     };
-  }, [hiddenModels, metric, modelColors, modelOrder, series, timeRange]);
+  }, [groupBy, metric, series, timeRange, visibleKey]);
 
   return (
     <div className="flex h-full min-h-72 flex-col">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-        <div>
-          <h2 className="inline-flex items-center gap-1.5 text-base font-medium text-balance">
-            {title}
-            {description ? (
-              <HelpTooltip label={`About ${title}`}>{description}</HelpTooltip>
-            ) : null}
-          </h2>
-        </div>
-        <div
-          className="inline-flex shrink-0 self-start overflow-hidden rounded-md border border-input bg-background"
-          role="group"
-          aria-label="Chart metric"
-        >
-          {(Object.keys(activityMetricLabels) as ActivityMetric[]).map(
-            (option, index) => (
-              <button
-                key={option}
-                type="button"
-                onClick={() => onMetricChange(option)}
-                aria-pressed={metric === option}
-                className={cn(
-                  "h-7 px-2 text-xs focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
-                  index > 0 && "border-l border-border",
-                  metric === option
-                    ? "bg-foreground text-background"
-                    : "text-muted-foreground hover:text-foreground",
-                )}
-              >
-                {activityMetricLabels[option]}
-              </button>
-            ),
-          )}
+      <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
+        <h2 className="shrink-0 text-base font-medium">{title}</h2>
+        <div className="flex flex-wrap gap-2">
+          <ChartSegments
+            label="Chart series"
+            options={activityGroupByLabels}
+            value={groupBy}
+            onChange={onGroupByChange}
+          />
+          <ChartSegments
+            label="Chart metric"
+            options={activityMetricLabels}
+            value={metric}
+            onChange={onMetricChange}
+          />
         </div>
       </div>
 
@@ -167,7 +138,8 @@ export function ActivityChart({
       >
         <ResponsiveContainer width="100%" height="100%">
           <BarChart
-            key={stackOrderKey}
+            // Recharts registers stack layers on mount, so order changes must remount.
+            key={visibleKey}
             data={rows}
             margin={{ top: 8, right: 4, bottom: 0, left: 0 }}
           >
@@ -232,26 +204,41 @@ export function ActivityChart({
   );
 }
 
-function modelsByAverageDailyMessages(
-  points: RoutingActivitySeriesPoint[],
-  timeRange: TimeRange,
-): string[] {
-  const days = Math.max(
-    (timeRange.endMs - timeRange.startMs) / 86_400_000,
-    Number.EPSILON,
-  );
-  const averageByModel = new Map<string, number>();
-  for (const point of points) {
-    const label = seriesRouteLabel(point);
-    averageByModel.set(
-      label,
-      (averageByModel.get(label) ?? 0) + point.messages_sent / days,
-    );
-  }
-  return unique(points.map(seriesRouteLabel)).sort(
-    (left, right) =>
-      (averageByModel.get(right) ?? 0) -
-        (averageByModel.get(left) ?? 0) || left.localeCompare(right),
+function ChartSegments<T extends string>({
+  label,
+  options,
+  value,
+  onChange,
+}: {
+  label: string;
+  options: Record<T, string>;
+  value: T;
+  onChange: (value: T) => void;
+}) {
+  return (
+    <div
+      className="inline-flex shrink-0 self-start overflow-hidden rounded-md border border-input bg-background"
+      role="group"
+      aria-label={label}
+    >
+      {(Object.keys(options) as T[]).map((option, index) => (
+        <button
+          key={option}
+          type="button"
+          onClick={() => onChange(option)}
+          aria-pressed={value === option}
+          className={cn(
+            "h-7 px-2 text-xs focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
+            index > 0 && "border-l border-border",
+            value === option
+              ? "bg-foreground text-background"
+              : "text-muted-foreground hover:text-foreground",
+          )}
+        >
+          {options[option]}
+        </button>
+      ))}
+    </div>
   );
 }
 

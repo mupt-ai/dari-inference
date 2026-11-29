@@ -73,6 +73,7 @@ async def test_record_request_writes_row_blobs_and_prefix_entry(
         "note": "test",
         "selected_reasoning_effort": "high",
     }
+    assert row.selected_reasoning_effort == "high"
     # Truncated to 2000 chars (secret scrubbing happens reporter-side).
     assert row.error_message is not None
     assert len(row.error_message) == 2000
@@ -366,7 +367,10 @@ async def test_record_request_replaces_oversized_json_with_sentinel(
 ) -> None:
     oversized = env_payload(log_env).model_copy(
         update={
-            "decision_details": {"blob": "x" * (70 * 1024)},
+            "decision_details": {
+                "selected_reasoning_effort": "low",
+                "blob": "x" * (70 * 1024),
+            },
             "request_metadata": {"blob": "x" * (70 * 1024)},
         }
     )
@@ -376,6 +380,8 @@ async def test_record_request_replaces_oversized_json_with_sentinel(
     assert row.decision_details is not None
     assert row.decision_details["_truncated"] is True
     assert row.decision_details["size_bytes"] > 64 * 1024
+    # The thinking level survives the details it came in.
+    assert row.selected_reasoning_effort == "low"
     assert row.request_metadata is not None
     assert row.request_metadata["_truncated"] is True
     assert row.request_metadata["size_bytes"] > 64 * 1024

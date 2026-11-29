@@ -102,9 +102,15 @@ export function ConversationsView({
     requestedPage,
   ]);
   const activityResource =
-    useScopedActivityResource<RoutingActivitySeries>(activityScopeKey);
+    useScopedActivityResource<RoutingActivitySeries>(
+      "conversation-series",
+      activityScopeKey,
+    );
   const pageResource =
-    useScopedActivityResource<RoutingConversationsPage>(pageScopeKey);
+    useScopedActivityResource<RoutingConversationsPage>(
+      "conversation-page",
+      pageScopeKey,
+    );
   const activity = activityResource.data;
   const page = pageResource.data;
 

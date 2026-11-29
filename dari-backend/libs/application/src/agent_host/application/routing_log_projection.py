@@ -30,6 +30,15 @@ def _bounded_json(value: object) -> object:
     return json.loads(encoded)
 
 
+def _selected_reasoning_effort(details: object) -> str | None:
+    # Its own column, so Activity's aggregates read it from an index instead
+    # of every row's decision_details.
+    if not isinstance(details, dict):
+        return None
+    value = details.get("selected_reasoning_effort")
+    return value if isinstance(value, str) else None
+
+
 def build_request_row(
     payload: RoutingRequestIngestPayload,
     *,
@@ -169,6 +178,7 @@ def build_request_row(
             selector_usage.pricing_known if selector_usage else None
         ),
         decision_details=_bounded_json(payload.decision_details),
+        selected_reasoning_effort=_selected_reasoning_effort(payload.decision_details),
         provider_stop_reason=call.stop_reason if call else None,
         provider_input_tokens=call_usage.input_tokens if call_usage else None,
         provider_cache_read_tokens=(
