@@ -20,7 +20,7 @@ import {
   useLoad,
 } from "@/console/parts";
 import { listLinkConnections, type LinkConnection } from "@/lib/link";
-import { formatDate } from "@/lib/utils";
+import { cn, formatDate } from "@/lib/utils";
 
 type Column = "requests" | "tokens" | "last_used_at" | "connected_at";
 
@@ -97,7 +97,12 @@ export default function Users() {
       direction:
         current.column === column && current.direction === "desc" ? "asc" : "desc",
     }));
-  const header = (column: Column, label: string, align: "left" | "right" = "left") => (
+  // `wide`: a column a phone leaves out.
+  const header = (
+    column: Column,
+    label: string,
+    { align = "left", wide = false }: { align?: "left" | "right"; wide?: boolean } = {},
+  ) => (
     <SortableTableHeader
       column={column}
       label={label}
@@ -105,7 +110,7 @@ export default function Users() {
       defaultDirection="desc"
       align={align}
       onSort={onSort}
-      className="px-1 font-medium"
+      className={cn("px-1 font-medium", wide && "hidden sm:table-cell")}
     />
   );
 
@@ -167,13 +172,13 @@ export default function Users() {
                       </HelpTooltip>
                     </span>
                   </th>
-                  <th scope="col" className="px-3 py-2 font-medium">
+                  <th scope="col" className="hidden px-3 py-2 font-medium sm:table-cell">
                     Connected Plans
                   </th>
-                  {header("requests", "Requests", "right")}
-                  {header("tokens", "Tokens", "right")}
+                  {header("requests", "Requests", { align: "right" })}
+                  {header("tokens", "Tokens", { align: "right", wide: true })}
                   {header("last_used_at", "Last Used")}
-                  {header("connected_at", "Connected")}
+                  {header("connected_at", "Connected", { wide: true })}
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
@@ -202,6 +207,12 @@ export default function Users() {
                 ) : (
                   rows.map((connection) => {
                     const to = `/projects/${project.client_id}/users/${connection.grant_id}`;
+                    const plans =
+                      connection.plans.length === 0 ? (
+                        <span className="text-muted-foreground">None</span>
+                      ) : (
+                        connection.plans.map((p, index) => <PlanChip key={index} plan={p} />)
+                      );
                     return (
                       <tr
                         key={connection.grant_id}
@@ -216,23 +227,17 @@ export default function Users() {
                           >
                             {connection.grant_id}
                           </Link>
+                          {/* A phone shows the plans under the user, not in a column. */}
+                          <div className="mt-1.5 flex flex-wrap gap-1 sm:hidden">{plans}</div>
                         </td>
-                        <td className="px-3 py-2">
-                          <div className="flex flex-wrap gap-1">
-                            {connection.plans.length === 0 ? (
-                              <span className="text-muted-foreground">None</span>
-                            ) : (
-                              connection.plans.map((p, index) => (
-                                <PlanChip key={index} plan={p} />
-                              ))
-                            )}
-                          </div>
+                        <td className="hidden px-3 py-2 sm:table-cell">
+                          <div className="flex flex-wrap gap-1">{plans}</div>
                         </td>
                         <td className="px-3 py-2 text-right tabular-nums">
                           {count.format(connection.requests)}
                         </td>
                         <td
-                          className="px-3 py-2 text-right tabular-nums"
+                          className="hidden px-3 py-2 text-right tabular-nums sm:table-cell"
                           title={count.format(connection.tokens)}
                         >
                           {compact.format(connection.tokens)}
@@ -243,7 +248,7 @@ export default function Users() {
                         >
                           {connection.last_used_at ? since(connection.last_used_at) : "Never"}
                         </td>
-                        <td className="whitespace-nowrap px-3 py-2 text-muted-foreground">
+                        <td className="hidden whitespace-nowrap px-3 py-2 text-muted-foreground sm:table-cell">
                           {formatDate(connection.connected_at)}
                         </td>
                       </tr>

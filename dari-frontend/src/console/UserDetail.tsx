@@ -139,10 +139,10 @@ function PlansPanel({ user }: { user: LinkConnectionDetail }) {
                 <th scope="col" className="px-3 py-2 text-right font-medium">
                   Requests
                 </th>
-                <th scope="col" className="px-3 py-2 text-right font-medium">
+                <th scope="col" className="hidden px-3 py-2 text-right font-medium sm:table-cell">
                   Tokens
                 </th>
-                <th scope="col" className="px-3 py-2 text-right font-medium">
+                <th scope="col" className="hidden px-3 py-2 text-right font-medium sm:table-cell">
                   API Value
                 </th>
                 <th scope="col" className="px-4 py-2 text-right font-medium">
@@ -172,12 +172,12 @@ function PlansPanel({ user }: { user: LinkConnectionDetail }) {
                     {count.format(plan.usage.requests)}
                   </td>
                   <td
-                    className="px-3 py-2 text-right tabular-nums"
+                    className="hidden px-3 py-2 text-right tabular-nums sm:table-cell"
                     title={count.format(plan.usage.tokens)}
                   >
                     {compact.format(plan.usage.tokens)}
                   </td>
-                  <td className="px-3 py-2 text-right tabular-nums">
+                  <td className="hidden px-3 py-2 text-right tabular-nums sm:table-cell">
                     {formatUsd(plan.usage.cost_usd)}
                   </td>
                   <td className="px-4 py-2 text-right tabular-nums text-muted-foreground">

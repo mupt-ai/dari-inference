@@ -13,9 +13,11 @@ import type { Session } from "@supabase/supabase-js";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import {
   ArrowUpRight,
+  BookOpen,
   Check,
   ChevronsUpDown,
   House,
+  Menu,
   Plus,
   Settings as SettingsIcon,
   Users as UsersIcon,
@@ -36,6 +38,8 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
+import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
+import { useIsMobile } from "@/hooks/use-mobile";
 import { APP_URL } from "@/lib/env";
 import { listLinkApps, type LinkRegisteredApp } from "@/lib/link";
 import { signOut } from "@/lib/supabase";
@@ -80,13 +84,21 @@ function rememberProject(organizationId: string, clientId: string): void {
 
 /**
  * The console's frame: the organization and project pickers along the top,
- * and the project's pages down the side.
+ * and the project's pages and the docs down the side. On a phone the side
+ * opens from a menu button, and the page scrolls as a whole.
  */
 export function ConsoleShell({ session, ctx }: { session: Session; ctx: AppContext }) {
   const organizationId = ctx.currentOrg.id;
   const canManage = ctx.currentOrg.role !== "member";
   const [projects, setProjects] = useState<LinkRegisteredApp[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
+  // The menu is the phone's sidebar: past the breakpoint, as when a phone
+  // turns sideways, it closes and the real sidebar shows.
+  const isMobile = useIsMobile();
+  useEffect(() => {
+    if (!isMobile) setMenuOpen(false);
+  }, [isMobile]);
   const match = useMatch("/projects/:clientId/*");
   const clientId = match?.params.clientId ?? null;
 
@@ -134,8 +146,16 @@ export function ConsoleShell({ session, ctx }: { session: Session; ctx: AppConte
     : null;
 
   return (
-    <div className="flex h-svh flex-col overflow-hidden">
-      <header className="flex h-12 shrink-0 items-center gap-1 border-b border-border px-3 sm:px-4">
+    <div className="flex min-h-svh flex-col md:h-svh md:overflow-hidden">
+      <header className="sticky top-0 z-20 flex h-12 shrink-0 items-center gap-1 border-b border-border bg-background px-3 sm:px-4">
+        <button
+          type="button"
+          aria-label="Open Menu"
+          onClick={() => setMenuOpen(true)}
+          className="-ml-1 inline-flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring md:hidden"
+        >
+          <Menu className="size-4" aria-hidden="true" />
+        </button>
         <Link to="/" aria-label="Console Home" className="mr-1 shrink-0 rounded-md p-1 hover:bg-accent">
           <img src="/logo-mark.svg" alt="" width={22} height={22} />
         </Link>
@@ -147,16 +167,7 @@ export function ConsoleShell({ session, ctx }: { session: Session; ctx: AppConte
             <ProjectPicker projects={projects} current={project} />
           </>
         ) : null}
-        <div className="ml-auto flex shrink-0 items-center gap-2">
-          <a
-            href="https://docs.dari.dev/link/overview"
-            target="_blank"
-            rel="noreferrer noopener"
-            className="hidden h-8 items-center gap-1 rounded-md px-2.5 text-[13px] text-muted-foreground hover:bg-accent hover:text-foreground sm:inline-flex"
-          >
-            Docs
-            <ArrowUpRight className="size-3.5" aria-hidden="true" />
-          </a>
+        <div className="ml-auto shrink-0">
           <UserMenu
             email={session.user.email ?? ""}
             displayName={ctx.user.display_name}
@@ -165,8 +176,31 @@ export function ConsoleShell({ session, ctx }: { session: Session; ctx: AppConte
         </div>
       </header>
       <div className="flex min-h-0 flex-1">
-        {project ? <ProjectNav clientId={project.client_id} /> : null}
-        <main className="min-w-0 flex-1 overflow-auto">
+        <nav
+          aria-label="Console"
+          className="hidden w-52 shrink-0 flex-col justify-between border-r border-border p-2 md:flex"
+        >
+          <ConsoleNav clientId={project?.client_id ?? null} />
+        </nav>
+        <Sheet open={menuOpen} onOpenChange={setMenuOpen}>
+          <SheetContent
+            side="left"
+            aria-describedby={undefined}
+            className="flex w-64 flex-col p-0"
+          >
+            <div className="flex h-12 shrink-0 items-center gap-2.5 border-b border-border px-4">
+              <img src="/logo-mark.svg" alt="" width={22} height={22} />
+              <SheetTitle className="text-sm font-medium tracking-normal">Console</SheetTitle>
+            </div>
+            <nav aria-label="Console" className="flex flex-1 flex-col justify-between p-2">
+              <ConsoleNav
+                clientId={project?.client_id ?? null}
+                onNavigate={() => setMenuOpen(false)}
+              />
+            </nav>
+          </SheetContent>
+        </Sheet>
+        <main className="min-w-0 flex-1 md:overflow-auto">
           {!canManage ? (
             <Centered>
               <div className="border border-border bg-card p-4">
@@ -195,7 +229,7 @@ export function ConsoleShell({ session, ctx }: { session: Session; ctx: AppConte
 }
 
 function Centered({ children }: { children: React.ReactNode }) {
-  return <div className="mx-auto w-full max-w-md px-6 py-16">{children}</div>;
+  return <div className="mx-auto w-full max-w-md px-4 py-16 sm:px-6">{children}</div>;
 }
 
 function Slash() {
@@ -216,7 +250,7 @@ function OrganizationPicker({ ctx }: { ctx: AppContext }) {
     <>
       <DropdownMenu>
         <DropdownMenuTrigger className={pickerTrigger} aria-label="Organization">
-          <span className="max-w-[9rem] truncate sm:max-w-[16rem]">
+          <span className="max-w-[7rem] truncate sm:max-w-[16rem]">
             {ctx.currentOrg.name}
           </span>
           <ChevronsUpDown className="size-3.5 shrink-0 text-faint" aria-hidden="true" />
@@ -276,7 +310,7 @@ function ProjectPicker({
       <DropdownMenuTrigger className={pickerTrigger} aria-label="Project">
         <span
           className={cn(
-            "max-w-[9rem] truncate sm:max-w-[16rem]",
+            "max-w-[7rem] truncate sm:max-w-[16rem]",
             !current && "text-muted-foreground",
           )}
         >
@@ -417,31 +451,45 @@ type IconComponent = ComponentType<{ className?: string }>;
 const navItem =
   "flex h-8 items-center gap-2.5 rounded-md px-2 text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring";
 
-function ProjectNav({ clientId }: { clientId: string }) {
+// The project's pages, then the docs and the app: the sidebar, or the menu
+// on a phone, which `onNavigate` closes.
+function ConsoleNav({
+  clientId,
+  onNavigate,
+}: {
+  clientId: string | null;
+  onNavigate?: () => void;
+}) {
   const base = `/projects/${clientId}`;
-  const items: { to: string; label: string; icon: IconComponent; end?: boolean }[] = [
-    { to: base, label: "Overview", icon: House, end: true },
-    { to: `${base}/users`, label: "Users", icon: UsersIcon },
-    { to: `${base}/settings`, label: "Settings", icon: SettingsIcon },
+  const items: { to: string; label: string; icon: IconComponent; end?: boolean }[] =
+    clientId
+      ? [
+          { to: base, label: "Overview", icon: House, end: true },
+          { to: `${base}/users`, label: "Users", icon: UsersIcon },
+          { to: `${base}/settings`, label: "Settings", icon: SettingsIcon },
+        ]
+      : [];
+  const links = [
+    { href: "https://docs.dari.dev/link/overview", label: "Documentation", icon: BookOpen },
+    ...(APP_URL ? [{ href: APP_URL, label: "Dari App", icon: ArrowUpRight }] : []),
   ];
   return (
-    <nav
-      aria-label="Project"
-      className="flex w-12 shrink-0 flex-col justify-between border-r border-border p-2 md:w-52"
-    >
+    <>
       <ul className="flex flex-col gap-0.5">
-        <li
-          aria-hidden="true"
-          className="hidden px-2 pb-1 pt-1.5 text-xs font-medium text-sage md:block"
-        >
-          Project
-        </li>
+        {clientId ? (
+          <li
+            aria-hidden="true"
+            className="px-2 pb-1 pt-1.5 text-xs font-medium text-sage"
+          >
+            Project
+          </li>
+        ) : null}
         {items.map(({ to, label, icon: Icon, end }) => (
           <li key={to}>
             <NavLink
               to={to}
               end={end}
-              title={label}
+              onClick={onNavigate}
               className={({ isActive }) =>
                 cn(
                   navItem,
@@ -451,24 +499,28 @@ function ProjectNav({ clientId }: { clientId: string }) {
               }
             >
               <Icon className="size-4 shrink-0 text-faint" />
-              <span className="hidden md:inline">{label}</span>
+              {label}
             </NavLink>
           </li>
         ))}
       </ul>
-      {APP_URL ? (
-        <a
-          href={APP_URL}
-          target="_blank"
-          rel="noreferrer noopener"
-          title="Dari App"
-          className={navItem}
-        >
-          <ArrowUpRight className="size-4 shrink-0 text-faint" aria-hidden="true" />
-          <span className="hidden md:inline">Dari App</span>
-        </a>
-      ) : null}
-    </nav>
+      <ul className="flex flex-col gap-0.5">
+        {links.map(({ href, label, icon: Icon }) => (
+          <li key={label}>
+            <a
+              href={href}
+              target="_blank"
+              rel="noreferrer noopener"
+              onClick={onNavigate}
+              className={navItem}
+            >
+              <Icon className="size-4 shrink-0 text-faint" aria-hidden="true" />
+              {label}
+            </a>
+          </li>
+        ))}
+      </ul>
+    </>
   );
 }
 
@@ -491,7 +543,7 @@ export function ProjectLayout() {
   const project = ctx.projects.find((app) => app.client_id === clientId);
   if (!project) return <Navigate to="/" replace />;
   return (
-    <div key={project.client_id} className="mx-auto w-full max-w-6xl px-6 py-6">
+    <div key={project.client_id} className="mx-auto w-full max-w-6xl px-4 py-5 sm:px-6 sm:py-6">
       <Outlet context={{ ...ctx, project } satisfies ProjectContext} />
     </div>
   );

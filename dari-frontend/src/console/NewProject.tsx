@@ -67,7 +67,7 @@ export default function NewProject() {
 
   if (created) {
     return (
-      <div className="mx-auto w-full max-w-2xl px-6 py-10">
+      <div className="mx-auto w-full max-w-2xl px-4 py-6 sm:px-6 sm:py-10">
         <PageTitle>{created.name} Is Ready</PageTitle>
         <section className="border border-border bg-card">
           <h2 className="inline-flex items-center gap-1.5 px-4 py-3 text-sm font-medium">
@@ -100,7 +100,7 @@ export default function NewProject() {
   }
 
   return (
-    <div className="mx-auto w-full max-w-2xl px-6 py-10">
+    <div className="mx-auto w-full max-w-2xl px-4 py-6 sm:px-6 sm:py-10">
       <PageTitle>New Project</PageTitle>
       <form onSubmit={submit} className="border border-border bg-card">
         <div className="space-y-6 p-4">

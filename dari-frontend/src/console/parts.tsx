@@ -168,7 +168,7 @@ export function Panel({
 }) {
   return (
     <section className={cn("min-w-0 border border-border bg-card", className)}>
-      <div className="flex min-h-12 items-center justify-between gap-4 px-4 py-2">
+      <div className="flex min-h-12 flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-2">
         <h2 className="inline-flex items-center gap-1.5 text-sm font-medium">
           {title}
           {help ? (

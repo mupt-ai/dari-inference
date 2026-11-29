@@ -145,7 +145,7 @@ export function ConnectGuide({ project }: { project: LinkRegisteredApp }) {
       </Panel>
       <section className="border border-border bg-card">
         <div className="flex items-end justify-between gap-4 border-b border-border px-4 pt-3">
-          <div className="flex gap-5">
+          <div className="flex gap-5 whitespace-nowrap">
             <TabButton active={tab === "agent"} onClick={() => setTab("agent")}>
               Coding Agent
             </TabButton>
@@ -238,7 +238,7 @@ export function ConnectDialog({
           }}
           className={cn(
             DIALOG_CONTENT_CLASS,
-            "max-h-[calc(100svh-4rem)] max-w-3xl overflow-y-auto",
+            "max-h-[calc(100svh-4rem)] max-w-3xl overflow-y-auto p-4 sm:p-6",
           )}
         >
           <div className="mb-4 flex items-center justify-between gap-4">
