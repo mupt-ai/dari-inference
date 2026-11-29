@@ -365,6 +365,12 @@ variable "additional_cors_allow_origins" {
   default     = []
 }
 
+variable "allowed_user_emails" {
+  description = "Only these emails may sign in to the API. Empty lets anyone sign in."
+  type        = list(string)
+  default     = []
+}
+
 variable "network_cidr" {
   description = "CIDR range for the primary subnet."
   type        = string

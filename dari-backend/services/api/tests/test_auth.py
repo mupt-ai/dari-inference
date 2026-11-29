@@ -224,3 +224,39 @@ def test_fetch_issuer_rejects_missing_issuer(monkeypatch) -> None:
 
     with pytest.raises(RuntimeError, match="returned no issuer"):
         _fetch_issuer("https://supabase.example/.well-known")
+
+
+def test_supabase_jwt_verifier_rejects_emails_outside_allowlist(monkeypatch) -> None:
+    class FakeSigningKey:
+        key = "public-key"
+
+    class FakeJwksClient:
+        def __init__(self, url: str) -> None:
+            pass
+
+        def get_signing_key_from_jwt(self, token: str) -> FakeSigningKey:
+            return FakeSigningKey()
+
+    payloads = {
+        "insider": {"sub": "sup_1", "email": "Avyay@Mupt.ai"},
+        "outsider": {"sub": "sup_2", "email": "someone@example.test"},
+    }
+    monkeypatch.setattr(auth_module, "PyJWKClient", FakeJwksClient)
+    monkeypatch.setattr(auth_module, "_fetch_issuer", lambda discovery_url: "issuer")
+    monkeypatch.setattr(
+        auth_module.jwt, "decode", lambda token, *args, **kwargs: payloads[token]
+    )
+
+    verifier = SupabaseJwtVerifier(
+        Settings(
+            credentials_cipher_backend="insecure",
+            object_store_backend="memory",
+            supabase_url="https://supabase.example",
+            supabase_publishable_key="pk_test",
+            allowed_user_emails="avyay@mupt.ai, ben@mupt.ai",
+        )
+    )
+
+    assert verifier.verify_access_token("insider").subject == "sup_1"
+    with pytest.raises(jwt.InvalidTokenError, match="restricted"):
+        verifier.verify_access_token("outsider")

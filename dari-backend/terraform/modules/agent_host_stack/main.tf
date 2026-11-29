@@ -639,6 +639,15 @@ resource "google_cloud_run_v2_service" "api" {
       }
 
       dynamic "env" {
+        for_each = length(var.allowed_user_emails) == 0 ? [] : [join(",", var.allowed_user_emails)]
+
+        content {
+          name  = "DARI_ALLOWED_USER_EMAILS"
+          value = env.value
+        }
+      }
+
+      dynamic "env" {
         for_each = length(local.effective_cors_allow_origins) == 0 ? [] : [join(",", local.effective_cors_allow_origins)]
 
         content {

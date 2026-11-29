@@ -52,6 +52,7 @@ module "agent_host_stack" {
   routing_grpo_policy_token          = var.routing_grpo_policy_token
   routing_jev_api_key                = var.routing_jev_api_key
   db_availability_type               = "ZONAL"
+  allowed_user_emails                = ["avyay@mupt.ai", "ben@mupt.ai"]
   db_backup_enabled                  = true
   db_deletion_protection             = false
   db_disk_size_gb                    = 20

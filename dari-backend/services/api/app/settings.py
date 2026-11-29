@@ -59,6 +59,10 @@ class Settings(BaseSettings):
             "DARI_CORS_ALLOW_ORIGINS",
         ),
     )
+    allowed_user_emails: Annotated[list[str], NoDecode] = Field(
+        default_factory=list,
+        validation_alias="DARI_ALLOWED_USER_EMAILS",
+    )
     request_id_header: str = Field(
         default="X-Request-Id",
         validation_alias=AliasChoices(
@@ -196,10 +200,10 @@ class Settings(BaseSettings):
         validation_alias="ROUTING_LOG_BUCKET",
     )
 
-    @field_validator("cors_allow_origins", mode="before")
+    @field_validator("cors_allow_origins", "allowed_user_emails", mode="before")
     @classmethod
-    def parse_cors_allow_origins(cls, value: object) -> object:
-        """Support comma-separated origins from environment variables."""
+    def parse_comma_separated_list(cls, value: object) -> object:
+        """Support comma-separated lists from environment variables."""
         if value in (None, "", []):
             return []
         if isinstance(value, str):

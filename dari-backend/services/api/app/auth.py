@@ -36,6 +36,8 @@ class SupabaseJwtVerifier:
         self._discovery_url = settings.supabase_openid_configuration_url
         self._issuer: str | None = None
         self._jwks_client = PyJWKClient(settings.supabase_jwks_url)
+        # Empty means anyone may sign in; dev sets it to lock itself down.
+        self._allowed_emails = {email.lower() for email in settings.allowed_user_emails}
 
     def verify_access_token(self, token: str) -> VerifiedSupabaseUser:
         """Verify one Supabase access token and extract stable user claims."""
@@ -55,6 +57,8 @@ class SupabaseJwtVerifier:
             raise jwt.InvalidTokenError("Supabase access token is missing `sub`.")
         if not isinstance(email, str) or not email:
             raise jwt.InvalidTokenError("Supabase access token is missing `email`.")
+        if self._allowed_emails and email.lower() not in self._allowed_emails:
+            raise jwt.InvalidTokenError("This environment is restricted.")
 
         display_name = None
         user_metadata = payload.get("user_metadata")
