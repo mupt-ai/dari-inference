@@ -57,6 +57,7 @@ For other machines, put the gateway behind a reverse proxy that terminates TLS. 
 - Provider requests go from the gateway to the providers you configured, under your keys or subscriptions. The gateway sends no telemetry to Dari. Apart from Auto Routing, it makes no calls to Dari's services.
 - **Dari Auto Routing** runs only when `DARI_AUTO_ROUTING_API_KEY` is set. Each `dari/routing` request sends the conversation context, up to about 32,000 characters, to Dari's selector at `routing.dari.dev`. The chosen model is then called with your own keys.
 - Leave the variable unset to keep conversations off Dari's servers. `dari/routing` then serves the first listed model that has a credential.
+- **Activity** is kept in the gateway's database for 7 days, request and response bodies included, then deleted. Set `DARI_GATEWAY_RETENTION_DAYS` to keep it longer or shorter.
 - **Zero data retention** is set per router with `zdr: true`. The gateway drops free-text fields, such as routing reasons and selector output, before they reach its database. It also asks providers for zero data retention where they support it. Retention is a provider setting, so confirm each provider's policy before you rely on it.
 
 ## Health And Logs
