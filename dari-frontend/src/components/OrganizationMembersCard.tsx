@@ -11,6 +11,7 @@ import { HelpTooltip } from "@/components/EvalFormSections";
 import { OrganizationMemberRoleSelect } from "@/components/OrganizationMemberRoleSelect";
 import { OrganizationMembersTable } from "@/components/OrganizationMembersTable";
 import { Button } from "@/components/ui/button";
+import { formatMemberName } from "@/routes/apiKeyAttribution";
 import {
   Card,
   CardContent,
@@ -188,7 +189,7 @@ export function OrganizationMembersCard({
       setPendingSelfDemotion(null);
       dismissRoleChangeError();
       setStatusMessage(
-        `${member.display_name || member.email} is now ${formatOrganizationRole(updatedMember.role)}.`
+        `${formatMemberName(member)} is now ${formatOrganizationRole(updatedMember.role)}.`
       );
     } catch (error) {
       if (activeOrganizationId.current !== requestedOrganizationId) return;
@@ -203,7 +204,7 @@ export function OrganizationMembersCard({
         setDialogError(null);
         dismissRoleChangeError();
         setStatusMessage(
-          `${member.display_name || member.email} is now ${formatOrganizationRole(nextRole)}.`
+          `${formatMemberName(member)} is now ${formatOrganizationRole(nextRole)}.`
         );
       } else if (member.user_id === actorUserId) {
         setDialogError(message);
@@ -214,7 +215,7 @@ export function OrganizationMembersCard({
           message,
         });
         showOrganizationRoleChangeErrorToast({
-          memberLabel: member.display_name || member.email,
+          memberLabel: formatMemberName(member),
           message,
           onAutoClose: () => {
             if (roleChangeToastGeneration.current !== toastGeneration) return;

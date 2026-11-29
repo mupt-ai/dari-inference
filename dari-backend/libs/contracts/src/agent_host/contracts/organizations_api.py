@@ -53,7 +53,8 @@ class BootstrapUserResponseBody(BaseModel):
     """Bootstrap response for a logged-in user."""
 
     user_id: str
-    email: str
+    email: str | None = None
+    phone: str | None = None
     display_name: str | None = None
     organizations: list[OrganizationResponseBody]
     is_admin: bool = False
@@ -63,7 +64,8 @@ class OrganizationMemberResponseBody(BaseModel):
     """One organization member."""
 
     user_id: str
-    email: str
+    email: str | None = None
+    phone: str | None = None
     display_name: str | None = None
     role: OrganizationRole
     created_at: datetime

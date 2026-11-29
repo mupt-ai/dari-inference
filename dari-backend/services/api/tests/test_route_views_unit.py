@@ -90,6 +90,7 @@ def _member() -> OrganizationMemberSummary:
     return OrganizationMemberSummary(
         user_id="user_123",
         email="user@example.test",
+        phone=None,
         display_name="User",
         role=OrganizationRole.MEMBER,
         created_at=NOW,

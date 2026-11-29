@@ -119,12 +119,17 @@ class OrganizationService:
         request: BootstrapUserRequest,
     ) -> BootstrapUserResponse:
         """Upsert a Supabase-authenticated user and ensure a first org exists."""
-        normalized_email = _normalize_email(request.email)
+        normalized_email = (
+            None if request.email is None else _normalize_email(request.email)
+        )
+        if normalized_email is None and request.phone is None:
+            raise ValueError("A user needs an email or a phone number.")
         is_admin = normalized_email in ADMIN_EMAILS
         user, is_new_user = await self._upsert_user(
             session,
             supabase_user_id=request.supabase_user_id,
             email=normalized_email,
+            phone=request.phone,
             display_name=request.display_name,
         )
         organizations = await self._ensure_user_has_initial_organization(
@@ -156,6 +161,7 @@ class OrganizationService:
         return BootstrapUserResponse(
             user_id=user.id,
             email=user.email,
+            phone=user.phone,
             display_name=user.display_name,
             organizations=tuple(organizations),
             is_admin=is_admin,
@@ -879,7 +885,11 @@ class OrganizationService:
         session: AsyncSession,
         user: User,
     ) -> Organization:
-        base_name = user.display_name or user.email.split("@", 1)[0]
+        base_name = (
+            user.display_name
+            or (user.email.split("@", 1)[0] if user.email else None)
+            or "My"
+        )
         return await self._create_organization_record(
             session,
             name=f"{base_name} Personal",
@@ -978,7 +988,8 @@ class OrganizationService:
         session: AsyncSession,
         *,
         supabase_user_id: str,
-        email: str,
+        email: str | None,
+        phone: str | None,
         display_name: str | None,
     ) -> tuple[User, bool]:
         # Atomic upsert keyed on supabase_user_id so two parallel bootstraps
@@ -988,23 +999,24 @@ class OrganizationService:
         new_id = generate_prefixed_id("usr")
         bind = session.get_bind()
         insert_fn = sqlite_insert if bind.dialect.name == "sqlite" else pg_insert
-        stmt = (
-            insert_fn(User)
-            .values(
-                id=new_id,
-                supabase_user_id=supabase_user_id,
-                email=email,
-                display_name=display_name,
-            )
-            .on_conflict_do_update(
-                index_elements=[User.supabase_user_id],
-                set_={
-                    "email": email,
-                    "display_name": display_name,
-                },
-            )
-            .returning(User.id, (User.id == new_id).label("is_new_user"))
+        insert = insert_fn(User).values(
+            id=new_id,
+            supabase_user_id=supabase_user_id,
+            email=email,
+            phone=phone,
+            display_name=display_name,
         )
+        # A sign-in by one identity keeps what the other identity stored.
+        stmt = insert.on_conflict_do_update(
+            index_elements=[User.supabase_user_id],
+            set_={
+                "email": func.coalesce(insert.excluded.email, User.email),
+                "phone": func.coalesce(insert.excluded.phone, User.phone),
+                "display_name": func.coalesce(
+                    insert.excluded.display_name, User.display_name
+                ),
+            },
+        ).returning(User.id, (User.id == new_id).label("is_new_user"))
         row = (await session.execute(stmt)).one()
         user = await session.get(User, row.id, populate_existing=True)
         if user is None:
@@ -1141,7 +1153,9 @@ def _normalize_email(value: str) -> str:
     return normalized
 
 
-def _email_domain(email: str) -> str | None:
+def _email_domain(email: str | None) -> str | None:
+    if email is None:
+        return None
     _, sep, domain = email.partition("@")
     return domain if sep and domain else None
 

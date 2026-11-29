@@ -64,7 +64,9 @@ class UserErasureService:
         user = await session.get(User, user_id)
         if user is None:
             raise LookupError(f"Unknown user {user_id!r}.")
-        if confirm_email.strip().lower() != user.email.lower():
+        # Phone-only users confirm with their phone number.
+        identity = user.email or user.phone or ""
+        if confirm_email.strip().lower() != identity.lower():
             raise ValueError("Confirmation email does not match the user.")
 
         memberships = list(
@@ -208,7 +210,10 @@ class UserErasureService:
         await session.execute(
             delete(OrganizationInvitation).where(
                 OrganizationInvitation.organization_id.in_(erased_org_ids)
-                | (func.lower(OrganizationInvitation.email) == user.email.lower())
+                | (
+                    func.lower(OrganizationInvitation.email)
+                    == (user.email or "").lower()
+                )
             )
         )
         for membership in shared_memberships:
@@ -222,6 +227,7 @@ class UserErasureService:
         # The row stays because billing and audit rows reference it; nothing in
         # it identifies the person, and their next sign-in creates a new user.
         user.email = f"{user.id}@{ERASED_EMAIL_DOMAIN}"
+        user.phone = None
         user.display_name = None
         user.supabase_user_id = f"erased:{user.id}"
         await session.commit()

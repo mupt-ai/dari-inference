@@ -60,6 +60,7 @@ async def bootstrap_user(
             BootstrapUserRequest(
                 supabase_user_id=verified_user.subject,
                 email=verified_user.email,
+                phone=verified_user.phone,
                 display_name=verified_user.display_name,
             ),
         )
@@ -68,6 +69,7 @@ async def bootstrap_user(
     return BootstrapUserResponseBody(
         user_id=bootstrapped.user_id,
         email=bootstrapped.email,
+        phone=bootstrapped.phone,
         display_name=bootstrapped.display_name,
         organizations=[
             OrganizationResponseBody.model_validate(

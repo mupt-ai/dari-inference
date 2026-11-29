@@ -55,12 +55,19 @@ test("expired, foreign, unsigned, or incomplete tokens are refused", async () =>
   await refused(await sign({ ...valid(), exp: Date.now() / 1000 - 1 }));
   await refused(await sign({ ...valid(), iss: "https://elsewhere.test" }));
   await refused(await sign({ ...valid(), email: undefined }));
+  await refused(await sign({ ...valid(), email: "", phone: "" }));
   await refused(await sign(valid(), { alg: "HS256", kid: "k1" }));
   await refused(await sign(valid(), { alg: "ES256", kid: "unknown" }));
   const token = await sign(valid());
   await refused(`${token.slice(0, token.lastIndexOf(".") + 1)}${Buffer.from("forged").toString("base64url")}`);
   // Discovery is learned once.
   expect(asked.filter((url) => url.endsWith("openid-configuration"))).toHaveLength(1);
+});
+
+test("a phone-only token yields its subject", async () => {
+  const { sign } = await supabase("ES256");
+  const verify = supabaseJwtVerifier({ SUPABASE_URL: "https://auth.dari.test" });
+  expect(await verify(await sign({ ...valid(), email: "", phone: "15551234567" }))).toBe("sb_1");
 });
 
 test("needs SUPABASE_URL", () => {

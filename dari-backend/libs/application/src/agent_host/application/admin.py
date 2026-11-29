@@ -32,7 +32,8 @@ ADMIN_EMAILS = frozenset({"avyay@mupt.ai", "ben@mupt.ai"})
 @dataclass(frozen=True, slots=True)
 class AdminUserSummary:
     user_id: str
-    email: str
+    email: str | None
+    phone: str | None
     display_name: str | None
     created_at: datetime
     total_cost_usd: Decimal
@@ -44,7 +45,7 @@ class AdminOrganizationSummary:
     name: str
     slug: str
     created_by_user_id: str
-    created_by_email: str
+    created_by_email: str | None
     created_at: datetime
     deleted_at: datetime | None
     credit_granted_usd: Decimal
@@ -89,15 +90,15 @@ class AdminCreditGrant:
 class AdminService:
     """Operations reserved for hard-coded platform admins."""
 
-    def is_admin_email(self, email: str) -> bool:
-        return email.strip().lower() in ADMIN_EMAILS
+    def is_admin_email(self, email: str | None) -> bool:
+        return email is not None and email.strip().lower() in ADMIN_EMAILS
 
     async def require_admin_user_id(
         self,
         session: AsyncSession,
         *,
         supabase_user_id: str,
-        email: str,
+        email: str | None,
     ) -> str:
         """Resolve and authorize a hard-coded platform admin."""
         if not self.is_admin_email(email):
@@ -131,6 +132,7 @@ class AdminService:
             Organization.name.ilike(pattern),
             Organization.slug.ilike(pattern),
             User.email.ilike(pattern),
+            User.phone.ilike(pattern),
         )
         if not include_deleted:
             search_filter = and_(Organization.deleted_at.is_(None), search_filter)
@@ -340,6 +342,7 @@ class AdminService:
             AdminUserSummary(
                 user_id=user.id,
                 email=user.email,
+                phone=user.phone,
                 display_name=user.display_name,
                 created_at=normalize_utc(user.created_at),
                 total_cost_usd=Decimal(total_cost),

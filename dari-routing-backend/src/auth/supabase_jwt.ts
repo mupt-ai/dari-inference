@@ -33,7 +33,7 @@ const JWKS_MIN_REFETCH_MS = 30_000;
  * Port of the control plane's `SupabaseJwtVerifier`: the token is signed by
  * a key in the project's JWKS, issued by the issuer its OIDC discovery names
  * (learned on first use; custom domains do not rewrite `iss`), unexpired,
- * and carries `sub` and `email`. The audience is not checked.
+ * and carries `sub` and an `email` or `phone`. The audience is not checked.
  */
 export function supabaseJwtVerifier(env: Env = process.env): SupabaseJwtVerifier {
   const base = env.SUPABASE_URL?.trim().replace(/\/+$/, "");
@@ -105,8 +105,9 @@ export function supabaseJwtVerifier(env: Env = process.env): SupabaseJwtVerifier
     }
     if (claims.iss !== issuer) throw new InvalidSupabaseToken("Invalid issuer.");
     if (typeof claims.sub !== "string" || !claims.sub) throw new InvalidSupabaseToken("Supabase access token is missing `sub`.");
-    if (typeof claims.email !== "string" || !claims.email) {
-      throw new InvalidSupabaseToken("Supabase access token is missing `email`.");
+    const present = (claim: unknown) => typeof claim === "string" && claim !== "";
+    if (!present(claims.email) && !present(claims.phone)) {
+      throw new InvalidSupabaseToken("Supabase access token has neither `email` nor `phone`.");
     }
     return claims.sub;
   };

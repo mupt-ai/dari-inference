@@ -476,7 +476,14 @@ describeWithDatabase("hosted Dari Link over the control plane's database", () =>
         }),
         platform,
       );
-      const toSignIn = await addKey();
+      // Signed out, the page asks for a phone number; Use Another Way goes to the Dari app.
+      const toSignIn = await handleLinkRequest(
+        new Request("https://routing.test/v1/link/authorize", {
+          method: "POST",
+          body: new URLSearchParams({ ...Object.fromEntries(query), decision: "sign_in" }),
+        }),
+        platform,
+      );
       const signIn = new URL(toSignIn.headers.get("location")!);
       expect(`${signIn.origin}${signIn.pathname}`).toBe("https://app.test/link/sign-in");
       // Signing out of Link ends the Dari sign-in there too.

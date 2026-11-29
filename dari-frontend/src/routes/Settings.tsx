@@ -9,6 +9,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { AccountContactsCard } from "@/components/AccountContactsCard";
 import { OrganizationMembersCard } from "@/components/OrganizationMembersCard";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -262,6 +263,8 @@ export default function Settings() {
             </dl>
           </CardContent>
         </Card>
+
+        <AccountContactsCard user={ctx.user} />
 
         <Card>
           <CardHeader>

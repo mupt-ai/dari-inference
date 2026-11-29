@@ -28,7 +28,8 @@ class AdminUserSummaryResponseBody(BaseModel):
     """One organization member shown in the admin dashboard."""
 
     user_id: str
-    email: str
+    email: str | None = None
+    phone: str | None = None
     display_name: str | None = None
     created_at: datetime
     total_cost_usd: Decimal
@@ -41,7 +42,7 @@ class AdminOrganizationSummaryResponseBody(BaseModel):
     name: str
     slug: str
     created_by_user_id: str
-    created_by_email: str
+    created_by_email: str | None = None
     created_at: datetime
     deleted_at: datetime | None = None
     credit_granted_usd: Decimal

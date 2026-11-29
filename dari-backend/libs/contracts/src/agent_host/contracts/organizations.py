@@ -17,7 +17,8 @@ class BootstrapUserRequest:
     """Input used to bootstrap a logged-in Supabase user locally."""
 
     supabase_user_id: str
-    email: str
+    email: str | None
+    phone: str | None = None
     display_name: str | None = None
 
 
@@ -38,7 +39,8 @@ class OrganizationMemberSummary:
     """One member of an organization."""
 
     user_id: str
-    email: str
+    email: str | None
+    phone: str | None
     display_name: str | None
     role: OrganizationRole
     created_at: datetime
@@ -81,7 +83,8 @@ class BootstrapUserResponse:
     """User profile plus current memberships after bootstrap."""
 
     user_id: str
-    email: str
+    email: str | None
+    phone: str | None
     display_name: str | None
     organizations: tuple[OrganizationSummary, ...]
     is_admin: bool = False

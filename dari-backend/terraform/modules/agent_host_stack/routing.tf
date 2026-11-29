@@ -306,6 +306,21 @@ resource "google_cloud_run_v2_service" "routing" {
         value = google_storage_bucket.routing_logs.name
       }
 
+      # Dari Link's sign-in by text message: Supabase texts the code, the API stores the user.
+      dynamic "env" {
+        for_each = local.supabase_configured ? [var.supabase_publishable_key] : []
+
+        content {
+          name  = "SUPABASE_PUBLISHABLE_KEY"
+          value = env.value
+        }
+      }
+
+      env {
+        name  = "DARI_API_URL"
+        value = google_cloud_run_v2_service.api.uri
+      }
+
       env {
         name  = "DARI_LINK_SESSION_SECRET"
         value = random_password.link_session_secret.result

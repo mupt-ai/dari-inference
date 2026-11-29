@@ -152,6 +152,10 @@ services:
       DARI_LINK_SESSION_SECRET: ${DARI_LINK_SESSION_SECRET:-local-link-session-secret}
       # Where the Dari Link pages send a user to sign in with Dari.
       DARI_WEB_APP_URL: ${DARI_WEB_APP_URL:-}
+      # Dari Link's sign-in by text message: Supabase texts the code, the API stores the user.
+      SUPABASE_PUBLISHABLE_KEY: ${SUPABASE_PUBLISHABLE_KEY:-}
+      DARI_API_URL: http://api:8080
+      DARI_LINK_TURNSTILE_SITE_KEY: ${DARI_LINK_TURNSTILE_SITE_KEY:-}
     ports:
       - "127.0.0.1:${ROUTING_HOST_PORT:-}:8080"
     volumes:

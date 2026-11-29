@@ -128,7 +128,8 @@ def test_supabase_jwt_verifier_decodes_and_caches_issuer(monkeypatch) -> None:
     ("payload", "match"),
     [
         ({"email": "user@example.test"}, "missing `sub`"),
-        ({"sub": "sup_123"}, "missing `email`"),
+        ({"sub": "sup_123"}, "neither `email` nor `phone`"),
+        ({"sub": "sup_123", "email": "", "phone": ""}, "neither `email` nor `phone`"),
         (
             {"sub": "sup_123", "email": "user@example.test", "user_metadata": {}},
             "",
@@ -240,6 +241,7 @@ def test_supabase_jwt_verifier_rejects_emails_outside_allowlist(monkeypatch) -> 
     payloads = {
         "insider": {"sub": "sup_1", "email": "Avyay@Mupt.ai"},
         "outsider": {"sub": "sup_2", "email": "someone@example.test"},
+        "phone": {"sub": "sup_3", "email": "", "phone": "15551234567"},
     }
     monkeypatch.setattr(auth_module, "PyJWKClient", FakeJwksClient)
     monkeypatch.setattr(auth_module, "_fetch_issuer", lambda discovery_url: "issuer")
@@ -260,3 +262,36 @@ def test_supabase_jwt_verifier_rejects_emails_outside_allowlist(monkeypatch) -> 
     assert verifier.verify_access_token("insider").subject == "sup_1"
     with pytest.raises(jwt.InvalidTokenError, match="restricted"):
         verifier.verify_access_token("outsider")
+    with pytest.raises(jwt.InvalidTokenError, match="restricted"):
+        verifier.verify_access_token("phone")
+
+
+def test_supabase_jwt_verifier_accepts_phone_only_users(monkeypatch) -> None:
+    class FakeSigningKey:
+        key = "public-key"
+
+    class FakeJwksClient:
+        def __init__(self, url: str) -> None:
+            pass
+
+        def get_signing_key_from_jwt(self, token: str) -> FakeSigningKey:
+            return FakeSigningKey()
+
+    monkeypatch.setattr(auth_module, "PyJWKClient", FakeJwksClient)
+    monkeypatch.setattr(auth_module, "_fetch_issuer", lambda discovery_url: "issuer")
+    monkeypatch.setattr(
+        auth_module.jwt,
+        "decode",
+        lambda *args, **kwargs: {"sub": "sup_3", "email": "", "phone": "15551234567"},
+    )
+    verifier = SupabaseJwtVerifier(
+        Settings(
+            credentials_cipher_backend="insecure",
+            object_store_backend="memory",
+            supabase_url="https://supabase.example",
+            supabase_publishable_key="pk_test",
+        )
+    )
+
+    user = verifier.verify_access_token("jwt-token")
+    assert (user.email, user.phone) == (None, "+15551234567")

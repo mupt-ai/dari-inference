@@ -62,10 +62,14 @@ def test_organization_tables_track_memberships_invitations_and_api_keys() -> Non
         "id",
         "supabase_user_id",
         "email",
+        "phone",
         "display_name",
         "created_at",
     } == set(user_table.c.keys())
-    assert {index.name for index in user_table.indexes} == {"ix_users_email"}
+    assert {index.name for index in user_table.indexes} == {
+        "ix_users_email",
+        "ix_users_phone",
+    }
     assert user_table.c.supabase_user_id.unique is True
 
     assert {

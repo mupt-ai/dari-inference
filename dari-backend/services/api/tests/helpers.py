@@ -120,12 +120,14 @@ class StaticSupabaseJwtVerifier:
         *,
         token: str,
         subject: str,
-        email: str,
+        email: str | None,
+        phone: str | None = None,
         display_name: str | None = None,
     ) -> None:
         self._tokens[token] = VerifiedSupabaseUser(
             subject=subject,
             email=email,
+            phone=phone,
             display_name=display_name,
         )
 
@@ -140,7 +142,8 @@ def install_test_supabase_user(
     *,
     token: str = "header.payload.signature",
     subject: str = "sup_user_123",
-    email: str = "user@example.test",
+    email: str | None = "user@example.test",
+    phone: str | None = None,
     display_name: str | None = "User",
 ) -> str:
     """Install or extend a static Supabase verifier on a test app."""
@@ -152,6 +155,7 @@ def install_test_supabase_user(
         token=token,
         subject=subject,
         email=email,
+        phone=phone,
         display_name=display_name,
     )
     return token

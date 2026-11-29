@@ -19,7 +19,8 @@ export type Organization = {
 
 export type OrganizationMember = {
   user_id: string;
-  email: string;
+  email: string | null;
+  phone: string | null;
   display_name: string | null;
   role: OrganizationRole;
   created_at: string;
@@ -37,7 +38,8 @@ export type OrganizationInvitation = {
 
 export type BootstrappedUser = {
   user_id: string;
-  email: string;
+  email: string | null;
+  phone: string | null;
   display_name: string | null;
   organizations: Organization[];
   is_admin: boolean;

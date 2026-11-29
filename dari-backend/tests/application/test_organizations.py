@@ -119,6 +119,7 @@ async def test_upsert_user_inserts_new_user_then_updates_in_place() -> None:
                 session,
                 supabase_user_id="sup_repeat",
                 email="initial@example.test",
+                phone=None,
                 display_name="Initial",
             )
             await session.commit()
@@ -128,6 +129,18 @@ async def test_upsert_user_inserts_new_user_then_updates_in_place() -> None:
                 session,
                 supabase_user_id="sup_repeat",
                 email="updated@example.test",
+                phone=None,
+                display_name="Updated",
+            )
+            await session.commit()
+
+        # A sign-in without an email (by phone) adds the number and keeps the email.
+        async with session_factory() as session:
+            phoned, _ = await service._upsert_user(
+                session,
+                supabase_user_id="sup_repeat",
+                email=None,
+                phone="+15551234567",
                 display_name="Updated",
             )
             await session.commit()
@@ -139,6 +152,9 @@ async def test_upsert_user_inserts_new_user_then_updates_in_place() -> None:
     assert created.id == updated.id
     assert updated.email == "updated@example.test"
     assert updated.display_name == "Updated"
+    assert phoned.id == updated.id
+    assert phoned.email == "updated@example.test"
+    assert phoned.phone == "+15551234567"
 
 
 def _postgres_test_url() -> str | None:

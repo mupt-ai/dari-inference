@@ -9,6 +9,7 @@ import { credentialCipher } from "../credentials/cipher";
 import { sharedRoutingDb } from "../db/client";
 import { linkStore } from "../store/link";
 import { linkUserStore } from "../store/link_users";
+import { hostedLinkPhone } from "./hosted_link_phone";
 
 /**
  * Dari Link's storage on hosted Dari: the control plane's Postgres, through
@@ -56,8 +57,9 @@ function webAppUrl(): string {
 
 /**
  * Link's users on hosted Dari: Dari accounts. A user signs in with Dari (the
- * app's `/link/sign-in` page), so their plans are the ones their account
- * already has, and the pages' cookie remembers them.
+ * app's `/link/sign-in` page) or by a code texted to their phone on the page
+ * itself, so their plans are the ones their account already has, and the
+ * pages' cookie remembers them.
  */
 export const hostedLinkUsers: LinkUsers = {
   // An app belongs to the organization whose key registers it.
@@ -71,6 +73,7 @@ export const hostedLinkUsers: LinkUsers = {
     url: () => `${webAppUrl()}/link/sign-in`,
     signOutUrl: () => `${webAppUrl()}/link/sign-out`,
     redeem: hostedLinkUserStore.redeemSignIn,
+    phone: hostedLinkPhone(),
   },
   connectable: Object.keys(SUBSCRIPTION_PLAN_LABELS) as SubscriptionKind[],
   keyProviders: LINK_KEY_PROVIDERS,

@@ -165,11 +165,11 @@ export function OrganizationDetail({
                 user: (
                   <div className="min-w-0">
                     <div className="truncate">
-                      {user.display_name ?? user.email}
+                      {user.display_name ?? user.email ?? user.phone}
                     </div>
                     {user.display_name ? (
                       <div className="truncate text-xs text-muted-foreground">
-                        {user.email}
+                        {user.email ?? user.phone}
                       </div>
                     ) : null}
                   </div>

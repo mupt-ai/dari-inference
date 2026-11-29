@@ -39,7 +39,7 @@ export function ApiKeyAttributionDialog({
     const normalizedQuery = query.trim().toLowerCase();
     if (!normalizedQuery) return members;
     return members.filter((member) =>
-      `${member.display_name ?? ""} ${member.email}`
+      `${member.display_name ?? ""} ${member.email ?? ""} ${member.phone ?? ""}`
         .toLowerCase()
         .includes(normalizedQuery)
     );
@@ -137,7 +137,7 @@ export function ApiKeyAttributionDialog({
                       </span>
                       {member.display_name && (
                         <span className="block truncate text-xs text-muted-foreground">
-                          {member.email}
+                          {member.email ?? member.phone}
                         </span>
                       )}
                     </span>

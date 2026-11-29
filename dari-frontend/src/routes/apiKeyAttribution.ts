@@ -6,9 +6,9 @@ export type MemberLoadState =
   | { status: "failed" };
 
 export function formatMemberName(
-  member: Pick<OrganizationMember, "display_name" | "email">
+  member: Pick<OrganizationMember, "display_name" | "email" | "phone">
 ): string {
-  return member.display_name?.trim() || member.email;
+  return member.display_name?.trim() || member.email || member.phone || "";
 }
 
 export function formatApiKeyAttribution(

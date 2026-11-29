@@ -89,7 +89,7 @@ function memberMatchesQuery(
   member: OrganizationMember,
   normalizedQuery: string
 ): boolean {
-  return [member.display_name, member.email].some((value) =>
+  return [member.display_name, member.email, member.phone].some((value) =>
     value?.toLocaleLowerCase().includes(normalizedQuery) ?? false
   );
 }
@@ -125,7 +125,7 @@ function compareMemberNames(
   left: OrganizationMember,
   right: OrganizationMember
 ): number {
-  const leftName = left.display_name?.trim() || left.email;
-  const rightName = right.display_name?.trim() || right.email;
+  const leftName = left.display_name?.trim() || left.email || left.phone || "";
+  const rightName = right.display_name?.trim() || right.email || right.phone || "";
   return MEMBER_NAME_COLLATOR.compare(leftName, rightName);
 }

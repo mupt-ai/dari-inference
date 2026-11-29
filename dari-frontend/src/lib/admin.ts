@@ -2,7 +2,8 @@ import { apiFetch } from "@/lib/api";
 
 export type AdminUserSummary = {
   user_id: string;
-  email: string;
+  email: string | null;
+  phone: string | null;
   display_name: string | null;
   created_at: string;
   total_cost_usd: string;
@@ -13,7 +14,7 @@ export type AdminOrganizationSummary = {
   name: string;
   slug: string;
   created_by_user_id: string;
-  created_by_email: string;
+  created_by_email: string | null;
   created_at: string;
   deleted_at: string | null;
   credit_granted_usd: string;

@@ -10,8 +10,10 @@ import {
 } from "@/lib/cliAuth";
 import {
   getSupabaseClient,
+  sendPhoneCode,
   signInWithGoogle,
   signInWithMagicLink,
+  verifyPhoneCode,
 } from "@/lib/supabase";
 import { errorMessage } from "@/lib/utils";
 
@@ -20,7 +22,12 @@ export default function Login() {
   const [email, setEmail] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
-  const [busy, setBusy] = useState<"google" | "email" | null>(null);
+  const [phone, setPhone] = useState("");
+  const [code, setCode] = useState("");
+  const [codeSentTo, setCodeSentTo] = useState<string | null>(null);
+  const [busy, setBusy] = useState<"google" | "email" | "phone" | null>(
+    null
+  );
   const [cliLogin, setCliLogin] = useState<PendingCliLogin | null>(null);
 
   useEffect(() => {
@@ -89,6 +96,42 @@ export default function Login() {
     }
   };
 
+  const handlePhone = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setError(null);
+    setMessage(null);
+    if (codeSentTo === null) {
+      const number = e164(phone);
+      if (!number) {
+        setError("Enter your phone number with its country code, like +1 555 123 4567.");
+        return;
+      }
+      setBusy("phone");
+      try {
+        await sendPhoneCode(number);
+        setCodeSentTo(number);
+        setMessage(`We texted a code to ${number}.`);
+      } catch (e) {
+        setError(errorMessage(e));
+      } finally {
+        setBusy(null);
+      }
+      return;
+    }
+    if (!/^\d{6}$/.test(code.trim())) {
+      setError("Enter the 6-digit code we texted you.");
+      return;
+    }
+    setBusy("phone");
+    try {
+      await verifyPhoneCode(codeSentTo, code.trim());
+      navigate(next, { replace: true });
+    } catch (e) {
+      setBusy(null);
+      setError(errorMessage(e));
+    }
+  };
+
   return (
     <div className="flex min-h-screen items-center justify-center bg-background px-6 py-12">
       <div className="w-full max-w-sm">
@@ -148,6 +191,70 @@ export default function Login() {
             </Button>
           </form>
 
+          {/* The CLI's login finishes with a PKCE code, which a texted code never yields. */}
+          {cliLogin ? null : (
+            <form onSubmit={handlePhone} className="mt-4 space-y-4">
+              <div className="space-y-2">
+                <label
+                  className="block text-[13px] font-medium text-foreground"
+                  htmlFor={codeSentTo === null ? "phone" : "code"}
+                >
+                  {codeSentTo === null ? "Phone" : "Code"}
+                </label>
+                {codeSentTo === null ? (
+                  <Input
+                    id="phone"
+                    type="tel"
+                    value={phone}
+                    onChange={(event) => setPhone(event.target.value)}
+                    placeholder="+1 555 123 4567"
+                    disabled={busy !== null}
+                    autoComplete="tel"
+                  />
+                ) : (
+                  <Input
+                    id="code"
+                    inputMode="numeric"
+                    value={code}
+                    onChange={(event) => setCode(event.target.value)}
+                    placeholder="123456"
+                    maxLength={6}
+                    disabled={busy !== null}
+                    autoComplete="one-time-code"
+                  />
+                )}
+              </div>
+              <Button
+                className="w-full"
+                type="submit"
+                variant="outline"
+                disabled={busy !== null}
+              >
+                {busy === "phone"
+                  ? codeSentTo === null
+                    ? "Sending…"
+                    : "Checking…"
+                  : codeSentTo === null
+                    ? "Text Me A Code"
+                    : "Sign In"}
+              </Button>
+              {codeSentTo === null ? null : (
+                <button
+                  type="button"
+                  className="w-full text-[13px] text-muted-foreground hover:text-foreground"
+                  onClick={() => {
+                    setCodeSentTo(null);
+                    setCode("");
+                    setMessage(null);
+                  }}
+                  disabled={busy !== null}
+                >
+                  Use A Different Number
+                </button>
+              )}
+            </form>
+          )}
+
           {message ? (
             <div className="mt-5 rounded-md border border-border bg-muted/40 px-3 py-2.5 text-[13px] text-muted-foreground">
               {message}
@@ -162,4 +269,10 @@ export default function Login() {
       </div>
     </div>
   );
+}
+
+/** `+1 (555) 123-4567` → `+15551234567`; null unless it is E.164. */
+function e164(input: string): string | null {
+  const number = input.replace(/[\s().-]/g, "");
+  return /^\+[1-9]\d{6,14}$/.test(number) ? number : null;
 }

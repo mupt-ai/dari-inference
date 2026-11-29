@@ -97,6 +97,51 @@ export async function signInWithMagicLink(
   if (error) throw error;
 }
 
+/** Texts a sign-in code; `phone` is E.164, like +15551234567. */
+export async function sendPhoneCode(phone: string) {
+  const client = await getSupabaseClient();
+  const { error } = await client.auth.signInWithOtp({
+    phone,
+    options: { shouldCreateUser: true },
+  });
+  if (error) throw error;
+}
+
+/** Checks a texted code and, when it is right, signs this browser in. */
+export async function verifyPhoneCode(phone: string, token: string) {
+  const client = await getSupabaseClient();
+  const { error } = await client.auth.verifyOtp({ phone, token, type: "sms" });
+  if (error) throw error;
+}
+
+/** Adds an email to the signed-in account; Supabase emails a confirmation link. */
+export async function addEmail(email: string) {
+  const client = await getSupabaseClient();
+  const { error } = await client.auth.updateUser(
+    { email },
+    { emailRedirectTo: `${window.location.origin}/settings` }
+  );
+  if (error) throw error;
+}
+
+/** Texts a code to add `phone` (E.164) to the signed-in account. */
+export async function addPhone(phone: string) {
+  const client = await getSupabaseClient();
+  const { error } = await client.auth.updateUser({ phone });
+  if (error) throw error;
+}
+
+/** Checks the code `addPhone` texted; the session then carries the phone. */
+export async function verifyAddedPhone(phone: string, token: string) {
+  const client = await getSupabaseClient();
+  const { error } = await client.auth.verifyOtp({
+    phone,
+    token,
+    type: "phone_change",
+  });
+  if (error) throw error;
+}
+
 export async function signOut() {
   const client = await getSupabaseClient();
   await client.auth.signOut();

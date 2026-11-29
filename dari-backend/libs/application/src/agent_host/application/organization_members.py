@@ -174,6 +174,7 @@ def _build_member_summary(
     return OrganizationMemberSummary(
         user_id=user.id,
         email=user.email,
+        phone=user.phone,
         display_name=user.display_name,
         role=membership.role,
         created_at=normalize_utc(membership.created_at),

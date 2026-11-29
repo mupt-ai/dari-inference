@@ -149,7 +149,7 @@ export function OrganizationMembersTable({
                   <td className="min-w-0 px-3 py-2">
                     <div className="max-w-3xl">
                       <div className="break-words font-medium text-foreground">
-                        {member.display_name || member.email}
+                        {member.display_name || member.email || member.phone}
                         {member.user_id === actorUserId ? (
                           <span className="ml-1 font-normal text-muted-foreground">
                             (You)
@@ -158,7 +158,7 @@ export function OrganizationMembersTable({
                       </div>
                       {member.display_name ? (
                         <div className="break-words text-xs text-muted-foreground">
-                          {member.email}
+                          {member.email ?? member.phone}
                         </div>
                       ) : null}
                     </div>

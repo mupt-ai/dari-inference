@@ -48,7 +48,8 @@ class User(Base):
 
     id: Mapped[str] = mapped_column(Text, primary_key=True)
     supabase_user_id: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
-    email: Mapped[str] = mapped_column(Text, nullable=False, unique=True, index=True)
+    email: Mapped[str | None] = mapped_column(Text, nullable=True, unique=True, index=True)
+    phone: Mapped[str | None] = mapped_column(Text, nullable=True, unique=True, index=True)
     display_name: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),

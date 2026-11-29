@@ -236,7 +236,7 @@ export function OrganizationAdminPanel({
       setErasingUser(null);
       setError(null);
       setInfo(
-        `Erased ${erasingUser.email} (${result.user_id}): ` +
+        `Erased ${erasingUser.email ?? erasingUser.phone} (${result.user_id}): ` +
           `${result.erased_organization_ids.length} organizations erased, ` +
           `${result.left_organization_ids.length} left, ` +
           `${result.credentials_wiped} credentials wiped, ` +
@@ -344,13 +344,13 @@ export function OrganizationAdminPanel({
         onOpenChange={(open) => {
           if (!open && !erasing) setErasingUser(null);
         }}
-        title={erasingUser ? `Erase ${erasingUser.email}?` : "Erase User?"}
+        title={erasingUser ? `Erase ${erasingUser.email ?? erasingUser.phone}?` : "Erase User?"}
         description="Permanently erases this user's personal data: wipes their stored credentials, deletes their personal organization's requests and stored payloads, revokes their keys, removes them from shared organizations, and anonymizes their account. Billing records are kept. This cannot be undone."
         confirmLabel="Erase User"
         confirming={erasing}
         confirmDisabled={
           !erasingUser ||
-          eraseEmail.trim().toLowerCase() !== erasingUser.email.toLowerCase()
+          eraseEmail.trim().toLowerCase() !== (erasingUser.email ?? erasingUser.phone ?? "").toLowerCase()
         }
         variant="destructive"
         onConfirm={() => void confirmErase()}

@@ -19,7 +19,8 @@ class VerifiedSupabaseUser:
     """Minimal verified Supabase user claims used by management routes."""
 
     subject: str
-    email: str
+    email: str | None
+    phone: str | None = None
     display_name: str | None = None
 
 
@@ -52,12 +53,22 @@ class SupabaseJwtVerifier:
             options={"verify_aud": False},
         )
         subject = payload.get("sub")
-        email = payload.get("email")
+        email = payload.get("email") or None
+        # Supabase stores phones as digits without the plus.
+        phone = payload.get("phone") or None
         if not isinstance(subject, str) or not subject:
             raise jwt.InvalidTokenError("Supabase access token is missing `sub`.")
-        if not isinstance(email, str) or not email:
-            raise jwt.InvalidTokenError("Supabase access token is missing `email`.")
-        if self._allowed_emails and email.lower() not in self._allowed_emails:
+        if email is not None and not isinstance(email, str):
+            raise jwt.InvalidTokenError("Supabase access token has a bad `email`.")
+        if phone is not None and not isinstance(phone, str):
+            raise jwt.InvalidTokenError("Supabase access token has a bad `phone`.")
+        if email is None and phone is None:
+            raise jwt.InvalidTokenError(
+                "Supabase access token has neither `email` nor `phone`."
+            )
+        if self._allowed_emails and (
+            email is None or email.lower() not in self._allowed_emails
+        ):
             raise jwt.InvalidTokenError("This environment is restricted.")
 
         display_name = None
@@ -72,6 +83,7 @@ class SupabaseJwtVerifier:
         return VerifiedSupabaseUser(
             subject=subject,
             email=email,
+            phone=None if phone is None else "+" + phone.lstrip("+"),
             display_name=display_name,
         )
 
