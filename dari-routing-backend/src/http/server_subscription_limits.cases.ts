@@ -627,10 +627,12 @@ test("Muse Code's model list resolves the router named in its path", async () =>
   }));
 
   expect(response.status).toBe(200);
+  // Each entry states the context limit the resolved router gives its model.
+  const metadata = { "muse-code": { limit: { context: 128_000 } } };
   expect(await response.json()).toEqual({
     data: [
-      { id: "dari/routing", display_label: "Dari Routing", is_default: true },
-      { id: "dari/model/meta/muse-spark-1.3", display_label: "meta/muse-spark-1.3", is_default: false },
+      { id: "dari/routing", display_label: "Dari Routing", is_default: true, metadata },
+      { id: "dari/model/meta/muse-spark-1.3", display_label: "meta/muse-spark-1.3", is_default: false, metadata },
     ],
   });
 });

@@ -13,7 +13,8 @@ the conversation. Compact or shorten the conversation before retrying.
 
 The model catalog API exposes `standard_context_limit` alongside `context_window`.
 A null standard limit means the offering has no configured pricing boundary.
-Codex receives a context window capped at that boundary.
+Coding agents launched or set up through `dari` receive each model's context
+window capped at that boundary, so they compact before a request is rejected.
 
 Input accounting uses estimates, including prior provider-reported usage when
 available. Estimates are not exact provider token counts and cannot guarantee a
