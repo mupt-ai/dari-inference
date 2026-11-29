@@ -55,6 +55,7 @@ test("serializes the selected source protocols for every Tools and Skills endpoi
       "openai_chat",
       "openai_responses",
       "anthropic_messages",
+      "gemini_generate_content",
     ],
   });
 

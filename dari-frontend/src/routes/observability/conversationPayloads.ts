@@ -125,6 +125,7 @@ export function conversationOutput(
 ): ConversationOutput | null {
   if (format === "openai_responses") return responsesOutput(payload);
   if (format === "anthropic_messages") return anthropicOutput(payload);
+  if (format === "gemini_generate_content") return geminiOutput(payload);
   return chatCompletionOutput(payload);
 }
 
@@ -207,6 +208,31 @@ function anthropicOutput(payload: unknown): ConversationOutput | null {
       id: stringValue(block.id),
       name,
       arguments: serializedObject(block.input),
+    });
+  }
+  return { text: text.join("\n"), toolCalls };
+}
+
+function geminiOutput(payload: unknown): ConversationOutput | null {
+  const body = objectValue(payload);
+  const candidates = Array.isArray(body?.candidates) ? body.candidates : [];
+  const content = objectValue(objectValue(candidates[0])?.content);
+  if (!content || !Array.isArray(content.parts)) return null;
+  const text: string[] = [];
+  const toolCalls: ConversationToolCall[] = [];
+  for (const value of content.parts) {
+    const part = objectValue(value);
+    if (!part || part.thought === true) continue;
+    const valueText = stringValue(part.text);
+    if (valueText) text.push(valueText);
+    if (objectValue(part.inlineData)) text.push("[Image]");
+    const call = objectValue(part.functionCall);
+    const name = stringValue(call?.name);
+    if (!call || !name) continue;
+    toolCalls.push({
+      id: stringValue(call.id),
+      name,
+      arguments: serializedObject(call.args),
     });
   }
   return { text: text.join("\n"), toolCalls };

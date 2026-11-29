@@ -20,7 +20,16 @@ def test_agent_preferences_are_server_owned_and_scoped() -> None:
         bootstrap = client.post("/v1/me/bootstrap", headers=headers).json()
         organization_id = bootstrap["organizations"][0]["id"]
         base = f"/v1/organizations/{organization_id}/agent-preferences"
-        for agent in ("claude", "codex", "opencode", "pi", "muse", "openclaw", "hermes"):
+        for agent in (
+            "claude",
+            "codex",
+            "opencode",
+            "pi",
+            "muse",
+            "openclaw",
+            "hermes",
+            "agy",
+        ):
             assert client.get(f"{base}/{agent}", headers=headers).json() == {
                 "subscription_opt_out": False
             }

@@ -198,7 +198,7 @@ export type UsageCostReport = {
 };
 
 const REASONING_EFFORTS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
-const SOURCE_PROTOCOLS = ["openai_chat", "openai_responses", "anthropic_messages"] as const;
+const SOURCE_PROTOCOLS = ["openai_chat", "openai_responses", "anthropic_messages", "gemini_generate_content"] as const;
 const REQUEST_KINDS = ["user_message", "tool_continuation", "other"] as const;
 const BLOB_FORMATS = ["chat_projection_v1", "interaction_request_v1"] as const;
 const REQUEST_STATUSES = ["completed", "provider_error", "selector_error", "aborted"] as const;

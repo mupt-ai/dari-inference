@@ -3,7 +3,7 @@
     {
       "id": "default",
       "label": "Default",
-      "description": "GPT-6.2 Sol and GPT-6 Luna. Used by Pi, OpenCode, OpenClaw, and Hermes Agent.",
+      "description": "GPT-6.2 Sol and GPT-6 Luna. Used by Pi, OpenCode, OpenClaw, Hermes Agent, and Antigravity CLI.",
       "models": {
         "openai/gpt-6.2-sol": [
           "high",

@@ -51,6 +51,7 @@ CODING_AGENTS = (
     CodingAgentInfo("pi", "pi", shared_default=True),
     CodingAgentInfo("openclaw", "openclaw", shared_default=True),
     CodingAgentInfo("hermes", "hermes", shared_default=True),
+    CodingAgentInfo("antigravity", "agy", shared_default=True),
 )
 CodingAgent = Literal[tuple(agent.id for agent in CODING_AGENTS)]
 CodingAgentCommand = Literal[tuple(agent.command for agent in CODING_AGENTS)]
@@ -63,6 +64,7 @@ RoutingSourceProtocol = Literal[
     "openai_chat",
     "openai_responses",
     "anthropic_messages",
+    "gemini_generate_content",
 ]
 RoutingRequestKind = Literal["user_message", "tool_continuation", "other"]
 RoutingRequestBlobFormat = Literal[

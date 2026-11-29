@@ -484,6 +484,7 @@
     {
       "id": "google/gemini-3.8-flash",
       "display_name": "Gemini 3.8 Flash",
+      "deprecated": true,
       "default_provider": "google",
       "average_output_tokens": {
         "low": 250,

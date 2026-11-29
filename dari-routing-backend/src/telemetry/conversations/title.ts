@@ -19,6 +19,7 @@ const TITLE_SOURCE_PROTOCOLS = new Set<InteractionRequest["sourceProtocol"]>([
   "openai_chat",
   "openai_responses",
   "anthropic_messages",
+  "gemini_generate_content",
 ]);
 
 export type ConversationTitleTask = {

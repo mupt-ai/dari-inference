@@ -2,6 +2,7 @@ export const ROUTING_ACTIVITY_SOURCE_PROTOCOLS = [
   "openai_chat",
   "openai_responses",
   "anthropic_messages",
+  "gemini_generate_content",
 ] as const;
 
 export type RoutingActivitySourceProtocol =
@@ -14,6 +15,7 @@ const ROUTING_ACTIVITY_SOURCE_PROTOCOL_LABELS: Record<
   openai_chat: "Chat Completions",
   openai_responses: "OpenAI Responses",
   anthropic_messages: "Anthropic Messages",
+  gemini_generate_content: "Gemini API",
 };
 
 const ROUTING_ACTIVITY_SOURCE_PROTOCOL_SET = new Set<string>(

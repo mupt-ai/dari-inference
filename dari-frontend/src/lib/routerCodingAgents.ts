@@ -16,6 +16,7 @@ export const CODING_AGENTS = [
   { value: "pi", label: "Pi", sharedDefault: true, picksRouter: true },
   { value: "openclaw", label: "OpenClaw", sharedDefault: true, picksRouter: false },
   { value: "hermes", label: "Hermes Agent", sharedDefault: true, picksRouter: false },
+  { value: "antigravity", label: "Antigravity CLI", sharedDefault: true, picksRouter: true },
 ] as const;
 
 export type CodingAgent = (typeof CODING_AGENTS)[number]["value"];

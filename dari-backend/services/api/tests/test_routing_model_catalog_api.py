@@ -57,7 +57,7 @@ def test_org_router_model_catalog_hides_deprecated_by_default() -> None:
     assert "xai/grok-4.7" in model_ids
     assert "google/gemini-4-neon" in model_ids
     assert "google/gemini-4-hydrogen" in model_ids
-    assert "google/gemini-3.8-flash" in model_ids
+    assert "google/gemini-3.8-flash" not in model_ids
     assert "moonshotai/Kimi-K3" not in model_ids
     assert "moonshotai/Kimi-K3.1-Pro" in model_ids
     assert "meta/muse-spark-open" in model_ids

@@ -30,7 +30,7 @@ test("serializes the selected source protocols in Models requests", async () => 
   });
   await getRoutingActivityModels("org_123", {
     ...common,
-    sourceProtocols: ["openai_chat", "openai_responses", "anthropic_messages"],
+    sourceProtocols: ["openai_chat", "openai_responses", "anthropic_messages", "gemini_generate_content"],
   });
   await getRoutingActivityModels("org_123", {
     ...common,
