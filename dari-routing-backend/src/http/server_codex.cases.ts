@@ -100,7 +100,7 @@ test("codex models endpoint authenticates and returns conservative model metadat
         supports_image_detail_original: false,
         context_window: 272_000,
         max_context_window: 272_000,
-        auto_compact_token_limit: null,
+        auto_compact_token_limit: 217_600,
         comp_hash: null,
         effective_context_window_percent: 95,
         experimental_supported_tools: [],
