@@ -37,6 +37,7 @@ import {
 import { groupConversationTimelineSteps } from "@/routes/observability/conversationTimelineGrouping";
 import {
   decisionSourceChipDetails,
+  selectorThinking,
   selectorThinkingAvailable,
 } from "@/routes/observability/selectorDecisionPresentation";
 import {
@@ -654,15 +655,6 @@ function selectorDecisionSummary(step: RoutingConversationStep): string {
     ? ""
     : ` for ${turns} ${turns === 1 ? "turn" : "turns"}`;
   return `Selected ${routeLabel(model, step.selector_selected_reasoning_effort)}${lease}`;
-}
-
-// Selector output is the policy's literal completion: an optional
-// <think>...</think> trace followed by the action JSON. The trace itself may
-// end with a stray closer the model wrote, so the split takes the last one.
-function selectorThinking(text: string): string | null {
-  const match = /^<think>([\s\S]*)<\/think>/.exec(text.trim());
-  if (!match) return null;
-  return match[1]!.replace(/<\/?think>/g, "").trim();
 }
 
 function StepMetadata({ step }: { step: RoutingConversationStep }) {

@@ -51,3 +51,33 @@ export function selectorThinkingAvailable(
 ): boolean {
   return !step.selector_policy_bypassed && step.selector_output_url !== null;
 }
+
+// Selector output is stored in one of three shapes: the policy's literal
+// completion (an optional <think>...</think> trace, then the action JSON); the
+// Auto Router API's JSON response, which a local gateway stores with the trace
+// under `thinking`; or, when earlier outputs were rejected, a wrapper around
+// every attempt, the last of which made the decision.
+export function selectorThinking(text: string): string | null {
+  const trimmed = text.trim();
+  // The trace may end with a stray closer the model wrote, so the split takes
+  // the last one.
+  const literal = /^<think>([\s\S]*)<\/think>/.exec(trimmed);
+  if (literal) return thinkingText(literal[1]!);
+  let output: unknown;
+  try {
+    output = JSON.parse(trimmed);
+  } catch {
+    return null;
+  }
+  if (typeof output !== "object" || output === null) return null;
+  const { kind, attempts, thinking } = output as Record<string, unknown>;
+  if (kind === "selector_output_attempts" && Array.isArray(attempts)) {
+    const last: unknown = attempts.at(-1)?.output_text;
+    return typeof last === "string" ? selectorThinking(last) : null;
+  }
+  return typeof thinking === "string" ? thinkingText(thinking) : null;
+}
+
+function thinkingText(trace: string): string | null {
+  return trace.replace(/<\/?think>/g, "").trim() || null;
+}

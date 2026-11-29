@@ -3,6 +3,7 @@ import { expect, test } from "bun:test";
 import type { RoutingConversationStep } from "../src/lib/routingConversations";
 import {
   decisionSourceChipDetails,
+  selectorThinking,
   selectorThinkingAvailable,
 } from "../src/routes/observability/selectorDecisionPresentation";
 import {
@@ -74,6 +75,54 @@ test("keeps the decision label and thinking control for a policy run", () => {
 
   expect(decisionSourceChipDetails(step)?.label).toBe("Decided");
   expect(selectorThinkingAvailable(step)).toBe(true);
+});
+
+test("reads the thinking trace from the policy's literal completion", () => {
+  expect(
+    selectorThinking('<think>\nLong refactor; keep the cache.</think></think>{"action":"A","turns":20}'),
+  ).toBe("Long refactor; keep the cache.");
+  expect(selectorThinking('{"action":"A","turns":20}')).toBeNull();
+});
+
+test("reads the thinking trace a local gateway stores from the Auto Router API", () => {
+  expect(
+    selectorThinking(
+      JSON.stringify({
+        selected_model: "openai/gpt-5.6-luna",
+        reasoning_effort: "medium",
+        reason: "Long refactor; keep the cache.",
+        lease_turns_remaining: 19,
+        thinking: "\nLong refactor; keep the cache.\n",
+      }),
+    ),
+  ).toBe("Long refactor; keep the cache.");
+  expect(
+    selectorThinking(
+      JSON.stringify({
+        selected_model: "openai/gpt-5.6-luna",
+        reasoning_effort: "medium",
+        reason: "Policy selected Action A.",
+      }),
+    ),
+  ).toBeNull();
+});
+
+test("reads the thinking trace of the deciding attempt after rejected outputs", () => {
+  expect(
+    selectorThinking(
+      JSON.stringify({
+        schema_version: 1,
+        kind: "selector_output_attempts",
+        attempts: [
+          { outcome: "rejected", output_text: "<think>First try.</think>{}" },
+          {
+            outcome: "accepted",
+            output_text: '<think>Second try.</think>{"action":"B"}',
+          },
+        ],
+      }),
+    ),
+  ).toBe("Second try.");
 });
 
 test("labels a session pin hold as pinned", () => {
