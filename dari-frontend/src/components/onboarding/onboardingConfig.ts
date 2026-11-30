@@ -2,7 +2,7 @@ export const DOCS_QUICKSTART_URL =
   "https://docs.dari.dev/router/quickstart";
 
 export const DARI_CLI_INSTALL_COMMAND =
-  "curl -fsSL https://raw.githubusercontent.com/mupt-ai/dari/main/install.sh | bash";
+  "curl -fsSL https://dari.dev/install.sh | bash";
 
 export const AGENT_TOOLS = [
   { value: "claude-code", label: "Claude Code" },

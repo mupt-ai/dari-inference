@@ -84,8 +84,8 @@ function Chevron() {
 }
 
 /** The script's host gives way to an ellipsis when space runs out; its path always shows. */
-const SCRIPT_HOST = "https://raw.githubusercontent.com";
-const SCRIPT_PATH = "/mupt-ai/dari/main/install.sh";
+const SCRIPT_HOST = "https://dari.dev";
+const SCRIPT_PATH = "/install.sh";
 const INSTALL = `curl -fsSL ${SCRIPT_HOST}${SCRIPT_PATH} | bash`;
 /** A URL in pieces that end at its slashes, so that when the command wraps it breaks there. */
 const breakable = (url: string) =>

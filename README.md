@@ -70,7 +70,7 @@ The session-affinity headers keep turns from one coding session grouped together
 The managed path lets you define routers as YAML manifests and create them with the public CLI. The [`dari/packages/router/examples/managed/`](dari/packages/router/examples/managed/) directory contains examples for automatic selection, BYOK, custom rules, and eval-backed routing.
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/mupt-ai/dari/main/install.sh | bash
+curl -fsSL https://dari.dev/install.sh | bash
 dari auth login
 dari router create dari/packages/router/examples/managed/dari/router.yml
 dari router get <router-id>

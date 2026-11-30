@@ -177,6 +177,8 @@ jobs:
               - 'dari/bunfig.toml'
               - 'dari-frontend/**'
               - 'dari-landing-page/**'
+              # dari.dev serves the CLI's installer.
+              - 'dari/install.sh'
               - 'dari-business-landing-page/**'
               - 'cache-graphing/**'
               # The cache-cost curve bundles model prices from these at build time.
@@ -892,13 +894,19 @@ jobs:
           set -euo pipefail
           gcloud storage rsync dari-landing-page/dist "gs://${BUCKET}" \
             --recursive \
-            --exclude='^index\.html$'
+            --exclude='^(index\.html|install\.sh)$'
 
           gcloud storage objects update "gs://${BUCKET}/assets/**" \
             --cache-control="public, max-age=31536000, immutable"
 
           gcloud storage cp dari-landing-page/dist/index.html "gs://${BUCKET}/index.html" \
             --cache-control="no-cache, must-revalidate"
+
+          # The CLI's installer, for `curl -fsSL https://dari.dev/install.sh | bash`: plain text, and
+          # cached for minutes so a fix reaches people soon after a deploy.
+          gcloud storage cp dari-landing-page/dist/install.sh "gs://${BUCKET}/install.sh" \
+            --content-type="text/plain; charset=utf-8" \
+            --cache-control="public, max-age=300"
 
           # The site's other pages answer 200 at their own paths instead of falling through to
           # the bucket's not-found page: each is the same index.html, which draws the page for

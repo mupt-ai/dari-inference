@@ -27,6 +27,7 @@ on:
       - "dari-routing-backend/**"
       - "dari-frontend/**"
       - "dari-landing-page/**"
+      - "dari/install.sh"
       - "cache-graphing/**"
       - ".github/workflows/**"
 

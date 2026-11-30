@@ -56,7 +56,7 @@ test("setup guide leads with the agent commands and links to the plans", async (
   );
   await page.goto("/routers");
   const dialog = page.getByRole("dialog", { name: "Run Your Coding Agent Through Dari" });
-  await expect(dialog.locator("code").first()).toContainText("install.sh | bash");
+  await expect(dialog.locator("code").first()).toHaveText("curl -fsSL https://dari.dev/install.sh | bash");
   await expect(dialog.locator("code").last()).toHaveText("dari claude");
   await dialog.getByRole("button", { name: "Codex", exact: true }).click();
   await expect(dialog.locator("code").last()).toHaveText("dari codex");
