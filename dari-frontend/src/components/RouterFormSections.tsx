@@ -521,8 +521,8 @@ export function RouterAdvancedSettings({
   onResetMinHoursChange: (next: number) => void;
   speculativeRouting: boolean;
   onSpeculativeRoutingChange: (next: boolean) => void;
-  sessionPinning: boolean;
-  onSessionPinningChange: (next: boolean) => void;
+  sessionPinning?: boolean;
+  onSessionPinningChange?: (next: boolean) => void;
   nativeCompaction: boolean;
   onNativeCompactionChange: (next: boolean) => void;
   imageCapabilityFiltering: boolean;
@@ -567,12 +567,14 @@ export function RouterAdvancedSettings({
           disabled={disabled}
           id={`${idPrefix}-speculative-routing`}
         />
-        <RouterSessionPinningField
-          checked={sessionPinning}
-          onCheckedChange={onSessionPinningChange}
-          disabled={disabled}
-          id={`${idPrefix}-session-pinning`}
-        />
+        {sessionPinning !== undefined && onSessionPinningChange ? (
+          <RouterSessionPinningField
+            checked={sessionPinning}
+            onCheckedChange={onSessionPinningChange}
+            disabled={disabled}
+            id={`${idPrefix}-session-pinning`}
+          />
+        ) : null}
         <RouterNativeCompactionField
           checked={nativeCompaction}
           onCheckedChange={onNativeCompactionChange}

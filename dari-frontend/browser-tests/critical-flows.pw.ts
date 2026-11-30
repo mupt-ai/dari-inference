@@ -113,8 +113,7 @@ test("creates and edits a router", async ({ page, request }) => {
   await longContext.getByRole("button", { name: "Enabled", exact: true }).click();
   await page.screenshot({ path: "browser-test-results/long-context-opt-in.png" });
   const sessionPinning = page.getByRole("group", { name: /^Pin Model Per Session/ });
-  await expect(sessionPinning.getByRole("button", { name: "Disabled", exact: true })).toHaveAttribute("aria-pressed", "true");
-  await sessionPinning.getByRole("button", { name: "Enabled", exact: true }).click();
+  await expect(sessionPinning).toHaveCount(0);
 
   await page.getByLabel("Router Name").fill("Browser Smoke Router");
   await page.getByRole("button", { name: "Create" }).click();
@@ -133,21 +132,21 @@ test("creates and edits a router", async ({ page, request }) => {
     expect(response.status()).toBe(200);
     return ((await response.json()) as { session_pinning: boolean }).session_pinning;
   };
-  expect(await sessionPinningSetting()).toBe(true);
+  expect(await sessionPinningSetting()).toBe(false);
 
   await page.getByPlaceholder("Router Name").fill("Browser Smoke Router Edited");
   await page.getByRole("button", { name: "Routing", exact: true }).click();
   await page.getByText("Advanced Settings", { exact: true }).click();
   await expect(longContext.getByRole("button", { name: "Enabled", exact: true })).toHaveAttribute("aria-pressed", "true");
   await longContext.getByRole("button", { name: "Disabled", exact: true }).click();
-  await expect(sessionPinning.getByRole("button", { name: "Enabled", exact: true })).toHaveAttribute("aria-pressed", "true");
-  await sessionPinning.getByRole("button", { name: "Disabled", exact: true }).click();
+  await expect(sessionPinning.getByRole("button", { name: "Disabled", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await sessionPinning.getByRole("button", { name: "Enabled", exact: true }).click();
   await page.getByRole("button", { name: "Save" }).click();
   await expect(
     page.getByRole("heading", { name: "Browser Smoke Router Edited" }),
   ).toBeVisible();
   await expect(page.getByRole("button", { name: "Save" })).toHaveCount(0);
-  expect(await sessionPinningSetting()).toBe(false);
+  expect(await sessionPinningSetting()).toBe(true);
 });
 
 test("assigns coding agents from the router cards", async ({ page, request }) => {

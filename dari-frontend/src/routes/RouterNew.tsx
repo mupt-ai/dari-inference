@@ -63,7 +63,6 @@ export default function RouterNew() {
   const [primaryRetries, setPrimaryRetries] = useState(1);
   const [resetMinHours, setResetMinHours] = useState(DEFAULT_RESET_MIN_HOURS);
   const [speculativeRouting, setSpeculativeRouting] = useState(true);
-  const [sessionPinning, setSessionPinning] = useState(false);
   const [nativeCompaction, setNativeCompaction] = useState(false);
   const [allowLongContext, setAllowLongContext] = useState(false);
   const [evalScoreImputation, setEvalScoreImputation] = useState(false);
@@ -110,7 +109,6 @@ export default function RouterNew() {
     setPrimaryRetries(1);
     setResetMinHours(DEFAULT_RESET_MIN_HOURS);
     setSpeculativeRouting(true);
-    setSessionPinning(false);
     setNativeCompaction(false);
     setEvalScoreImputation(true);
     setImageCapabilityFiltering(true);
@@ -207,7 +205,6 @@ export default function RouterNew() {
         fast_models: fastModels,
         primary_retries: primaryRetries,
         speculative_routing: speculativeRouting,
-        session_pinning: sessionPinning,
         native_compaction: nativeCompaction,
         model_sources: modelSources,
         reset_min_hours: resetMinHours,
@@ -326,8 +323,6 @@ export default function RouterNew() {
             onResetMinHoursChange={setResetMinHours}
             speculativeRouting={speculativeRouting}
             onSpeculativeRoutingChange={setSpeculativeRouting}
-            sessionPinning={sessionPinning}
-            onSessionPinningChange={setSessionPinning}
             nativeCompaction={nativeCompaction}
             onNativeCompactionChange={setNativeCompaction}
             imageCapabilityFiltering={imageCapabilityFiltering}
