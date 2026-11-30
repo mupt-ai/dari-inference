@@ -2,6 +2,7 @@ import { type FormEvent, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 
 import { Button } from "@/components/ui/button";
+import { PhoneInput } from "@/components/PhoneInput";
 import { Input } from "@/components/ui/input";
 import { loginNext, startLogin } from "@/lib/auth";
 import {
@@ -15,19 +16,22 @@ import {
   signInWithMagicLink,
   verifyPhoneCode,
 } from "@/lib/supabase";
+import { defaultCountry, toE164 } from "@/lib/phone";
 import { errorMessage } from "@/lib/utils";
+
+type Method = "email" | "phone";
+type Step = "enter" | "checkEmail" | "code";
 
 export default function Login() {
   const navigate = useNavigate();
-  const [email, setEmail] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  const [message, setMessage] = useState<string | null>(null);
-  const [phone, setPhone] = useState("");
+  const [method, setMethod] = useState<Method>("email");
+  const [step, setStep] = useState<Step>("enter");
+  const [value, setValue] = useState("");
   const [code, setCode] = useState("");
-  const [codeSentTo, setCodeSentTo] = useState<string | null>(null);
-  const [busy, setBusy] = useState<"google" | "email" | "phone" | null>(
-    null
-  );
+  const [country, setCountry] = useState(defaultCountry);
+  const [sentTo, setSentTo] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState<"google" | "form" | null>(null);
   const [cliLogin, setCliLogin] = useState<PendingCliLogin | null>(null);
 
   useEffect(() => {
@@ -58,9 +62,20 @@ export default function Login() {
   const next = loginNext(window.location.search);
   const redirectTo = `${window.location.origin}/auth/callback${cliLogin ? "?cli_login=1" : ""}`;
 
+  const back = () => {
+    setStep("enter");
+    setCode("");
+    setError(null);
+  };
+
+  const switchMethod = () => {
+    setMethod(method === "email" ? "phone" : "email");
+    setValue("");
+    setError(null);
+  };
+
   const handleGoogleSignIn = async () => {
     setError(null);
-    setMessage(null);
     setBusy("google");
     try {
       if (!cliLogin) startLogin(next);
@@ -71,24 +86,44 @@ export default function Login() {
     }
   };
 
-  const handleMagicLink = async (event: FormEvent<HTMLFormElement>) => {
+  const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    const trimmedEmail = email.trim();
-    if (!trimmedEmail) {
-      setError("Enter your email address.");
+    setError(null);
+    if (step === "code") {
+      if (!/^\d{6}$/.test(code.trim())) {
+        setError("Enter the 6-digit code we texted you.");
+        return;
+      }
+      setBusy("form");
+      try {
+        await verifyPhoneCode(sentTo, code.trim());
+        navigate(next, { replace: true });
+      } catch (e) {
+        setBusy(null);
+        setError(errorMessage(e));
+      }
       return;
     }
-    setError(null);
-    setMessage(null);
-    setBusy("email");
-    try {
-      if (!cliLogin) startLogin(next);
-      await signInWithMagicLink(
-        trimmedEmail,
-        redirectTo,
-        cliLogin?.codeChallenge
+    const target = method === "email" ? value.trim() : toE164(country, value);
+    if (!target) {
+      setError(
+        method === "email"
+          ? "Enter your email address."
+          : "Enter a valid phone number."
       );
-      setMessage("Check your email for a Dari sign-in link.");
+      return;
+    }
+    setBusy("form");
+    try {
+      if (method === "email") {
+        if (!cliLogin) startLogin(next);
+        await signInWithMagicLink(target, redirectTo, cliLogin?.codeChallenge);
+        setStep("checkEmail");
+      } else {
+        await sendPhoneCode(target);
+        setStep("code");
+      }
+      setSentTo(target);
     } catch (e) {
       setError(errorMessage(e));
     } finally {
@@ -96,183 +131,146 @@ export default function Login() {
     }
   };
 
-  const handlePhone = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    setError(null);
-    setMessage(null);
-    if (codeSentTo === null) {
-      const number = e164(phone);
-      if (!number) {
-        setError("Enter your phone number with its country code, like +1 555 123 4567.");
-        return;
-      }
-      setBusy("phone");
-      try {
-        await sendPhoneCode(number);
-        setCodeSentTo(number);
-        setMessage(`We texted a code to ${number}.`);
-      } catch (e) {
-        setError(errorMessage(e));
-      } finally {
-        setBusy(null);
-      }
-      return;
-    }
-    if (!/^\d{6}$/.test(code.trim())) {
-      setError("Enter the 6-digit code we texted you.");
-      return;
-    }
-    setBusy("phone");
-    try {
-      await verifyPhoneCode(codeSentTo, code.trim());
-      navigate(next, { replace: true });
-    } catch (e) {
-      setBusy(null);
-      setError(errorMessage(e));
-    }
-  };
+  const subtitle = cliLogin
+    ? "Complete your Dari CLI login."
+    : next.startsWith("/link/")
+      ? "Connect your AI subscriptions with Dari Link."
+      : null;
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-background px-6 py-12">
-      <div className="w-full max-w-sm">
-        <div className="mb-8 flex items-center justify-center gap-2.5 font-wordmark text-lg font-medium tracking-[-0.01em]">
-          <img src="/logo-mark.svg" alt="" width={28} height={28} />
-          dari.dev
-        </div>
+      <div className="w-full max-w-[360px]">
+        <img src="/logo-mark.svg" alt="dari.dev" width={36} height={36} className="mx-auto mb-6" />
 
-        <div className="border border-border bg-card p-8">
-          {cliLogin || next.startsWith("/link/") ? (
-            <p className="mb-6 text-sm text-muted-foreground">
-              {cliLogin
-                ? "Complete your Dari CLI login."
-                : "Connect your AI subscriptions with Dari Link."}
-            </p>
-          ) : null}
+        {step === "enter" ? (
+          <>
+            <h1 className="text-center text-xl font-semibold tracking-tight text-foreground">
+              Sign In to Dari
+            </h1>
+            {subtitle ? (
+              <p className="mt-2 text-center text-sm text-muted-foreground">{subtitle}</p>
+            ) : null}
 
-          <Button
-            className="w-full"
-            onClick={handleGoogleSignIn}
-            disabled={busy !== null}
-          >
-            {busy === "google" ? "Redirecting…" : "Continue With Google"}
-          </Button>
-
-          <div className="my-5 flex items-center gap-3 text-xs text-muted-foreground">
-            <div className="h-px flex-1 bg-border" />
-            <span>Or</span>
-            <div className="h-px flex-1 bg-border" />
-          </div>
-
-          <form onSubmit={handleMagicLink} className="space-y-4">
-            <div className="space-y-2">
-              <label
-                className="block text-[13px] font-medium text-foreground"
-                htmlFor="email"
-              >
-                Email
-              </label>
-              <Input
-                id="email"
-                type="email"
-                value={email}
-                onChange={(event) => setEmail(event.target.value)}
-                placeholder="you@example.com"
+            <div className="mt-8 space-y-3">
+              <Button
+                variant="outline"
+                className="h-10 w-full gap-2"
+                onClick={handleGoogleSignIn}
                 disabled={busy !== null}
-                autoComplete="email"
-              />
-            </div>
-            <Button
-              className="w-full"
-              type="submit"
-              variant="outline"
-              disabled={busy !== null}
-            >
-              {busy === "email" ? "Sending…" : "Email Me A Magic Link"}
-            </Button>
-          </form>
+              >
+                <GoogleMark />
+                {busy === "google" ? "Redirecting…" : "Continue With Google"}
+              </Button>
 
-          {/* The CLI's login finishes with a PKCE code, which a texted code never yields. */}
-          {cliLogin ? null : (
-            <form onSubmit={handlePhone} className="mt-4 space-y-4">
-              <div className="space-y-2">
-                <label
-                  className="block text-[13px] font-medium text-foreground"
-                  htmlFor={codeSentTo === null ? "phone" : "code"}
-                >
-                  {codeSentTo === null ? "Phone" : "Code"}
-                </label>
-                {codeSentTo === null ? (
+              <div className="flex items-center gap-3 py-2 text-xs text-muted-foreground">
+                <div className="h-px flex-1 bg-border" />
+                or
+                <div className="h-px flex-1 bg-border" />
+              </div>
+
+              <form onSubmit={submit} className="space-y-3">
+                {method === "email" ? (
                   <Input
-                    id="phone"
-                    type="tel"
-                    value={phone}
-                    onChange={(event) => setPhone(event.target.value)}
-                    placeholder="+1 555 123 4567"
+                    aria-label="Email"
+                    type="email"
+                    autoComplete="email"
+                    placeholder="Email address"
+                    value={value}
+                    onChange={(event) => setValue(event.target.value)}
                     disabled={busy !== null}
-                    autoComplete="tel"
+                    className="h-10"
                   />
                 ) : (
-                  <Input
-                    id="code"
-                    inputMode="numeric"
-                    value={code}
-                    onChange={(event) => setCode(event.target.value)}
-                    placeholder="123456"
-                    maxLength={6}
+                  <PhoneInput
+                    country={country}
+                    onCountryChange={setCountry}
+                    value={value}
+                    onChange={setValue}
                     disabled={busy !== null}
-                    autoComplete="one-time-code"
+                    autoFocus
+                    className="h-10"
                   />
                 )}
-              </div>
-              <Button
-                className="w-full"
-                type="submit"
-                variant="outline"
-                disabled={busy !== null}
-              >
-                {busy === "phone"
-                  ? codeSentTo === null
-                    ? "Sending…"
-                    : "Checking…"
-                  : codeSentTo === null
-                    ? "Text Me A Code"
-                    : "Sign In"}
-              </Button>
-              {codeSentTo === null ? null : (
+                <Button className="h-10 w-full" type="submit" disabled={busy !== null}>
+                  {busy === "form" ? "Sending…" : "Continue"}
+                </Button>
+              </form>
+
+              {/* The CLI's login finishes with a PKCE code, which a texted code never yields. */}
+              {cliLogin ? null : (
                 <button
                   type="button"
-                  className="w-full text-[13px] text-muted-foreground hover:text-foreground"
-                  onClick={() => {
-                    setCodeSentTo(null);
-                    setCode("");
-                    setMessage(null);
-                  }}
+                  className="block w-full pt-1 text-center text-[13px] text-muted-foreground hover:text-foreground"
+                  onClick={switchMethod}
                   disabled={busy !== null}
                 >
-                  Use A Different Number
+                  {method === "email" ? "Use Phone Instead" : "Use Email Instead"}
                 </button>
               )}
-            </form>
-          )}
+            </div>
+          </>
+        ) : step === "checkEmail" ? (
+          <div className="text-center">
+            <h1 className="text-xl font-semibold tracking-tight text-foreground">Check Your Email</h1>
+            <p className="mt-2 text-sm text-muted-foreground">
+              We sent a sign-in link to <span className="text-foreground">{sentTo}</span>.
+            </p>
+            <BackLink onClick={back} label="Use A Different Email" />
+          </div>
+        ) : (
+          <form onSubmit={submit} className="text-center">
+            <h1 className="text-xl font-semibold tracking-tight text-foreground">Enter Your Code</h1>
+            <p className="mt-2 text-sm text-muted-foreground">
+              We texted a 6-digit code to <span className="text-foreground">{sentTo}</span>.
+            </p>
+            <Input
+              aria-label="Code"
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              maxLength={6}
+              placeholder="000000"
+              value={code}
+              onChange={(event) => setCode(event.target.value.replace(/\D/g, ""))}
+              disabled={busy !== null}
+              autoFocus
+              className="mt-8 h-12 text-center font-mono text-lg tracking-[0.5em]"
+            />
+            <Button className="mt-3 h-10 w-full" type="submit" disabled={busy !== null}>
+              {busy === "form" ? "Checking…" : "Sign In"}
+            </Button>
+            <BackLink onClick={back} label="Use A Different Number" />
+          </form>
+        )}
 
-          {message ? (
-            <div className="mt-5 rounded-md border border-border bg-muted/40 px-3 py-2.5 text-[13px] text-muted-foreground">
-              {message}
-            </div>
-          ) : null}
-          {error ? (
-            <div className="mt-5 rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2.5 text-[13px] text-destructive-foreground">
-              {error}
-            </div>
-          ) : null}
-        </div>
+        {error ? (
+          <p role="alert" className="mt-4 text-center text-[13px] text-destructive-foreground">
+            {error}
+          </p>
+        ) : null}
       </div>
     </div>
   );
 }
 
-/** `+1 (555) 123-4567` → `+15551234567`; null unless it is E.164. */
-function e164(input: string): string | null {
-  const number = input.replace(/[\s().-]/g, "");
-  return /^\+[1-9]\d{6,14}$/.test(number) ? number : null;
+function BackLink({ onClick, label }: { onClick: () => void; label: string }) {
+  return (
+    <button
+      type="button"
+      className="mt-6 text-[13px] text-muted-foreground hover:text-foreground"
+      onClick={onClick}
+    >
+      ← {label}
+    </button>
+  );
+}
+
+function GoogleMark() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 48 48" aria-hidden="true">
+      <path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z" />
+      <path fill="#FF3D00" d="m6.3 14.7 6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z" />
+      <path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z" />
+      <path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z" />
+    </svg>
+  );
 }
