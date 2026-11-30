@@ -5,16 +5,25 @@ name: Review Gate
 # found something) and skipped do not pass.
 #
 # The result is posted as the `review-gate` commit status on the PR's head
-# commit, because runs triggered by check_run execute on the default branch
-# and their own check would never attach to the PR.
+# commit. Every trigger here runs this file as it is on the default branch, so
+# a PR cannot change the rule it is judged by, and nothing from the PR is
+# checked out or run:
+# - pull_request_target: a PR is opened or pushed to, from a fork too.
+# - check_run: Cursor Bugbot finished.
+# - workflow_call from review-gate-sweep.yml, on a schedule: picks up
+#   approvals. Reviews only trigger workflows that run the PR's own copy of a
+#   file, which the PR could edit to post success, so they are not a trigger.
+#   An approval counts within a few minutes. The schedule lives in its own file
+#   because GitHub disables a scheduled workflow after 60 quiet days on a
+#   public repo, and that must not take the gate down with it.
+# There is no workflow_dispatch: it runs the chosen branch's copy.
 
 on:
-  pull_request:
+  pull_request_target:
     types: [opened, synchronize, reopened, ready_for_review]
-  pull_request_review:
-    types: [submitted, dismissed]
   check_run:
     types: [completed]
+  workflow_call:
 
 permissions:
   contents: read
@@ -35,11 +44,20 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
-          PRS: ${{ github.event_name == 'check_run' && join(github.event.check_run.pull_requests.*.number, ' ') || github.event.pull_request.number }}
+          EVENT: ${{ github.event_name }}
+          PRS: ${{ github.event.pull_request.number || join(github.event.check_run.pull_requests.*.number, ' ') }}
+          SHA: ${{ github.event.check_run.head_sha }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           set -euo pipefail
-          for pr in $PRS; do
+          prs="$PRS"
+          if [ "$EVENT" = schedule ]; then
+            prs=$(gh api --paginate "repos/$REPO/pulls?state=open&per_page=100" --jq '.[].number')
+          elif [ -z "$prs" ] && [ -n "$SHA" ]; then
+            # check_run lists no PRs for one from a fork; find it by its head commit.
+            prs=$(gh api -X GET search/issues -f q="repo:$REPO is:pr is:open $SHA" --jq '.items[].number')
+          fi
+          for pr in $prs; do
             read -r sha author < <(gh api "repos/$REPO/pulls/$pr" --jq '"\(.head.sha) \(.user.login)"')
 
             # Latest decisive review per person, counted only on the head commit.
@@ -62,6 +80,12 @@ jobs:
               state=pending; description="Waiting for Cursor Bugbot or another person's approval"
             else
               state=failure; description="Cursor Bugbot is $bugbot: fix it or get another person's approval"
+            fi
+
+            # The sweep revisits every open PR; post only a change, since a commit keeps every status posted to it.
+            current=$(gh api "repos/$REPO/commits/$sha/status" --jq '.statuses[] | select(.context == "review-gate") | "\(.state) \(.description)"')
+            if [ "$current" = "$state $description" ]; then
+              continue
             fi
 
             echo "#$pr $sha: $state ($description)"
