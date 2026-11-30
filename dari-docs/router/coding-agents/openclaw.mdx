@@ -11,7 +11,7 @@ dari setup openclaw --cli
 dari openclaw
 ```
 
-Setup signs you in and opens an **Accounts** page. Connect one or more ChatGPT subscriptions, an API key (Vercel AI Gateway, OpenRouter, or direct provider keys), or use Dari credits. Arguments after `dari openclaw` are passed through to OpenClaw.
+Setup signs you in and opens an **Accounts** page. Connect one or more ChatGPT, Grok, OpenCode Go, or Vercel Token Pass subscriptions, an API key (Vercel AI Gateway, OpenRouter, or direct provider keys), or use Dari credits. Arguments after `dari openclaw` are passed through to OpenClaw.
 
 OpenClaw runs everything through one long-lived Gateway, so setup writes Dari into `~/.openclaw/openclaw.json` instead of configuring one launch. Launches never change the config, and `dari openclaw` refuses to start until setup has run. A running Gateway reloads the change, so your channels and scheduled tasks route through Dari too. Your other providers, channels, settings, and fallbacks are kept.
 

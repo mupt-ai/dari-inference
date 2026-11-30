@@ -11,7 +11,7 @@ dari setup hermes --cli
 dari hermes
 ```
 
-Setup signs you in and opens an **Accounts** page. Connect one or more ChatGPT subscriptions, an API key (Vercel AI Gateway, OpenRouter, or direct provider keys), or use Dari credits. Arguments after `dari hermes` are passed through to Hermes.
+Setup signs you in and opens an **Accounts** page. Connect one or more ChatGPT, Grok, OpenCode Go, or Vercel Token Pass subscriptions, an API key (Vercel AI Gateway, OpenRouter, or direct provider keys), or use Dari credits. Arguments after `dari hermes` are passed through to Hermes.
 
 Hermes runs everything through a shared gateway, so setup writes Dari into the `config.yaml` that `hermes config path` reports (it follows `HERMES_HOME` and the active profile). Launches never change the config, and `dari hermes` refuses to start until setup has run. Your other providers, platforms, and settings are kept. New sessions use Dari; to move open messaging sessions, run:
 
