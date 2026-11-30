@@ -457,10 +457,10 @@ async function resolvedRouter(
   if (dropped && routableModels.length === 0) {
     throw new SubscriptionUnavailable(
       "personal_subscription_unavailable",
-      "Your personal subscription is unavailable for every model "
-        + "on this router, and none falls back to a key. Reconnect "
-        + "it or mark it available at https://app.dari.dev/credentials, "
-        + "or add Key or Managed to a model's sources on the router.",
+      "Your subscription can't serve any model on this router right now, "
+        + "and none falls back to an API key. Mark it available early or "
+        + "reconnect it at https://app.dari.dev/credentials, or let a model "
+        + "on the router use your API key or Dari credits.",
     );
   }
   // Dropped models must not reach custom rules, prices, or prefix hits.

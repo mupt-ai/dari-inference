@@ -142,7 +142,7 @@ for (const anotherPlan of [false, true]) test(`a Claude Code model limit ${anoth
   } else {
     expect(response.status).toBe(503);
     expect(response.headers.get("retry-after")).toBe("1");
-    expect(await response.text()).toContain("usage limit for anthropic/claude-sonnet-4-6 is reached");
+    expect(await response.text()).toContain("hit its usage limit for anthropic/claude-sonnet-4-6.");
   }
   expect(testState.subscriptionUnavailableCalls).toEqual([{
     user_id: "usr_attributed",
@@ -289,9 +289,9 @@ test("Claude Code gets a rate_limit_error with the reset time", async () => {
     type: "error",
     error: {
       type: "rate_limit_error",
-      message: `Your Claude Code subscription usage limit is reached. It resets at ${RESET_ISO}. `
-        + "Mark it available early at https://app.dari.dev/credentials."
-        + " To keep going now, add another Claude Code subscription at https://app.dari.dev/credentials?buy=anthropic_claude_code.",
+      message: "Your Claude Code subscription hit its usage limit. It resets in 3h. To keep going, add another at "
+        + "https://app.dari.dev/credentials?buy=anthropic_claude_code or mark this one available early at "
+        + "https://app.dari.dev/credentials.",
       code: "subscription_usage_limit",
     },
   });
@@ -336,9 +336,9 @@ test("an exhausted ChatGPT subscription is reported with the Codex reset time", 
   );
   expect(await response.json()).toEqual({
     error: {
-      message: `Your ChatGPT subscription usage limit is reached. It resets at ${RESET_ISO}. `
-        + "Mark it available early at https://app.dari.dev/credentials."
-        + " To keep going now, add another ChatGPT subscription at https://app.dari.dev/credentials?buy=openai_codex.",
+      message: "Your ChatGPT subscription hit its usage limit. It resets in 3h. To keep going, add another at "
+        + "https://app.dari.dev/credentials?buy=openai_codex or mark this one available early at "
+        + "https://app.dari.dev/credentials.",
       type: "usage_limit_reached",
       code: "subscription_usage_limit",
       resets_at: RESET_SECONDS,
@@ -389,7 +389,7 @@ test("an exhausted Muse Code subscription is held until Meta's reset and named i
 
   expect(response.status).toBe(429);
   expect((await response.json() as { error: { message: string } }).error.message).toStartWith(
-    `Your Muse Code subscription usage limit is reached. It resets at ${RESET_ISO}.`,
+    "Your Muse Code subscription hit its usage limit. It resets in 3h.",
   );
   // No retry on the exhausted plan.
   expect(testState.providerCalls.map((call) => call.model)).toEqual(["meta/muse-spark-1.3"]);
@@ -533,8 +533,8 @@ test("Claude Code stays on one subscription until its usage limit, then switches
     type: "error",
     error: {
       type: "api_error",
-      message: "Your Claude Code subscription usage limit is reached. "
-        + "Dari switched to your next connected Claude Code subscription; retry the request.",
+      message: "Your Claude Code subscription hit its usage limit. "
+        + "Dari switched to your next connected Claude Code subscription. Retry the request.",
       code: "subscription_switched",
     },
   });
