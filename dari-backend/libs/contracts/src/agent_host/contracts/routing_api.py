@@ -321,7 +321,8 @@ class CreateRouterPayload(ProviderCredentialSelectionMixin):
         le=ROUTER_PRIMARY_RETRIES_MAX,
     )
     # Per enabled model, where it is served from, tried in order: "plan",
-    # "reset", "key", "managed". A model left out gets ["plan"].
+    # "reset", "key", "managed". A model left out gets ["plan"]
+    # when a plan serves it, else ["key"].
     model_sources: dict[str, list[str]] | None = None
     # Spend a banked reset only when a plan would stay out this long.
     reset_min_hours: int = Field(default=24, ge=0)
@@ -365,7 +366,7 @@ class UpdateRouterPayload(ProviderCredentialSelectionMixin):
         le=ROUTER_PRIMARY_RETRIES_MAX,
     )
     # Listed models get the given sources; others keep theirs, and a newly
-    # enabled model gets ["plan"].
+    # enabled model gets ["plan"] when a plan serves it, else ["key"].
     model_sources: dict[str, list[str]] | None = None
     reset_min_hours: int | None = Field(default=None, ge=0)
     eval_score_imputation: bool | None = None

@@ -635,7 +635,10 @@ function ModelCredentialSourceRows({
     return planProviders.length > 0;
   };
   const offered = SOURCE_ITEMS.filter(
-    (source) => (source !== "key" || !subscriptionOnly) && (source !== "managed" || managedSupported),
+    (source) =>
+      (source !== "plan" || planProviders.length > 0) &&
+      (source !== "key" || !subscriptionOnly) &&
+      (source !== "managed" || managedSupported),
   );
   const addable = offered.filter((source) => !sources.includes(source) && available(source));
   let note: string | null = null;

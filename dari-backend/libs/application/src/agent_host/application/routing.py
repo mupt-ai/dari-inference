@@ -480,7 +480,9 @@ class ModelRouterService:
         normalized_sources = router_sources.requested_sources(
             model_sources,
             models=normalized_models,
-            custom_models=router_sources.custom_models(model_configs),
+            plan_models=router_sources.plan_models(
+                normalized_models, model_configs, SUBSCRIPTION_OAUTH_PROVIDERS
+            ),
             current={},
         )
         credential_model_configs = model_configs
@@ -736,7 +738,9 @@ class ModelRouterService:
         normalized_sources = router_sources.requested_sources(
             model_sources,
             models=normalized_models,
-            custom_models=router_sources.custom_models(model_configs),
+            plan_models=router_sources.plan_models(
+                normalized_models, model_configs, SUBSCRIPTION_OAUTH_PROVIDERS
+            ),
             current=await _current_model_sources(session, record),
         )
         credential_model_configs = model_configs

@@ -7,6 +7,8 @@ from tests.helpers import build_test_client, install_test_supabase_user
 
 DEEPSEEK = "deepseek-ai/DeepSeek-V4-Pro-0813"
 GPT = "openai/gpt-5.6-sol"
+# Fireworks and the OpenCode Go plan serve it.
+GLM = "zai-org/GLM-5.3"
 
 SPEC = {
     "name": "Spec Router",
@@ -107,7 +109,7 @@ def test_router_spec_round_trips_and_reapplies_in_place() -> None:
             f"{routers}/apply",
             headers=_headers(token),
             json={
-                "spec_yaml": f"name: Off Router\nmodels:\n  - id: {DEEPSEEK}\n    thinking: [off, high]\n"
+                "spec_yaml": f"name: Off Router\nmodels:\n  - id: {DEEPSEEK}\n    thinking: [off, high]\n    sources: [managed]\n"
             },
         )
         assert off.status_code == 200, off.text
@@ -193,23 +195,28 @@ def test_router_spec_model_sources_apply_and_keep() -> None:
 
         created = apply(
             f"name: Sources\nmodels:\n  - id: {GPT}\n    sources: [managed, plan]\n"
-            f"  - id: {DEEPSEEK}\n"
+            f"  - id: {GLM}\n"
         )
         assert created.status_code == 200, created.text
         router = created.json()
-        # A model without sources gets the plan, and needs no key.
-        assert router["model_sources"] == {GPT: ["managed", "plan"], DEEPSEEK: ["plan"]}
+        # A model a plan serves gets the plan without sources, and needs no key.
+        assert router["model_sources"] == {GPT: ["managed", "plan"], GLM: ["plan"]}
+
+        # One no plan serves gets the router's key, so it needs one.
+        no_plan = apply(f"name: No Plan\nmodels:\n  - id: {DEEPSEEK}\n")
+        assert no_plan.status_code == 424, no_plan.text
+        assert "Fireworks key" in no_plan.text
         assert router["reset_min_hours"] == 24
 
         reapplied = apply(
             f"name: Sources\nreset_min_hours: 3\nmodels:\n  - id: {GPT}\n"
-            f"    sources: [plan, reset]\n  - id: {DEEPSEEK}\n",
+            f"    sources: [plan, reset]\n  - id: {GLM}\n",
             router_id=router["id"],
         )
         assert reapplied.status_code == 200, reapplied.text
         assert reapplied.json()["model_sources"] == {
             GPT: ["plan", "reset"],
-            DEEPSEEK: ["plan"],
+            GLM: ["plan"],
         }
         assert reapplied.json()["reset_min_hours"] == 3
 

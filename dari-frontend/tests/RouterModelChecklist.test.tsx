@@ -277,6 +277,17 @@ test("a model defaults to Plan; the saved key picker shows once a model lists Ke
   expect(withKey).toContain('aria-label="Swap Plan and Key for Claude Opus 5"');
 });
 
+test("a model no plan serves defaults to Key and offers no Plan", async () => {
+  const markup = await renderCredentialEditing({
+    value: { "zai-org/glm-5.3": ["medium"] },
+    modelProviders: { "zai-org/glm-5.3": "fireworks" },
+  });
+
+  expect(markup).toContain('aria-label="Remove Key from GLM 5.3"');
+  expect(markup).toContain('aria-label="Add Managed to GLM 5.3"');
+  expect(markup).not.toContain('aria-label="Add Plan to GLM 5.3"');
+});
+
 test("notes a model whose sources cannot serve it", async () => {
   const note = async (
     model: string,

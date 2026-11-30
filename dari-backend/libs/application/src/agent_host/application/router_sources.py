@@ -6,14 +6,18 @@ Mirrors `checkSources` and the hosted default in the gateway's
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 import json
 from typing import Any
 
+from .routing_model_catalog.loader import built_in_router_model_offerings
+
 SOURCES = ("plan", "reset", "key", "managed")
-DEFAULT_SOURCES = ("plan",)
-# A custom model is served by its own catalog entry's key.
-CUSTOM_DEFAULT_SOURCES = ("key",)
+# A model some plan serves uses its plans, so nothing is billed unless the
+# router says so. Any other model (a custom one, or one only API providers
+# such as Fireworks serve) uses the router's key.
+PLAN_DEFAULT_SOURCES = ("plan",)
+KEY_DEFAULT_SOURCES = ("key",)
 DEFAULT_RESET_MIN_HOURS = 24
 
 # Providers only a personal subscription serves: flat plans with no
@@ -45,7 +49,7 @@ def requested_sources(
     value: Mapping[str, object] | None,
     *,
     models: Sequence[str],
-    custom_models: set[str],
+    plan_models: set[str],
     current: Mapping[str, list[str]],
 ) -> dict[str, list[str]]:
     """Sources for the enabled models: the requested list for a listed
@@ -63,7 +67,7 @@ def requested_sources(
         elif model in current:
             result[model] = list(current[model])
         else:
-            result[model] = default_sources(model, custom_models)
+            result[model] = default_sources(model, plan_models)
     return result
 
 
@@ -76,11 +80,28 @@ def custom_models(model_configs: Mapping[str, Any]) -> set[str]:
     return models
 
 
-def default_sources(model: str, custom_models: set[str]) -> list[str]:
+def plan_models(
+    models: Sequence[str],
+    model_configs: Mapping[str, Any],
+    plan_providers: Collection[str],
+) -> set[str]:
+    """The models a plan can serve: built-in ones with an offering from a
+    plan provider. A custom model is served only by its own key."""
+    custom = custom_models(model_configs)
+    return {
+        entry.id
+        for entry in built_in_router_model_offerings()
+        if entry.id in models
+        and entry.id not in custom
+        and entry.provider in plan_providers
+    }
+
+
+def default_sources(model: str, plan_models: set[str]) -> list[str]:
     """Sources for a model added without a list."""
-    if model in custom_models:
-        return list(CUSTOM_DEFAULT_SOURCES)
-    return list(DEFAULT_SOURCES)
+    if model in plan_models:
+        return list(PLAN_DEFAULT_SOURCES)
+    return list(KEY_DEFAULT_SOURCES)
 
 
 def key_providers(

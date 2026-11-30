@@ -28,6 +28,7 @@ from agent_host.db import ModelRouter, OrganizationCredential
 from . import router_sources
 from .errors import RouterClientKeyConflictError
 from .routing import (
+    SUBSCRIPTION_OAUTH_PROVIDERS,
     ModelRouterService,
     ModelRouterSummary,
 )
@@ -272,9 +273,12 @@ async def _router_config(
         session, models, organization_id=organization_id, model_providers=served_by
     )
     custom = router_sources.custom_models(configs)
+    plan_models = router_sources.plan_models(
+        models, configs, SUBSCRIPTION_OAUTH_PROVIDERS
+    )
     model_sources: dict[str, list[str]] = {}
     for model in spec.models:
-        requested = router_sources.default_sources(model.id, custom)
+        requested = router_sources.default_sources(model.id, plan_models)
         if model.sources is not None:
             requested = router_sources.check_sources(model.sources)
         kept = []

@@ -37,7 +37,7 @@ class RouterSpecModelBody(BaseModel):
     # Prefer this model when a request asks for speed.
     fast: bool = False
     # Where the model is served from, in order: "plan", "reset", "key", "managed".
-    # Omitted: ["plan"].
+    # Omitted: ["plan"] when a plan serves the model, else ["key"].
     sources: list[str] | None = None
 
 

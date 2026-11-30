@@ -4,17 +4,14 @@ import type {
   SubscriptionOAuthProvider,
 } from "./auth";
 
-// A model added without sources uses its plans; a custom model carries its
-// own credential, so it uses that key.
+// A model added without sources uses its plans when a plan serves it, so
+// nothing is billed unless the router says so. Any other model (a custom one,
+// or one only API providers such as Fireworks serve) uses the router's key.
 export function defaultModelSources(
   modelId: string,
   groups: RouterModelGroup[] | null,
 ): ModelSource[] {
-  const custom = (groups ?? []).some((group) =>
-    group.models.some((model) => model.id === modelId && model.custom),
-  );
-  if (custom) return ["key"];
-  return ["plan"];
+  return modelPlanProviders(modelId, groups).length > 0 ? ["plan"] : ["key"];
 }
 export const DEFAULT_RESET_MIN_HOURS = 24;
 

@@ -32,10 +32,10 @@ def test_requested_sources_default_keep_and_round_trip_in_order() -> None:
     sources = router_sources.requested_sources(
         {"openai/sol": ["managed", "plan"]},
         models=[*_MODELS, "custom/mine"],
-        custom_models={"custom/mine"},
+        plan_models={"anthropic/opus", "openai/sol"},
         current={"anthropic/sonnet": ["key"]},
     )
-    # Unlisted: kept, else ["plan"], or ["key"] for a custom model.
+    # Unlisted: kept, else ["plan"] when a plan serves it, else ["key"].
     assert sources == {
         "anthropic/opus": ["plan"],
         "anthropic/sonnet": ["key"],
@@ -44,5 +44,13 @@ def test_requested_sources_default_keep_and_round_trip_in_order() -> None:
     }
     with pytest.raises(ValueError, match="enabled models"):
         router_sources.requested_sources(
-            {"openai/other": ["plan"]}, models=_MODELS, custom_models=set(), current={}
+            {"openai/other": ["plan"]}, models=_MODELS, plan_models=set(), current={}
         )
+
+
+def test_plan_models_are_built_in_models_a_plan_provider_offers() -> None:
+    glm = "zai-org/GLM-5.3"  # Fireworks and OpenCode Go
+    deepseek = "deepseek-ai/DeepSeek-V4-Pro-0813"  # API providers only
+    assert router_sources.plan_models(
+        [glm, deepseek], {}, {"opencode-go"}
+    ) == {glm}
