@@ -74,3 +74,18 @@ dari activity conversations get <conversation_ref> --request-class subagent --ag
 ```
 
 In the dashboard, open **Activity → Agent Sessions**. **Auxiliary**, **Compaction**, and **Side Replies** list background requests, which skip routing. Those over an agent's conversation, such as compaction, run on the model that agent is on; the rest run on the cheapest model. Requests without a recognized class appear under **Unknown**.
+
+### Which Requests Are Recognized?
+
+| Agent | Activity breakdown |
+| --- | --- |
+| Claude Code | Main turns, subagents, workflow workers, compaction, auxiliary requests, and side replies. |
+| Codex | Main turns and spawned threads; compaction and compact workers; memory, memory consolidation, and prewarm requests under Auxiliary. |
+| OpenCode | Main and child sessions; compaction; title and generation requests under Auxiliary. |
+| Pi | Main turns, compaction, and the Dari extension's web search under Auxiliary. |
+| Muse Code | Main and child threads, workflow agents, summarizer calls under Compaction, and reminders and other side calls under Auxiliary. A summarizer that sends no session ID appears as compaction but cannot be linked to a parent. |
+| Antigravity | Interactive turns, identified subagent trajectories (including research), and asynchronous helper trajectories under Auxiliary. |
+| Hermes | Main turns, delegated workers, and scheduled jobs under Workflow. Standalone auxiliary clients, including compression, do not pass through the turn hook. |
+| OpenClaw | Identified model calls in main, subagent, cron (Workflow), and heartbeat (Auxiliary) sessions. Native compaction model calls are identified separately. Helpers without their own signal cannot be distinguished inside a main session. |
+
+For Hermes and OpenClaw, run `dari setup <agent> --cli` to install the Activity integration. Only model requests sent to Dari appear here; a local tool invocation by itself does not produce an Activity step.
