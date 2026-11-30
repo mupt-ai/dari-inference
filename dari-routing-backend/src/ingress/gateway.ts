@@ -192,7 +192,10 @@ async function ownsRequest(db: RoutingDb, recordId: string, organizationId: stri
 /**
  * `POST /v1/gateway/requests`: stores requests a local gateway served in the
  * hosted request log, as the key's organization, key, and user. A request ID
- * already stored is kept, so a retried sync never duplicates one.
+ * already stored is kept, so a retried sync never duplicates one. An entry
+ * with `hosted_request_id` is a request the gateway handed hosted Dari: its
+ * routing decision joins hosted's row, and waits in `pending` until that row
+ * is stored.
  */
 export async function handleGatewayRequests(
   request: Request,
@@ -207,6 +210,7 @@ export async function handleGatewayRequests(
       invalid(`requests must contain between 1 and ${MAX_REQUESTS} entries.`);
     }
     const stored: string[] = [];
+    const pending: string[] = [];
     const rejected: Array<{ request_id: string | null; error: string }> = [];
     // A gateway serves the user's default router as `default`, as hosted
     // routing does; the log names the router itself.
@@ -219,6 +223,7 @@ export async function handleGatewayRequests(
     for (const [index, entry] of body.requests.entries()) {
       if (!isRecord(entry) || !isRecord(entry.row)) invalid(`requests[${index}].row must be an object.`);
       const title = optionalText(entry.title, `requests[${index}].title`);
+      const hostedRequestId = optionalText(entry.hosted_request_id, `requests[${index}].hosted_request_id`);
       const requestId = typeof entry.row.request_id === "string" ? entry.row.request_id : null;
       const row = {
         ...entry.row,
@@ -228,6 +233,18 @@ export async function handleGatewayRequests(
         attributed_user_id: auth.credentialUserId,
       };
       try {
+        // A request hosted served is hosted's row; this gateway adds its decision.
+        if (hostedRequestId !== null) {
+          const outcome = await ingest.recordGatewayDecision({
+            organizationId: auth.organizationId,
+            hostedRequestId,
+            payload: JSON.parse(boundedIngestBody(row)),
+          });
+          if (outcome === "stored") stored.push(hostedRequestId);
+          else if (outcome === "pending") pending.push(hostedRequestId);
+          else rejected.push({ request_id: hostedRequestId, error: "No request hosted Dari served has this ID." });
+          continue;
+        }
         const recordId = await ingest.recordRequest(JSON.parse(boundedIngestBody(row)));
         // A request ID already stored by another organization is not this caller's row.
         if (!(await ownsRequest(db(), recordId, auth.organizationId))) {
@@ -241,7 +258,7 @@ export async function handleGatewayRequests(
         rejected.push({ request_id: requestId, error: error.message });
       }
     }
-    return new Response(JSON.stringify({ stored, rejected }), { headers: JSON_HEADERS });
+    return new Response(JSON.stringify({ stored, pending, rejected }), { headers: JSON_HEADERS });
   } catch (error) {
     return errorResponse(error);
   }

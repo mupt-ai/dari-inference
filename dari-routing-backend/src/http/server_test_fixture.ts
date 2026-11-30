@@ -445,6 +445,9 @@ const testIngest: RoutingIngest = {
     testState.privatePayloads.push(payload as Record<string, unknown>);
     return null;
   },
+  async recordGatewayDecision() {
+    throw new Error("unused");
+  },
   async eligibleTitle(requestId, trigger) {
     testState.titleEligibilityRequests.push({ requestId, trigger });
     return testState.titleEligibilityResponse.generation;

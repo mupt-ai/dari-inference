@@ -81,6 +81,61 @@ export async function recordPrivateRequest(db: RoutingDb, payload: unknown): Pro
   });
 }
 
+// How long a connected gateway's decision waits, after its turn finished, for
+// hosted's row of the same request before it is dropped: hosted logs a
+// request moments after it finishes, so a row still missing by then never came.
+const GATEWAY_DECISION_WAIT_MS = 10 * 60_000;
+
+/**
+ * A connected gateway's routing decision for a request it handed hosted Dari,
+ * which logged it as a named model: the decision, the selector's reason and
+ * output, and its latency join hosted's row. Usage, costs, and the fee stay
+ * hosted's. "pending" while hosted's row is not stored yet; "dropped" once it
+ * never will be, or the row is another organization's.
+ */
+export async function recordGatewayDecision(
+  db: RoutingDb,
+  blobs: RoutingBlobs,
+  args: { organizationId: string; hostedRequestId: string; payload: unknown; now?: Date },
+): Promise<"stored" | "pending" | "dropped"> {
+  const report = parseRoutingRequestReport(args.payload);
+  const [row] = (await db.run((sql) => sql`
+    SELECT id, organization_id, zdr, decision_details FROM routing_requests WHERE request_id = ${args.hostedRequestId}
+  `)) as Array<{ id: string; organization_id: string; zdr: boolean; decision_details: unknown }>;
+  if (row === undefined) {
+    // From when the turn finished: hosted logs it only then, however long it ran.
+    const age = (args.now ?? new Date()).getTime() - Date.parse(report.completedAt ?? report.receivedAt);
+    return age > GATEWAY_DECISION_WAIT_MS ? "dropped" : "pending";
+  }
+  if (row.organization_id !== args.organizationId) return "dropped";
+  // Usage and attempts are hosted's own; only the decision itself joins.
+  const { provider_attempts: _attempts, ...decision } = (report.decisionDetails ?? {}) as Record<string, unknown>;
+  const hosted = typeof row.decision_details === "object" && row.decision_details !== null ? row.decision_details : {};
+  const details = { ...hosted, ...decision };
+  const selector = report.selector;
+  const outputText = row.zdr ? null : selector?.outputText ?? null;
+  const objectKey = outputText === null ? null : `routing/${organizationPathPart(args.organizationId)}/${row.id}/selector_output.json`;
+  if (objectKey !== null) {
+    await blobs.store.write(blobs.bucket, objectKey, ROUTING_BLOB_CONTENT_TYPE, new TextEncoder().encode(outputText!));
+  }
+  const update: Record<string, unknown> = {
+    decision_details: boundedJson(details),
+    selector_latency_ms: report.selectorLatencyMs,
+  };
+  if (selector !== null) {
+    update.selector_model = clipOptionalString(selector.selectorModel, MODEL_NAME_MAX_CHARS);
+    update.selector_candidate_models = boundedJson(selector.candidateModels.map(storedCandidate));
+    update.selector_previous_model = clipOptionalString(selector.previousModel, MODEL_NAME_MAX_CHARS);
+    if (!row.zdr) update.selector_reason = clipOptionalString(selector.reason, REASON_MAX_CHARS);
+  }
+  if (objectKey !== null) {
+    update.selector_output_blob_key = objectKey;
+    update.blob_bucket = blobs.bucket;
+  }
+  await db.run((sql) => sql`UPDATE routing_requests SET ${sql(update)} WHERE id = ${row.id}`);
+  return "stored";
+}
+
 // The router `dari traces import` files a local agent's past requests under.
 // Its client key makes it one per organization; the underscore is outside the
 // pattern router create/update accept, so no user router can claim it.

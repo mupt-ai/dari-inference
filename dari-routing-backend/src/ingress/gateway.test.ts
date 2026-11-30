@@ -10,7 +10,7 @@ import { adminSql, describeWithDatabase, seedOrganization, writerSql } from "../
 import type { RoutingIngest } from "../platform/hosted_ingest";
 import { filesystemObjectStore } from "../storage/object_store";
 import { recordConversationTitle } from "../store/conversation_titles";
-import { recordRoutingRequest } from "../store/routing_requests";
+import { recordGatewayDecision, recordRoutingRequest } from "../store/routing_requests";
 import { handleGatewayAccounts, handleGatewayRequests, handleGatewayRouter, handleGatewaySubscriptions } from "./gateway";
 import { credentialCipher } from "../credentials/cipher";
 
@@ -56,6 +56,7 @@ describeWithDatabase("gateway sync", () => {
       recordUsage: async () => { throw new Error("unused"); },
       recordRequest: (payload) => recordRoutingRequest(db, blobs, payload, 0),
       recordPrivateRequest: async () => { throw new Error("unused"); },
+      recordGatewayDecision: (args) => recordGatewayDecision(db, blobs, args),
       eligibleTitle: async () => null,
       recordTitle: (id, title) => recordConversationTitle(db, id, title),
     };
@@ -154,6 +155,70 @@ describeWithDatabase("gateway sync", () => {
     expect(kept.conversation_title).toBe("Fix the build");
     const tooMany = await handleGatewayRequests(post(key, { gateway_id: "g", requests: Array(17).fill({ row }) }), () => db, ingest);
     expect(tooMany.status).toBe(400);
+  });
+
+  test("joins a gateway's routing decision to the row of a request hosted Dari served", async () => {
+    const { organizationId, userId } = await seedOrganization(admin);
+    const { key } = await issueKey(organizationId, userId);
+    const routerId = newId("rtr");
+    await admin`
+      INSERT INTO model_routers (id, organization_id, name, provider_names, created_by_user_id)
+      VALUES (${routerId}, ${organizationId}, 'Router', '[]', ${userId})
+    `;
+    const hostedRequestId = crypto.randomUUID();
+    const base = {
+      organization_id: organizationId, router_id: routerId, api_key_id: null, attributed_user_id: null,
+      source_protocol: "anthropic_messages", request_kind: "user_message", received_at: new Date().toISOString(),
+      stream: false, zdr: false, status: "completed", message_count: 1, has_tools: false,
+      selected_model: "anthropic/claude-opus", selected_provider: "anthropic",
+    };
+    // The gateway's own row: its selector chose, and it handed hosted the model.
+    const local = {
+      ...base,
+      request_id: crypto.randomUUID(),
+      selected_provider: "dari",
+      selector_latency_ms: 420,
+      selector: {
+        selector_model: "grpo-policy", candidate_models: [], evals: [], previous_model: null,
+        reason: "Hard refactor", output_text: "{\"thinking\":\"Needs the big model.\"}",
+      },
+      decision_details: { strategy: "dari", decision_source: "selector", provider_attempts: [{ provider: "dari" }] },
+    };
+    const entry = { row: local, hosted_request_id: hostedRequestId };
+
+    // Before hosted has logged its request, the decision waits.
+    const early = await handleGatewayRequests(post(key, { gateway_id: "g", requests: [entry] }), () => db, ingest);
+    expect(await early.json()).toEqual({ stored: [], pending: [hostedRequestId], rejected: [] });
+
+    await recordRoutingRequest(db, { store: filesystemObjectStore(root), bucket: "routing-logs" }, {
+      ...base,
+      request_id: hostedRequestId,
+      decision_details: { strategy: "dari", decision_source: "explicit_model", provider_attempts: [{ provider: "anthropic" }] },
+    }, 0);
+    const joined = await handleGatewayRequests(post(key, { gateway_id: "g", requests: [entry] }), () => db, ingest);
+    expect(await joined.json()).toEqual({ stored: [hostedRequestId], pending: [], rejected: [] });
+
+    const rows = await admin`
+      SELECT selected_provider, selector_reason, selector_latency_ms, selector_output_blob_key,
+             decision_details ->> 'decision_source' AS decision_source,
+             decision_details -> 'provider_attempts' -> 0 ->> 'provider' AS attempt_provider
+      FROM routing_requests WHERE request_id IN (${hostedRequestId}, ${local.request_id})
+    `;
+    // One row, hosted's: what it served, with the gateway's decision.
+    expect(rows).toEqual([{
+      selected_provider: "anthropic",
+      selector_reason: "Hard refactor",
+      selector_latency_ms: "420",
+      selector_output_blob_key: expect.stringContaining("selector_output.json"),
+      decision_source: "selector",
+      attempt_provider: "anthropic",
+    }]);
+
+    // Another organization's key cannot write a decision onto the row.
+    const other = await seedOrganization(admin);
+    const otherKey = await issueKey(other.organizationId, other.userId);
+    const foreign = await handleGatewayRequests(post(otherKey.key, { gateway_id: "g", requests: [entry] }), () => db, ingest);
+    expect((await foreign.json()).rejected).toEqual([{ request_id: hostedRequestId, error: expect.any(String) }]);
   });
 
   test("keeps a zero data retention router's synced requests content-free", async () => {
