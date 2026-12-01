@@ -6,6 +6,7 @@ import {
   linkNothingServed,
   plansExhausted,
   providersUnavailable,
+  withUserLimits,
 } from "@mupt-ai/dari-gateway/link/errors";
 import type {
   GatewayPlatform,
@@ -17,6 +18,7 @@ import type {
   SubscriptionUsageReport,
 } from "@mupt-ai/dari-gateway/platform/platform";
 import { DEFAULT_ROUTER_ALIAS, ROUTING_PREFIX_HASHES_MAX_COUNT } from "@mupt-ai/dari-gateway/platform/routing_contract";
+import type { ActiveLinkGrant } from "@mupt-ai/dari-gateway/link/grants";
 import { linkTokenGrant } from "@mupt-ai/dari-gateway/link/service";
 import { trackBackgroundTelemetry } from "@mupt-ai/dari-gateway/telemetry/background";
 import type { LinkUnavailable, ResolvedRouter, SubscriptionKind } from "@mupt-ai/dari-gateway/types";
@@ -128,7 +130,7 @@ async function resolveWith(compose: ComposeResolve, args: ResolveRouterRequest):
   }
   if (grant === null) return resolved as ResolvedRouter;
   const { link_granted: _, link_unserved: __, link_held: ___, ...router } = resolved;
-  return { ...router, link_app_id: grant.clientId, link_unavailable: linkUnavailableFrom(resolved, args) } as ResolvedRouter;
+  return { ...router, link_app_id: grant.clientId, link_unavailable: linkUnavailableFrom(resolved, args, grant) } as ResolvedRouter;
 }
 
 let resolveDepsCache: ResolveDeps | undefined;
@@ -148,7 +150,11 @@ function resolveDeps(): ResolveDeps {
  * found (its granted plans, the providers none served, the models held at
  * their own limits), worded by the gateway as on every platform.
  */
-function linkUnavailableFrom(facts: Record<string, unknown>, args: ResolveRouterRequest): Record<string, LinkUnavailable> {
+function linkUnavailableFrom(
+  facts: Record<string, unknown>,
+  args: ResolveRouterRequest,
+  grant: Pick<ActiveLinkGrant, "limited">,
+): Record<string, LinkUnavailable> {
   const granted = facts.link_granted;
   const unserved = facts.link_unserved;
   const held = facts.link_held;
@@ -163,7 +169,7 @@ function linkUnavailableFrom(facts: Record<string, unknown>, args: ResolveRouter
     kind: plan.kind as SubscriptionKind,
     unavailableUntil: typeof plan.unavailable_until === "string" ? new Date(plan.unavailable_until) : null,
   }));
-  const unavailable = providersUnavailable(plans, unserved as string[], args.clientHarness, new Date());
+  const unavailable = withUserLimits(providersUnavailable(plans, unserved as string[], args.clientHarness, new Date()), grant.limited);
   for (const [model, kind] of Object.entries(held)) unavailable[model] = plansExhausted([kind as SubscriptionKind], null);
   return unavailable;
 }
@@ -171,7 +177,7 @@ function linkUnavailableFrom(facts: Record<string, unknown>, args: ResolveRouter
 function expectedResolutionError(
   outcome: ResolveOutcome,
   args: ResolveRouterRequest,
-  grant: { pins?: readonly { model: string }[] } | null,
+  grant: Pick<ActiveLinkGrant, "pins" | "limited"> | null,
 ): HttpError | null {
   if (outcome.status !== 424) return null;
   const payload = outcome.body;
@@ -180,7 +186,7 @@ function expectedResolutionError(
   const message = payload.detail.message;
   // A grant that serves the request nothing: the gateway says why.
   if (code === "link_grant_unserved" && grant !== null) {
-    return linkNothingServed(linkUnavailableFrom(payload.detail, args), grant.pins);
+    return linkNothingServed(linkUnavailableFrom(payload.detail, args, grant), grant.pins);
   }
   if (typeof message !== "string" || !message.trim()) return null;
   if (code !== "personal_subscription_unavailable") return null;

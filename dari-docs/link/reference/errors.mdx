@@ -32,7 +32,7 @@ Branch on `code`, never on `message`. Messages name models, plans, and endpoints
 { "error": "invalid_grant", "error_description": "The refresh token is invalid or revoked." }
 ```
 
-Some add `error_code`, which reports `refresh_race`. **Model requests on `/v1/messages`** use Anthropic's envelope: `{"type": "error", "error": {"type", "message", "code"}}`.
+Some add `error_code`: `refresh_race`, or on a refused child token mint, why the model isn't served (`model_not_granted`, `subscription_exhausted`, `grant_budget_exhausted`, `subscription_client_mismatch`, with `resets_at` when known), the same code a model request would get. **Model requests on `/v1/messages`** use Anthropic's envelope: `{"type": "error", "error": {"type", "message", "code"}}`.
 
 The Node client throws all of these as a `LinkError`: `code` is `error.code` (or the OAuth `error`, with `error_code` taking precedence). `status` is the HTTP status, `detail` holds the other fields, and `unlinked` is true when the connection is gone. `linkFetch` is the exception: it returns a refused model request as an ordinary response.
 
@@ -44,7 +44,7 @@ The Node client throws all of these as a `LinkError`: `code` is `error.code` (or
 | 400 | `invalid_grant`, `error_code` `refresh_race` | Public clients only: another request just rotated the refresh token. | Use the tokens that request saved. Server apps never see this. |
 | 400 | `invalid_request` | A field is missing or malformed. | Fix it. `error_description` names the field. |
 | 400 | `unsupported_grant_type` | `grant_type` not accepted. | Use `authorization_code`, `refresh_token`, or token exchange. |
-| 400 | `invalid_target` | A child token asked for a model the connection can't serve now, named a model twice, or a thinking level the model lacks. | Nothing minted. Fix the list. See [Get Grant](/link/reference/http#get-grant). |
+| 400 | `invalid_target` | A child token asked for a model the connection can't serve now, named a model twice, or a thinking level the model lacks. `error_code` says why a model isn't served, as the 424 codes below do. | Nothing minted. Act on `error_code`, or fix the list. See [Get Grant](/link/reference/http#get-grant). |
 | 400 | `thinking_level_unavailable`, `unsupported_reasoning_effort` | A request names a [thinking level](/link/call-models#thinking-level) the model lacks. | Drop it, or pick another. |
 | 400 | `invalid_request_error` | A usage filter, budget, or limit is malformed. | Fix the field in `param`. |
 | 401 | `invalid_client` | Unknown `client_id`, or wrong or missing `client_secret`. | Check credentials. |
@@ -56,7 +56,7 @@ The Node client throws all of these as a `LinkError`: `code` is `error.code` (or
 | 424 | `model_not_granted` | No plan or key the connection holds serves that model, or the name isn't a catalog model. | Pick from [`GET /v1/models`](/link/call-models#model-names). |
 | 424 | `subscription_client_mismatch` | The only plans serving that model are Claude Code or Muse Code plans, and your request isn't from that agent. | Ask for a plan that serves any app, such as ChatGPT. See [Claude And Muse Plans](/link/what-users-can-connect#claude-and-muse-plans). |
 | 424 | `subscription_exhausted` | Every plan that could serve the request is at its usage limit. `error.resets_at` and `Retry-After` say when the first is back, when known. | Wait, or try another model. Check `plans[].state` and `available_at`. |
-| 424 | `grant_budget_exhausted` | The user's token budget for your app is used up, or every plan and key is at its spend limit. `error.resets_at` and `Retry-After` say when it serves again. | Wait. The user can change it at `manage_url`. |
+| 424 | `grant_budget_exhausted` | The user's token budget for your app is used up, or the plans and keys serving the request are at the limits the user set for your app. `error.resets_at` and `Retry-After` say when it serves again. | Wait. The user can change it at `manage_url`. |
 | 500 | `internal_error` | A model request failed inside the gateway. | Retry. Report `X-Request-Id` if it persists. |
 | 5xx | `link_request_failed` | A Link request failed on the gateway. `error.request_id` names it in the gateway's logs. | Retry with backoff. Report `request_id` if it persists. |
 
