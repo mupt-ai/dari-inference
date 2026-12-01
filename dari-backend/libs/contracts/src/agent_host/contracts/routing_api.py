@@ -52,6 +52,7 @@ CODING_AGENTS = (
     CodingAgentInfo("openclaw", "openclaw", shared_default=True),
     CodingAgentInfo("hermes", "hermes", shared_default=True),
     CodingAgentInfo("antigravity", "agy", shared_default=True),
+    CodingAgentInfo("grok_build", "grok", shared_default=True),
 )
 CodingAgent = Literal[tuple(agent.id for agent in CODING_AGENTS)]
 CodingAgentCommand = Literal[tuple(agent.command for agent in CODING_AGENTS)]

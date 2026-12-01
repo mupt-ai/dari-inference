@@ -26,16 +26,17 @@ test("the default router serves the shared agents until they are assigned elsewh
     "OpenClaw",
     "Hermes Agent",
     "Antigravity CLI",
+    "Grok Build",
   ]);
 
-  const elsewhere = routerFixture({ id: "rtr_other", coding_agents: ["opencode"] });
+  const elsewhere = routerFixture({ id: "rtr_other", coding_agents: ["opencode", "grok_build"] });
   expect(agentLabels(defaultRouter, [defaultRouter, elsewhere])).toEqual([
     "Pi",
     "OpenClaw",
     "Hermes Agent",
     "Antigravity CLI",
   ]);
-  expect(agentLabels(elsewhere, [defaultRouter, elsewhere])).toEqual(["OpenCode"]);
+  expect(agentLabels(elsewhere, [defaultRouter, elsewhere])).toEqual(["OpenCode", "Grok Build"]);
 });
 
 test("Claude Code, Codex, and Muse Code appear only on the router they are set up on", () => {
@@ -50,6 +51,7 @@ test("Claude Code, Codex, and Muse Code appear only on the router they are set u
     "OpenClaw",
     "Hermes Agent",
     "Antigravity CLI",
+    "Grok Build",
   ]);
   expect(
     routerCodingAgents(
@@ -72,5 +74,6 @@ test("an agent assigned to the default router shows there", () => {
     "OpenClaw",
     "Hermes Agent",
     "Antigravity CLI",
+    "Grok Build",
   ]);
 });

@@ -29,6 +29,7 @@ def test_agent_preferences_are_server_owned_and_scoped() -> None:
             "openclaw",
             "hermes",
             "agy",
+            "grok",
         ):
             assert client.get(f"{base}/{agent}", headers=headers).json() == {
                 "subscription_opt_out": False

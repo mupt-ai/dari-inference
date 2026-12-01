@@ -428,7 +428,7 @@ jobs:
           uv pip install --python "$RUNNER_TEMP/hermes/bin/python" 'hermes-agent[mcp]==0.19.0'
           echo "$RUNNER_TEMP/hermes/bin" >> "$GITHUB_PATH"
 
-      - name: install Muse and Antigravity Linux binaries
+      - name: install Muse, Antigravity, and Grok Build Linux binaries
         working-directory: ${{ runner.temp }}
         run: |
           mkdir -p agent-bin
@@ -438,7 +438,9 @@ jobs:
           echo '18f3e9fde2aa605762b1b0950915fa6675ec19c2fbc207119ef20b1e8ff02ff6a85e5c7b90e3db44004127dc32bd0b5da717284624d339b7c559a143a30f2f4c  agy.tar.gz' | sha512sum -c -
           tar xzf agy.tar.gz antigravity
           mv antigravity agent-bin/agy
-          chmod +x agent-bin/{agy,muse}
+          curl -fLsS --retry 3 'https://x.ai/cli/grok-1.0.96-linux-x86_64' -o agent-bin/grok
+          echo '1b4b99dd057eed06065988c046f3045bb3da27f698cc9a2e5d1f934b08f5ea1f  agent-bin/grok' | sha256sum -c -
+          chmod +x agent-bin/{agy,grok,muse}
           echo "$RUNNER_TEMP/agent-bin" >> "$GITHUB_PATH"
 
       - name: typecheck
