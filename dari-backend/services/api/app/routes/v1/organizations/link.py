@@ -76,6 +76,7 @@ from agent_host.contracts.link_api import (
 from agent_host.contracts.helpers.datetimes import normalize_utc
 from agent_host.db import LinkApp, OrganizationCredential
 from agent_host.domain import OrganizationRole
+from agent_host.observability import capture_async
 from app.dependencies import (
     OrganizationRouteAuthContext,
     get_billing_service,
@@ -199,6 +200,17 @@ async def register_app(
         )
     except LinkGrantError as exc:
         raise _refused(exc) from exc
+    await capture_async(
+        "link.app_registered",
+        distinct_id=org.user_id,
+        properties={
+            "link_app_id": app.id,
+            "app_name": app.name,
+            "confidential": client_secret is not None,
+            "via": "console",
+        },
+        organization_id=org.organization_id,
+    )
     return _registered_app_body(app, client_secret)
 
 
@@ -239,10 +251,30 @@ async def disable_app(
 ) -> LinkAppDisableResponseBody:
     """Disable an app: it is refused consent and tokens, and its grants end."""
     await _require_admin(session, organizations, org)
-    if not await disable_link_app(
+    ended = await disable_link_app(
         session, organization_id=org.organization_id, client_id=client_id
-    ):
+    )
+    if ended is None:
         raise HTTPException(status_code=404, detail=f"No app {client_id}.")
+    await capture_async(
+        "link.app_disabled",
+        distinct_id=org.user_id,
+        properties={"link_app_id": client_id, "grants_ended": len(ended)},
+        organization_id=org.organization_id,
+    )
+    # As the gateway reports a connection its app ends.
+    for grant in ended:
+        await capture_async(
+            "link.disconnected",
+            distinct_id=grant.user_id,
+            properties={
+                "link_app_id": client_id,
+                "grant_id": grant.id,
+                "endpoint": False,
+                "plan_count": len(grant.credential_ids),
+                "by": "app",
+            },
+        )
     return LinkAppDisableResponseBody(client_id=client_id, disabled=True)
 
 
@@ -475,6 +507,11 @@ async def start_billing_checkout(
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except RuntimeError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
+    await capture_async(
+        "link.billing_checkout_started",
+        distinct_id=org.user_id,
+        organization_id=org.organization_id,
+    )
     return LinkBillingCheckoutBody(checkout_url=url)
 
 

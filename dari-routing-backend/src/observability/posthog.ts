@@ -1,6 +1,6 @@
 import { PostHog, type PostHogOptions } from "posthog-node";
 
-import type { RequestSummary } from "@mupt-ai/dari-gateway/platform/platform";
+import type { LinkEvent, RequestSummary } from "@mupt-ai/dari-gateway/platform/platform";
 
 const DEFAULT_POSTHOG_HOST = "https://us.i.posthog.com";
 const ORGANIZATION_GROUP_TYPE = "organization";
@@ -49,6 +49,8 @@ export function initPostHog(
 export function captureRouterOutcome(args: {
   distinctId: string;
   properties: RequestSummary;
+  // Set for a Dari Link token's request.
+  link?: { grantId: string; appId: string | null };
 }): void {
   if (client === null) return;
   const event =
@@ -97,6 +99,7 @@ export function captureRouterOutcome(args: {
         total_cost_usd: properties.total_cost_usd,
         cost_source: properties.cost_source,
         pricing_known: properties.pricing_known,
+        ...(args.link === undefined ? {} : { link_grant_id: args.link.grantId, link_app_id: args.link.appId }),
         service: "dari-routing-backend",
         $process_person_profile: false,
       },
@@ -110,6 +113,40 @@ export function captureRouterOutcome(args: {
       "telemetry.posthog_capture_failed",
       JSON.stringify({
         event,
+        error_type: error instanceof Error ? error.name : "UnknownError",
+      }),
+    );
+  }
+}
+
+/**
+ * One step of Dari Link. A signed-in user's steps are theirs; before sign-in,
+ * a step belongs to its approval session, and anything else to its app, with
+ * no person made for either. `link_session_id` ties one opening of the
+ * approval page together across sign-in, for funnels.
+ */
+export function captureLinkEvent(event: LinkEvent): void {
+  if (client === null) return;
+  const distinctId = event.subject
+    ?? (event.session !== null ? `link_session_${event.session}` : `link_app_${event.clientId ?? "none"}`);
+  try {
+    client.capture({
+      distinctId,
+      event: event.name,
+      properties: {
+        ...event.properties,
+        link_session_id: event.session,
+        link_app_id: event.clientId,
+        service: "dari-routing-backend",
+        ...(event.subject === null ? { $process_person_profile: false } : {}),
+      },
+      disableGeoip: true,
+    });
+  } catch (error) {
+    console.warn(
+      "telemetry.posthog_capture_failed",
+      JSON.stringify({
+        event: event.name,
         error_type: error instanceof Error ? error.name : "UnknownError",
       }),
     );

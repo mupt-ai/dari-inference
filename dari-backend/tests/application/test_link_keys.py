@@ -167,12 +167,14 @@ async def test_a_disabled_app_ends_its_grants_and_a_rotated_secret_replaces_the_
     assert record.client_secret_hash == "b" * 64
 
     # Disabling ends every grant, and the gateway finds no app to serve.
-    assert not await disable_link_app(
-        session, organization_id="org_other", client_id=app.id
+    assert (
+        await disable_link_app(session, organization_id="org_other", client_id=app.id)
+        is None
     )
-    assert await disable_link_app(
+    ended_grants = await disable_link_app(
         session, organization_id=organization_id, client_id=app.id
     )
+    assert [grant.id for grant in ended_grants or []] == [grant_id]
     await session.refresh(record)
     assert record.disabled_at is not None
     ended = await session.get(LinkGrant, grant_id)

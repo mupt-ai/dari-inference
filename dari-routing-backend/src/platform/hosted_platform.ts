@@ -128,7 +128,7 @@ async function resolveWith(compose: ComposeResolve, args: ResolveRouterRequest):
   }
   if (grant === null) return resolved as ResolvedRouter;
   const { link_granted: _, link_unserved: __, link_held: ___, ...router } = resolved;
-  return { ...router, link_unavailable: linkUnavailableFrom(resolved, args) } as ResolvedRouter;
+  return { ...router, link_app_id: grant.clientId, link_unavailable: linkUnavailableFrom(resolved, args) } as ResolvedRouter;
 }
 
 let resolveDepsCache: ResolveDeps | undefined;
@@ -252,7 +252,11 @@ export function hostedReporting(ingest: RoutingIngest): Pick<GatewayPlatform, "r
         trackBackgroundTelemetry(reportRoutingRequest(ingest.recordPrivateRequest, record.row));
         return;
       }
-      captureRouterOutcome({ distinctId: record.distinctId, properties: record.summary });
+      captureRouterOutcome({
+        distinctId: record.distinctId,
+        properties: record.summary,
+        ...(record.link === undefined ? {} : { link: record.link }),
+      });
       const requestReport = reportRoutingRequest(ingest.recordRequest, record.row);
       trackBackgroundTelemetry(requestReport);
       const titleTask = conversationTitleTaskForRequest({

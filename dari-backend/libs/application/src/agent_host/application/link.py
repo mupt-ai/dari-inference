@@ -194,25 +194,30 @@ async def list_link_apps(
 
 async def disable_link_app(
     session: AsyncSession, *, organization_id: str, client_id: str
-) -> bool:
-    """Disable one of the organization's apps and revoke every grant of it.
+) -> list[LinkGrant] | None:
+    """Disable one of the organization's apps and revoke every grant of it,
+    returning the grants it ended.
 
     A disabled app has no record, so the gateway refuses it consent and every
-    token request. False when the organization registered no app by that id.
+    token request. None when the organization registered no app by that id.
     """
     app = await session.get(LinkApp, client_id)
     if app is None or app.organization_id != organization_id:
-        return False
+        return None
+    ended: list[LinkGrant] = []
     if app.disabled_at is None:
         app.disabled_at = datetime.now(tz=UTC)
-        for grant in await session.scalars(
-            select(LinkGrant)
-            .where(LinkGrant.app_id == app.id, LinkGrant.revoked_at.is_(None))
-            .with_for_update()
-        ):
+        ended = list(
+            await session.scalars(
+                select(LinkGrant)
+                .where(LinkGrant.app_id == app.id, LinkGrant.revoked_at.is_(None))
+                .with_for_update()
+            )
+        )
+        for grant in ended:
             await _revoke(session, grant, "app")
         await session.commit()
-    return True
+    return ended
 
 
 async def update_link_app(

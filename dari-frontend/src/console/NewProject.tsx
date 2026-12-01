@@ -82,10 +82,13 @@ export default function NewProject() {
               Copy the client secret now. It is not shown again; you can rotate
               it in Settings.
             </div>
-            <CodeBlock
-              code={envBlock(created, created.client_secret)}
-              label="Environment"
-            />
+            {/* Session replays leave out the secret. */}
+            <div className="ph-no-capture">
+              <CodeBlock
+                code={envBlock(created, created.client_secret)}
+                label="Environment"
+              />
+            </div>
           </div>
         </section>
         <Button

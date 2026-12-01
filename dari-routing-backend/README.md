@@ -81,8 +81,12 @@ infrastructure rather than a routing mode.
 Sentry reports server-side failures through a scrubbed request context that
 never includes headers, query strings, bodies, prompts, messages, provider
 keys, or credentials. PostHog emits only router outcome metadata such as safe
-IDs, model/reasoning slugs, counts, status, usage, cost, and latency. Both
-clients flush during graceful server shutdown.
+IDs, model/reasoning slugs, counts, status, usage, cost, and latency, and Dari
+Link's steps (`link.*`, the gateway's `LinkEvent`: pages, sign-ins, plans
+connected, approvals, grants made and ended). Both clients flush during
+graceful server shutdown. The "Dari Link" PostHog dashboard is code in
+`src/observability/link_dashboard.ts`; `POSTHOG_PERSONAL_API_KEY=phx_... bun
+run posthog:link-dashboard` creates or updates it.
 
 Conversation-title inference uses the routing service's existing OpenAI
 credential and the required, independently configured

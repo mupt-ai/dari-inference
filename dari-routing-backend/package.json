@@ -11,7 +11,8 @@
     "start": "bun run src/http/server.ts",
     "typecheck": "tsc --noEmit",
     "build": "tsc --noEmit",
-    "test": "bun test"
+    "test": "bun test",
+    "posthog:link-dashboard": "bun run src/observability/link_dashboard.ts"
   },
   "dependencies": {
     "@mupt-ai/dari-gateway": "file:../dari/packages/gateway",

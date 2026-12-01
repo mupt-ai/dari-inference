@@ -7,7 +7,7 @@ import ConsoleApp from "@/console/ConsoleApp";
 import { initPostHog } from "@/lib/posthog";
 import "@/styles/globals.css";
 
-initPostHog();
+initPostHog("console");
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>

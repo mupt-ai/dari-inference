@@ -12,7 +12,12 @@ let initStarted = false;
 let lastCapturedUrl: string | null = null;
 let pendingIdentity: PendingIdentity | null = null;
 
-export function initPostHog(): void {
+/**
+ * Start analytics and session replay for one of the bundles over these
+ * sources: `app` (app.dari.dev) or `console` (the Dari Link developer
+ * console). Every event and replay carries it as `surface`.
+ */
+export function initPostHog(surface: "app" | "console"): void {
   if (initStarted || !POSTHOG_KEY) return;
   initStarted = true;
 
@@ -29,6 +34,7 @@ export function initPostHog(): void {
       },
     });
 
+    posthog.register({ surface });
     posthogClient = posthog;
     if (pendingIdentity) {
       applyIdentity(posthog, pendingIdentity);

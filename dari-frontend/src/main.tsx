@@ -7,7 +7,7 @@ import { Toaster } from "@/components/ui/sonner";
 import { initPostHog } from "@/lib/posthog";
 import "@/styles/globals.css";
 
-initPostHog();
+initPostHog("app");
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>

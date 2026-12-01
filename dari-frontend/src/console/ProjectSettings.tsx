@@ -104,7 +104,10 @@ export default function ProjectSettings() {
                 Copy the new client secret now. It is not shown again, and the
                 old one has stopped working.
               </div>
-              <CodeBlock code={`DARI_CLIENT_SECRET=${secret}`} label="Client Secret" />
+              {/* Session replays leave out the secret. */}
+              <div className="ph-no-capture">
+                <CodeBlock code={`DARI_CLIENT_SECRET=${secret}`} label="Client Secret" />
+              </div>
             </div>
           ) : null}
         </Panel>

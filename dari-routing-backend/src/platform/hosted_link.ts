@@ -7,6 +7,7 @@ import type { SubscriptionKind } from "@mupt-ai/dari-gateway/types";
 import { supabaseJwtVerifier } from "../auth/supabase_jwt";
 import { credentialCipher } from "../credentials/cipher";
 import { sharedRoutingDb } from "../db/client";
+import { captureLinkEvent } from "../observability/posthog";
 import { linkStore } from "../store/link";
 import { linkUserStore } from "../store/link_users";
 import { hostedLinkPhone } from "./hosted_link_phone";
@@ -88,6 +89,7 @@ export const hostedLinkUsers: LinkUsers = {
   startConnect: hostedLinkUserStore.startConnect,
   completeConnect: hostedLinkUserStore.completeConnect,
   removePlan: hostedLinkUserStore.removePlan,
+  track: captureLinkEvent,
 };
 
 /** Dari Link on hosted Dari: the gateway's rules over the control plane's storage. */

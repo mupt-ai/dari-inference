@@ -2,6 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import type { PostHogOptions } from "posthog-node";
 
 import {
+  captureLinkEvent,
   captureRouterOutcome,
   initPostHog,
   shutdownPostHog,
@@ -140,6 +141,21 @@ test("router outcome events contain only the explicit analytics schema", () => {
   ]) {
     expect(serialized).not.toContain(`"${forbidden}"`);
   }
+});
+
+test("a Link step is its user's once signed in, and its approval session's before, with no person made", () => {
+  const events: CapturedEvent[] = [];
+  initPostHog({ POSTHOG_API_KEY: "phc_test_key" }, () => recordingClient(events));
+  const step = { clientId: "lnk_app", session: "sess_1", properties: { app_name: "Notes" } };
+
+  captureLinkEvent({ ...step, name: "link.page_viewed", subject: null });
+  captureLinkEvent({ ...step, name: "link.approved", subject: "usr_1" });
+
+  expect(events.map((event) => [event.distinctId, event.properties?.$process_person_profile, event.properties?.link_session_id]))
+    .toEqual([
+      ["link_session_sess_1", false, "sess_1"],
+      ["usr_1", undefined, "sess_1"],
+    ]);
 });
 
 test("shutdown flushes once and returns PostHog to disabled state", async () => {
