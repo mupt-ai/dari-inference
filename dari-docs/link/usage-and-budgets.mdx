@@ -80,7 +80,7 @@ A user can also limit each plan and API key a connection uses:
 
 A plan limited in dollars before shares existed keeps its `monthly_usd` limit, counted at API prices, until changed.
 
-A plan or key at its limit reads `user_limit` in [`plans[].state`](/link/reference/http#get-grant) until `available_at`. Other plans and keys keep serving. Set limits on the connections page, or with the same key as budgets:
+A plan or key at its limit reads `user_limit` in [`plans[].state`](/link/reference/http#get-grant) until `available_at`. Other plans and keys keep serving. A key with a `monthly_usd` limit also shows `spent_usd`, `monthly_limit_usd`, and `limit_resets_at` there, enough to draw a usage bar. Set limits on the connections page, or with the same key as budgets:
 
 ```bash
 curl -X PUT $DARI_GATEWAY_URL/v1/link/grants/<grant id>/limits \

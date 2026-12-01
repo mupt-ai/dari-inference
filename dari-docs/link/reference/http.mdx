@@ -231,6 +231,9 @@ Each `plans[]` entry:
 | `serves` | `any_app`, `claude_code_only`, or `muse_code_only`. |
 | `state` | `ready`; `plan_limit`: at its own usage limit; or `user_limit`: at the [limit the user set for your app](/link/usage-and-budgets#plan-and-key-limits). A limit lasts until `available_at`. |
 | `available_at` | When a plan or key at a limit serves again. `null` when ready. |
+| `spent_usd` | What your app spent on it this UTC calendar month, as the provider charged; for a plan, at API prices. |
+| `monthly_limit_usd` | The monthly dollar limit the user set on it for your app. `null` for none. |
+| `limit_resets_at` | When the month renews and `spent_usd` restarts at 0, for a plan or key with a `monthly_limit_usd`. `date-time`, or `null`. |
 | `usage` | Quota windows the plan last reported: `window_minutes`, `utilization` (0 to 1), `resets_at`, and `model_family` when one family applies. The plan's windows, not your app's. Empty until the plan has served a request through Dari, for any app. |
 | `models` | Models this plan serves: `id` and `name`. Empty while at its limit. |
 
