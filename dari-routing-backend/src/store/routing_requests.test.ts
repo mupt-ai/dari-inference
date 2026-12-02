@@ -174,9 +174,12 @@ describeWithDatabase("routing request log", () => {
     const ids = await Promise.all([1, 2, 3].map(() => recordRoutingRequest(db, blobs, payload, 0)));
 
     expect(new Set(ids).size).toBe(1);
-    const { requests, fees } = await rowsFor(payload.request_id);
+    const { requests, fees, children } = await rowsFor(payload.request_id);
     expect(requests).toHaveLength(1);
+    expect(requests[0]!.id).toBe(ids[0]);
     expect(fees).toHaveLength(1);
+    expect(children).toBe(3);
+    expect(await blobs.store.read(blobs.bucket, requests[0]!.request_blob_key)).not.toBeNull();
   });
 
   test("a report on a ZDR router keeps no content", async () => {
