@@ -310,7 +310,7 @@ type Principal = {
   grant: LinkGrant | null;
 };
 
-type PlanResolution = { credential: StoredCredential | null; heldModels: Set<string> };
+type PlanResolution = { credential: StoredCredential | null; heldModels: Set<string>; resetsAt?: number };
 
 
 async function resolvedRouter(
@@ -375,6 +375,7 @@ async function resolvedRouter(
   const grantedKeyProviders = new Set(grantedKeys.map((record) => record.provider ?? ""));
   const planOfferings = modelOfferingExecutionConfigs(routableModels, PLAN_PROVIDERS);
   const plans = new Map<string, PlanResolution>();
+  const resets = new Map<string, number>();
   const heldBy = new Map<string, string>();
   const grantCredentialIds = grant?.credential_ids ?? null;
 
@@ -385,9 +386,11 @@ async function resolvedRouter(
       resolution = await userPlan(deps, principal.credentialUserId, oauth, grantCredentialIds);
       plans.set(planProvider, resolution);
     }
+    if (resolution.resetsAt !== undefined) resets.set(model, Math.min(resets.get(model) ?? Infinity, resolution.resetsAt));
     if (resolution.credential === null) return null;
     if (!resolution.heldModels.has(model)) return resolution.credential;
     const alternate = await userPlan(deps, principal.credentialUserId, oauth, grantCredentialIds, model);
+    if (alternate.resetsAt !== undefined) resets.set(model, Math.min(resets.get(model) ?? Infinity, alternate.resetsAt));
     if (alternate.credential === null && !heldBy.has(model)) heldBy.set(model, oauth);
     return alternate.credential;
   };
@@ -449,10 +452,16 @@ async function resolvedRouter(
       ),
     };
   }
+  const heldModels = [...resets.keys()].filter(model => !candidates.has(model));
+  const levels = normalizeThinkingLevels(heldModels, modelConfigs, router.model_thinking_levels);
+  const subscriptionLimits = Object.fromEntries(heldModels.map(model => [model, { levels: levels[model], resetsAt: resets.get(model)! }]));
   const dropped = candidates.size !== routableModels.length;
   routableModels = routableModels.filter((model) => candidates.has(model));
   if (grant !== null && routableModels.length === 0) {
     throw new SubscriptionUnavailable("link_grant_unserved", "This Dari Link grant serves nothing now.", linkFacts);
+  }
+  if (!routableModels.length && heldModels.length) {
+    throw new SubscriptionUnavailable("personal_subscription_unavailable", `All subscriptions that can serve this request are at their usage limits. Retry at ${new Date(Math.min(...resets.values())).toISOString()}.`);
   }
   if (dropped && routableModels.length === 0) {
     throw new SubscriptionUnavailable(
@@ -542,6 +551,7 @@ async function resolvedRouter(
     api_key_id: principal.apiKeyId,
     attributed_user_id: principal.attributedUserId,
     enabled_models: routableModels,
+    subscription_limits: grant === null ? subscriptionLimits : undefined,
     provider_keys: providerKeys(active),
     provider_auth: providerAuth(active),
     provider_key_sources: providerKeySources(active),
@@ -695,14 +705,14 @@ async function userPlan(
   if (userId === null) return unavailable;
   // Only the user's own plain resolve moves their active plan.
   const moveActive = credentialIds === null && model === undefined;
-  const row = await deps.db.run((sql) => userPlanToServe(sql, {
+  const { row, resetsAt } = await deps.db.run((sql) => userPlanToServe(sql, {
     userId,
     provider: oauth,
     credentialIds,
     model,
     moveActive,
   }));
-  if (row === null) return unavailable;
+  if (row === null) return resetsAt === null ? unavailable : { ...unavailable, resetsAt };
   const accessToken = await planAccessToken(deps, row);
   if (accessToken === null) return unavailable;
   await deps.db.run((sql) => touchLastUsed(sql, row));

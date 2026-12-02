@@ -737,13 +737,14 @@ export async function userPlanToServe(
     model?: string;
     moveActive: boolean;
   },
-): Promise<SubscriptionRow | null> {
+): Promise<{ row: SubscriptionRow | null; resetsAt: number | null }> {
   let rows = await liveUserSubscriptions(sql, args.userId, args.provider);
   const credentialIds = args.credentialIds;
   if (credentialIds !== null) rows = rows.filter((record) => credentialIds.has(record.id));
-  if (rows.length === 0) return null;
-  if (args.moveActive) return await activateUserSubscription(sql, rows);
-  return activeUserSubscription(rows, args.model);
+  const row = args.moveActive ? await activateUserSubscription(sql, rows) : activeUserSubscription(rows, args.model);
+  const holds = row === null ? rows.map((plan) => Math.max(activeUnavailableUntil(plan) ?? 0,
+    args.model ? activeModelHolds(plan).get(args.model) ?? 0 : 0)) : [];
+  return { row, resetsAt: holds.length && holds.every(Boolean) ? Math.min(...holds) / 1000 : null };
 }
 
 /** Whether any of a Link grant's subscriptions for the provider can serve now. */
