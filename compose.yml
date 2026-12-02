@@ -208,7 +208,9 @@ services:
       - "127.0.0.1:${CONSOLE_HOST_PORT:-}:5174"
     volumes:
       - ./dari-frontend:/app/dari-frontend
-      - web-node-modules:/app/dari-frontend/node_modules
+      # A fresh stack creates web and console concurrently; each image
+      # must populate its own dependency volume.
+      - console-node-modules:/app/dari-frontend/node_modules
     restart: unless-stopped
 
   landing:
@@ -228,5 +230,6 @@ volumes:
   agent-host-postgres-data:
   agent-host-object-store:
   web-node-modules:
+  console-node-modules:
   landing-node-modules:
   routing-backend-node-modules:

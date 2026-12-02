@@ -245,9 +245,19 @@ async function storeRoutingRequest(
   const requestPk = newId("rreq");
   const blobKeys = await writeBlobs(blobs, report, requestPk);
   try {
-    await db.run((sql) =>
+    const id = await db.run((sql) =>
       sql.begin(async (tx) => {
-        await tx`INSERT INTO routing_requests ${tx(requestRow(report, { zdr, isRouter, requestPk, blobKeys, bucket: blobs.bucket, modelSwitched: switched }))}`;
+        const [inserted] = await tx`
+          INSERT INTO routing_requests ${tx(requestRow(report, { zdr, isRouter, requestPk, blobKeys, bucket: blobs.bucket, modelSwitched: switched }))}
+          ON CONFLICT (request_id) DO NOTHING RETURNING id
+        `;
+        if (!inserted) {
+          // The conflicting insert has committed. A separate SELECT sees it
+          // under READ COMMITTED, without aborting this transaction.
+          const existing = await existingRequestId(tx, report.requestId);
+          if (existing === null) throw new Error("Conflicting routing request disappeared.");
+          return existing;
+        }
         // The fee is taken in the request row's transaction, so a replayed
         // report can never charge it twice.
         const fee = routerFeeRow(report);
@@ -323,20 +333,16 @@ async function storeRoutingRequest(
           touchedPrefixHash: report.touchedPrefixHash,
           cleanupProbability,
         });
+        return requestPk;
       }),
     );
+    if (id !== requestPk) await deleteBlobs(blobs, blobKeys);
+    return { id, created: id === requestPk };
   } catch (error) {
     // A row that never commits must not leave its blobs behind.
     await deleteBlobs(blobs, blobKeys);
-    // The expected constraint failure is a concurrent report of the same
-    // request ID: return the row that won. Anything else re-raises.
-    if (isIntegrityError(error)) {
-      const existing = await db.run((sql) => existingRequestId(sql, report.requestId));
-      if (existing !== null) return { id: existing, created: false };
-    }
     throw error;
   }
-  return { id: requestPk, created: true };
 }
 
 function isIntegrityError(error: unknown): boolean {

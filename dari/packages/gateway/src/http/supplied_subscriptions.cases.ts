@@ -204,6 +204,41 @@ test("a Claude Code plan request stays within Anthropic's cache breakpoint limit
   expect((body.system as Array<Record<string, unknown>>).at(-1)!.cache_control).toBeDefined();
 });
 
+test("a Claude plan keeps its one-hour system breakpoint without an earlier five-minute tool mark", async () => {
+  supplied = { [CLAUDE]: { apiKey: "sk-ant-oat01-plan", subscription: "anthropic_claude_code" } };
+  const system = [
+    { type: "text", text: "billing" },
+    { type: "text", text: "rules", cache_control: { type: "ephemeral", ttl: "1h" } },
+  ];
+  const response = await messages(CLAUDE, { claudeCode: true, system, tools: [
+    { name: "lookup", input_schema: { type: "object", properties: {} } },
+  ] });
+  expect(response.status).toBe(200);
+  await response.text();
+  const { body } = upstream[0]!;
+  expect(body.system).toEqual(system);
+  expect(body.tools).toContainEqual(expect.objectContaining({ name: "lookup" }));
+  expect((body.tools as Array<Record<string, unknown>>).some(tool => tool.cache_control !== undefined)).toBe(false);
+});
+
+test("a five-minute global system breakpoint drops only the earlier org tool mark", async () => {
+  supplied = { [CLAUDE]: { apiKey: "sk-ant-oat01-plan", subscription: "anthropic_claude_code" } };
+  const system = [
+    { type: "text", text: "static rules", cache_control: { type: "ephemeral", scope: "global" } },
+    { type: "text", text: "local rules", cache_control: { type: "ephemeral" } },
+  ];
+  const response = await messages(CLAUDE, { claudeCode: true, system, tools: [
+    { name: "lookup", input_schema: { type: "object", properties: {} } },
+  ] });
+  expect(response.status).toBe(200);
+  await response.text();
+  const { body } = upstream[0]!;
+  expect(body.system).toEqual(system);
+  const tools = body.tools as Array<Record<string, unknown>>;
+  expect(tools).toContainEqual(expect.objectContaining({ name: "lookup" }));
+  expect(tools.filter(tool => tool.cache_control !== undefined)).toEqual([]);
+});
+
 test("headers a Claude Code session exported never reach the provider", async () => {
   // `dari claude` puts Dari's own key here for the Claude Code process.
   process.env.ANTHROPIC_CUSTOM_HEADERS = "Authorization: Bearer dari_session\nX-Team: core";
@@ -475,7 +510,7 @@ const CLAUDE_CODE_SYSTEM = [
 
 async function messages(
   model: string,
-  args: { claudeCode: boolean; contextManagement?: Record<string, unknown>; system?: unknown[] },
+  args: { claudeCode: boolean; contextManagement?: Record<string, unknown>; system?: unknown[]; tools?: unknown[] },
 ): Promise<Response> {
   const claudeCodeHeaders = {
     "user-agent": "claude-cli/2.1.300 (external, cli)",
@@ -501,6 +536,7 @@ async function messages(
       max_tokens: 64,
       stream: true,
       system: args.system ?? CLAUDE_CODE_SYSTEM,
+      tools: args.tools,
       messages: [{ role: "user", content: "hello" }],
       ...(args.contextManagement ? { context_management: args.contextManagement } : {}),
     }),
