@@ -13,6 +13,7 @@ These configure the gateway process. Provider keys are on [Provider Keys](/gatew
 | `DARI_GATEWAY_KEYS` | Required | Comma-separated gateway keys. Clients send one as a bearer token. |
 | `DARI_GATEWAY_CONFIG` | `dari-gateway.yaml` | Path to the router config. The container image reads `/config/dari-gateway.yaml`. |
 | `DARI_GATEWAY_DB` | `dari-gateway.db` | Path to the SQLite database. The container image uses `/data/dari-gateway.db`. |
+| `DARI_GATEWAY_ENCRYPTION_KEY` | None | Encrypts the subscription tokens, pending sign-ins, and API keys in the database: a 32-byte key in base64 (`openssl rand -base64 32`). See [Storage](#storage). |
 | `DARI_AUTO_ROUTING_API_KEY` | None | A Dari API key. Enables Dari Auto Routing for `dari/routing`. See [Data Handling](#data-handling). |
 | `PORT` | `8080` | Listen port. |
 | `DARI_GATEWAY_HOST` | `127.0.0.1` | Listen address. `127.0.0.1` accepts only connections from this machine. The container image sets `0.0.0.0`. |
@@ -28,7 +29,7 @@ The [CLI](/install-cli) reads two variables to talk to a gateway instead of Dari
 
 The gateway keeps a SQLite database at `DARI_GATEWAY_DB`, created with owner-only permissions. It holds:
 
-- **Connected subscriptions.** Access tokens, in plaintext. Back the file up like a secret, and never commit it.
+- **Connected subscriptions.** Access and refresh tokens. With `DARI_GATEWAY_ENCRYPTION_KEY` set, each is sealed with AES-256-GCM and bound to its row, so a copied database is useless without the key. Without it they are stored in plaintext. Back the file up like a secret either way, and never commit it.
 - **Conversation state.** Prefix hashes, conversation ids, serving models, and token counts, so a conversation keeps its model and provider caches warm. Rows older than about an hour are deleted.
 - **Session pins.** For routers with `sessionPinning: true`.
 - **Saved model lists.** Set with [`dari setup <agent>`](/gateway/configure-routers#change-models-from-the-cli). They are served in place of the config file's.
