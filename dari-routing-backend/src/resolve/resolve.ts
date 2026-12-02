@@ -991,7 +991,7 @@ function compareRank(a: [number, number], b: [number, number]): number {
   return a[0] - b[0] || a[1] - b[1];
 }
 
-async function resolvedEvals(
+export async function resolvedEvals(
   sql: SQL,
   organizationId: string,
   models: string[],
@@ -1066,7 +1066,7 @@ export function resetPublicEvalCatalogForTests(): void {
   publicCatalogCache = null;
 }
 
-async function publicEvalCatalog(db: RoutingDb, configs: Record<string, ExecutionConfig>): Promise<unknown[]> {
+export async function publicEvalCatalog(db: RoutingDb, configs: Record<string, ExecutionConfig>): Promise<unknown[]> {
   if (publicCatalogCache === null || Date.now() - publicCatalogCache.at >= PUBLIC_CATALOG_REFRESH_MS) {
     const rows = await db.run(async (sql) => {
       const evals = await publicEvals(sql);

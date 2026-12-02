@@ -7,6 +7,14 @@ import {
   type RoutingDecision,
   type SelectorInput,
 } from "@mupt-ai/dari-router/policy-engine";
+import { selectModel } from "@mupt-ai/dari-gateway/strategies/routing";
+import { relevantEvals } from "@mupt-ai/dari-gateway/strategies/eval_relevance";
+import { publicCatalogSelectorEvals } from "@mupt-ai/dari-gateway/context/eval_catalog";
+import type { ResolvedRouter } from "@mupt-ai/dari-gateway/types";
+import { defaultRouter, liveRouter, modelSettings } from "../store/resolve_reads";
+import { publicEvalCatalog, resolvedEvals } from "../resolve/resolve";
+import { routerModelExecutionConfigs } from "../resolve/catalog";
+import { sharedRoutingDb } from "../db/client";
 import { randomUUID } from "node:crypto";
 
 import { bearerToken } from "@mupt-ai/dari-gateway/http/auth";
@@ -29,6 +37,8 @@ export async function handleAutoRouterSelect(
   request: Request,
   selectorBackend: SelectorBackend,
   authorizeAutoRouter: AutoRouterAuthorizer,
+  gatewayRouterId?: string,
+  db: () => RoutingDb = sharedRoutingDb,
 ): Promise<Response> {
   const requestId = randomUUID();
   let organizationId: string | undefined;
@@ -58,7 +68,18 @@ export async function handleAutoRouterSelect(
 
     const startedAt = Date.now();
 
-    const run: SelectorRun = await selectorBackend.select({
+    let run: SelectorRun;
+    if (gatewayRouterId !== undefined) {
+      const evidence = await gatewayEvidence(db(), organizationId, gatewayRouterId);
+      const refs = publicCatalogSelectorEvals(evidence.public_eval_catalog);
+      const evals = selectorBackend.evalRelevance
+        ? (await relevantEvals({ credentials: evidence, selectorMessages: safeMessages, config: selectorBackend.evalRelevance })).evals
+        : evidence.evals;
+      run = await selectModel({ selectorBackend, candidates, messages: safeMessages, previousDecision,
+        costEstimates: selectorInput.cost_estimates ?? undefined, leaseHistory: selectorInput.lease_history,
+        leaseContextEnabled: selectorInput.lease_history !== undefined, evals,
+        imputeEvalScores: evidence.impute, imputationReferenceEvals: refs });
+    } else run = await selectorBackend.select({
       messages: preparedMessages,
       candidates,
       ...(previousDecision !== undefined ? { previousDecision } : {}),
@@ -88,6 +109,21 @@ export async function handleAutoRouterSelect(
     });
     return responseWithRequestId(response, requestId);
   }
+}
+
+async function gatewayEvidence(db: RoutingDb, organizationId: string, id: string) {
+  const { configs, evals, impute } = await db.run(async (sql) => {
+    const router = id === "default" ? await defaultRouter(sql, organizationId) : await liveRouter(sql, id);
+    if (!router || router.organization_id !== organizationId) throw new HttpError(404, "Router not found.", "not_found_error");
+    const settings = await modelSettings(sql, router.id);
+    const models = settings.map(row => row.model_id);
+    const configs = await routerModelExecutionConfigs(sql, models, { organizationId,
+      modelProviders: Object.fromEntries(settings.map(row => [row.model_id, row.provider])) });
+    return { configs, impute: router.eval_score_imputation,
+      evals: await resolvedEvals(sql, organizationId, models, configs, router.eval_score_imputation) };
+  });
+  return { impute, evals: evals as NonNullable<ResolvedRouter["evals"]>,
+    public_eval_catalog: await publicEvalCatalog(db, configs) as ResolvedRouter["public_eval_catalog"] };
 }
 
 export interface AutoRouterAuthorization {

@@ -67,6 +67,10 @@ export function createRequestHandler(
     if (url.pathname === "/v1/gateway/requests" && request.method === "POST") {
       return await handleGatewayRequests(request);
     }
+    const gatewaySelect = /^\/v1\/gateway\/routers\/([^/]+)\/select$/.exec(url.pathname);
+    if (gatewaySelect && request.method === "POST") {
+      return await handleAutoRouterSelect(request, selectorBackend, authorizeAutoRouter, decodeURIComponent(gatewaySelect[1]!));
+    }
     if (url.pathname === "/v1/auto-router/select" && request.method === "POST") {
       return await handleAutoRouterSelect(request, selectorBackend, authorizeAutoRouter);
     }

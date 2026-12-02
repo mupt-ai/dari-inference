@@ -1,3 +1,5 @@
+import { buildSelectorRequest } from "@mupt-ai/dari-router/policy-engine";
+import { handleAutoRouterSelect } from "../ingress/auto_router";
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import type { SQL } from "bun";
 
@@ -267,6 +269,38 @@ describeWithDatabase("resolve composed from Postgres", () => {
     expect(body.primary_retries).toBe(3);
     // The pool is small: the router and its reads, its model configs, its evals and billing, the public catalog.
     expect(checkouts).toBe(4);
+  });
+
+  test("connected selection sends stored evidence to the policy even when the gateway has no cards", async () => {
+    const { organizationId, userId } = await seedOrganization(admin);
+    const sol = "openai/gpt-6.2-sol";
+    const astra = "openai/gpt-6.2-astra";
+    const predecessor = "openai/gpt-5.6-sol";
+    const id = await router(organizationId, userId, { models: [[sol, "openai"], [astra, "openai"]],
+      columns: { eval_score_imputation: true } });
+    const card = newId("evl");
+    await admin`INSERT INTO evals (id, organization_id, name, min_score, max_score) VALUES (${card}, ${organizationId}, 'Coding', 0, 100)`;
+    for (const [index, model] of [predecessor, astra].entries()) {
+      await admin`INSERT INTO eval_scores (id, eval_id, row_index, model_id, score, metadata_json)
+        VALUES (${newId("evs")}, ${card}, ${index}, ${model}, ${80 + index}, '{"thinking_level":"medium"}'::jsonb)`;
+    }
+    const { selectorRequest } = buildSelectorRequest({ selectorModel: "stub", messages: [{ role: "user", content: "Fix the build" }],
+      candidates: [sol, astra].map(model => ({ model, reasoningEffort: "medium" })), evals: [] });
+    let evidence: unknown;
+    const response = await handleAutoRouterSelect(new Request(`https://routing.test/v1/gateway/routers/${id}/select`, {
+      method: "POST", headers: { Authorization: "Bearer test" }, body: JSON.stringify(selectorRequest),
+    }), {
+      selectorModel: "stub", contextWindowChars: async () => 100_000,
+      select: async args => {
+        evidence = args.selectorInput.imported_evals.find(entry => entry.id === card)?.scores;
+        return { ...args, outputText: "stub", decision: { selectedModel: astra, reasoningEffort: "medium", reason: "stub" }, usage: null, latencyMs: 0 };
+      },
+    }, async () => ({ organization_id: organizationId, autorouting_enabled: true, credit_exhausted: false }), id, () => db);
+    expect(response.status).toBe(200);
+    expect(evidence).toEqual(expect.arrayContaining([
+      expect.objectContaining({ model_id: sol, score: 80, source_model_id: predecessor }),
+      expect.objectContaining({ model_id: astra, score: 81 }),
+    ]));
   });
 
   test("keys: the default alias takes any key type; a router takes only its own organization's routing key", async () => {
