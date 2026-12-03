@@ -29,7 +29,9 @@ dari accounts subscription connect vercel-token-pass
 Each provider signs in differently:
 
 - **Claude Code.** Sign in with Anthropic in your browser, then paste the code it shows into the terminal.
-- **ChatGPT (`codex`).** Choose **Continue with ChatGPT** in your browser. This is OpenAI's [Sign in with ChatGPT](https://developers.openai.com/siwc): the browser returns to `127.0.0.1:1455` on your computer, and requests go to OpenAI's public API. If another app is using that port, such as the Codex CLI signing in, paste the address the browser ends on into the terminal.
+- **ChatGPT (`codex`).** Choose how to sign in, or pass `--sign-in codex` or `--sign-in chatgpt` to skip the menu.
+  - **Codex** (the default) is the Codex CLI's sign-in: enter the device code shown in the terminal on OpenAI's page, and requests go to the Codex backend. These plans show their usage windows in `dari accounts`, and the gateway spends their banked resets as it does for Claude Code.
+  - **Sign In With ChatGPT** is OpenAI's [Sign in with ChatGPT](https://developers.openai.com/siwc): choose **Continue with ChatGPT** in your browser, which returns to `127.0.0.1:1455` on your computer, and requests go to OpenAI's public API. If another app is using that port, such as the Codex CLI signing in, paste the address the browser ends on into the terminal. OpenAI reports no usage or banked resets for these plans.
 - **Grok.** Enter the device code shown in the terminal on xAI's page, with the account that holds your SuperGrok plan.
 - **Muse Code.** Enter the device code shown in the terminal on Meta's page. The gateway then mints a Model API key for the subscription.
 - **OpenCode Go.** Enter the device code shown in the terminal in the OpenCode console, and choose the workspace that holds your Go subscription. This is the sign-in `opencode auth login` runs.
@@ -44,7 +46,7 @@ Each provider decides where its plan may be used, and can suspend an account it 
 | Plan | What the provider's terms say | What Dari does |
 | --- | --- | --- |
 | Claude Code | Claude plans are for Claude Code and Anthropic's own apps; third parties may not run the sign-in or store its tokens ([Anthropic](https://code.claude.com/docs/en/legal-and-compliance)). | Serves the plan only to Claude Code and sends Claude Code's own requests, but the gateway runs the sign-in, keeps the tokens, and pools accounts. Anthropic may treat that as a violation. |
-| ChatGPT | Locally run apps may use a ChatGPT plan through Sign in with ChatGPT ([OpenAI](https://developers.openai.com/siwc/token-sharing-open-source)). | Uses Sign in with ChatGPT and OpenAI's public API. |
+| ChatGPT | Locally run apps may use a ChatGPT plan through Sign in with ChatGPT ([OpenAI](https://developers.openai.com/siwc/token-sharing-open-source)). | Sign in with ChatGPT uses OpenAI's public API. The Codex sign-in signs in as the Codex CLI, which OpenAI documents for Codex only, so OpenAI may treat using it through Dari as a violation. |
 | Grok | You may not make your account available to anyone else, or use it through unauthorized automated means ([xAI](https://x.ai/legal/terms-of-service)). | Signs in the way the Grok CLI does. xAI documents no sign-in for other apps. |
 | Muse Code | The credential is for Muse Code only, and not through a gateway or proxy ([Meta](https://llama.developer.meta.com/legal/terms-of-service)). | Serves the plan only to Muse Code. Meta may treat any use through Dari as a violation. |
 | OpenCode Go | Made for coding agents, for your own use ([OpenCode](https://opencode.ai/docs/go/)). | Serves your coding agents. |
@@ -54,7 +56,7 @@ Pooling several accounts to get around a plan's usage limits can break any of th
 
 ## Manage Plans
 
-`dari accounts` lists each plan with its usage and reset times. ChatGPT plans show no usage: OpenAI reports none to other apps. Choose a plan there to manage it at the provider, rename, reconnect, mark it available, or disconnect it.
+`dari accounts` lists each plan with its usage and reset times, plans on this computer under **Local** and plans on hosted Dari under **Cloud**. ChatGPT plans on Sign in with ChatGPT show no usage: OpenAI reports none to other apps. Plans signed in with Codex show theirs. Choose a plan there to manage it at the provider, rename, reconnect, mark it available, or disconnect it.
 
 The same operations work from scripts:
 
@@ -119,6 +121,6 @@ Connected plans are stored in the gateway database at `DARI_GATEWAY_DB`. With `D
     Muse Code plans report their five-hour and weekly windows at the end of every response. OpenCode Go plans don't report usage on responses, so `dari accounts` reads their five-hour, weekly, and monthly windows from OpenCode, at most once a minute.
   </Accordion>
   <Accordion title="Connection names and pooling edge cases">
-    The CLI names each connection in the order it was connected. When every connection is past 95%, the least used one serves. ChatGPT plans report no usage before their limit, so they switch only when OpenAI refuses a request.
+    The CLI names each connection in the order it was connected. When every connection is past 95%, the least used one serves. ChatGPT plans on Sign in with ChatGPT report no usage before their limit, so they switch only when OpenAI refuses a request. A plan signed in with Codex reports its windows after each response, like the others.
   </Accordion>
 </AccordionGroup>
