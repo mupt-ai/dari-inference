@@ -56,6 +56,8 @@ dari setup claude --desktop
 
 `--cli` sets up plain `claude` and `--desktop` sets up the app; pass both to set up both. Restart the app afterward. Run setup again after you change your router's models, and `dari setup claude --remove` to undo it. The app lists only Claude models, plus **Dari Routing**.
 
+Plain `claude` and the app route through the gateway on this computer, the same way `dari claude` does, so they can use a subscription whose token stays on this computer. Plain `claude` starts the gateway when a session opens. On macOS, setup also makes it start when you log in, which is what the app relies on. On Linux and Windows, run `dari gateway start` after a restart before you open the app.
+
 ## Manual Setup
 
 To skip the launcher, create a [Routing key](/api-keys#create-a-routing-key) and set:
