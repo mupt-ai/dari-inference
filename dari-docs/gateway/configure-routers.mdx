@@ -131,6 +131,7 @@ providers:
     baseUrl: http://localhost:8000/v1    # required
     api: openai-completions              # optional; the default
     apiKeyEnv: LOCAL_API_KEY             # optional; names the variable holding the key
+    input: [text, image]                 # optional; [text] by default
 ```
 
 | Setting | Default | Meaning |
@@ -138,6 +139,7 @@ providers:
 | `baseUrl` | Required | The endpoint's base URL. |
 | `api` | `openai-completions` | The wire API the endpoint speaks: `openai-completions`, `anthropic-messages`, or `openai-responses`. |
 | `apiKeyEnv` | None | The environment variable that holds the endpoint's API key. Omit it for an endpoint that takes no key. |
+| `input` | `[text]` | What the endpoint's models read. Add `image` when they take images; otherwise images are left out of their requests. |
 
 Models with the provider's prefix use the endpoint. The provider id is the part before the first slash, so `local/qwen3-coder` above uses this one. Ids may use lowercase letters, digits, `.`, and `-`.
 
