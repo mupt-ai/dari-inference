@@ -12,7 +12,7 @@ dari claude
 
 The first launch signs you in and opens an **Accounts** page. Connect a Claude Code, ChatGPT, Grok, OpenCode Go, or Vercel Token Pass subscription, an API key, or use Dari credits. After that, `dari claude` goes straight to Claude Code. Your own Claude Code settings are left alone.
 
-Arguments are passed through to Claude Code:
+Arguments are passed through to Claude Code, including `--model` to start on one of your router's models:
 
 ```bash
 dari claude --print "Review this diff"
@@ -21,7 +21,7 @@ dari claude --dangerously-skip-permissions
 
 ## Choose A Model
 
-Switch models with `/model`. You get every model enabled on your router, and each one shows what pays for it: a subscription, an API key, or Dari credits.
+Switch models with `/model`. You get every model enabled on your router, and each one shows what pays for it: a subscription, an API key, or Dari credits. Enter saves your pick as Claude Code's default, which plain `claude` reads too. Press `s` to switch for this session only.
 
 **Dari Routing** (`dari/routing`) picks the best model for each request. It needs the Autorouting plan ($20/month for individuals); run `dari accounts` and choose **Get auto-routing**. Without it, Claude Code starts on your router's first model.
 
@@ -83,7 +83,7 @@ For another router, use `https://routing.dari.dev/<router_id>` as the base URL.
     With Dari Routing, a subagent that names no model is routed on its own. Otherwise it uses the session's current model. A model named in an agent definition always wins. Main, subagent, and workflow agents appear separately in [Activity](/router/model-activity/conversations#agent-sessions).
   </Accordion>
   <Accordion title="Reasoning effort">
-    On Dari Routing, the router picks the reasoning level. On a specific model, the effort you pick in `/model` is used.
+    On Dari Routing, the router picks the reasoning level. On a specific model, the effort you pick in `/model` is used if your router enables that level for the model, otherwise the model's default level.
   </Accordion>
   <Accordion title="Background requests, web search, and auto mode">
     Background requests skip routing. Compaction, side questions, and prompt suggestions run on the model and thinking level the agent is on, as they do in Claude Code itself. Conversation titles use the router's Haiku, and auto mode's safety checks run on the cheapest model. Web search runs on the cheapest Claude model your router enables on the Anthropic API. On Dari managed billing, each search costs the provider's search fee, $10 per 1,000 searches, on top of tokens; a search that fails is free. Auto mode's server-side checks work when an Anthropic model serves the turn; on other providers, Claude Code checks actions itself.
