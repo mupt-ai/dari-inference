@@ -3,7 +3,6 @@ import type { SubscriptionUsageReport } from "@mupt-ai/dari-gateway/platform/pla
 
 import { credentialCipher } from "../credentials/cipher";
 import type { RoutingDb } from "../db/client";
-import { reconcileClaude, reconcileCodex, type ResetPolicy } from "../store/subscription_recovery";
 import {
   linkGrantHasAvailableSubscription,
   markUserSubscriptionUnavailable,
@@ -23,7 +22,6 @@ export type SubscriptionHoldRequest = {
   credentialId?: string;
   model?: string;
   linkGrantId?: string;
-  resetPolicy: ResetPolicy;
 };
 
 /** The hosted platform's personal-subscription writes, straight against Postgres. */
@@ -59,18 +57,8 @@ export function hostedSubscriptions(
 
   return {
     async markUnavailable(hold) {
-      // Provider calls run between short connection uses, never inside one.
       const result = await db().run((sql) => markUserSubscriptionUnavailable(sql, hold));
       let nextAvailable = result.nextAvailable;
-      if (hold.model === undefined && result.credentialId !== null) {
-        if (hold.provider === "openai_codex") {
-          // Codex reports the real reset windows and can spend a banked reset.
-          nextAvailable = await reconcileCodex(db(), accessDeps(), hold.userId, result.credentialId, hold.resetPolicy);
-        } else if (hold.provider === "anthropic_claude_code" && !nextAvailable) {
-          // Claude Code can spend a banked limit reset once the whole pool is held.
-          nextAvailable = await reconcileClaude(db(), accessDeps(), hold.userId, hold.resetPolicy);
-        }
-      }
       if (hold.model === undefined && hold.linkGrantId !== undefined) {
         // A Link grant may only fail over among the plans the user granted.
         const grantId = hold.linkGrantId;

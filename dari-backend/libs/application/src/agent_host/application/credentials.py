@@ -12,6 +12,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent_host.contracts import (
+    CLOUD_SUBSCRIPTION_PROVIDERS,
     CredentialAuthScheme,
     CreateProviderCredentialRequest,
     OrganizationCredentialSummary,
@@ -131,7 +132,7 @@ class OrganizationCredentialService:
         records = list(result.scalars())
         active_ids = {
             active.id
-            for provider in SubscriptionOAuthProvider
+            for provider in CLOUD_SUBSCRIPTION_PROVIDERS
             if (
                 active := active_user_subscription(
                     [
@@ -510,38 +511,6 @@ class OrganizationCredentialService:
         await session.commit()
         return True
 
-    async def resettable_subscription(
-        self,
-        session: AsyncSession,
-        organization_id: str,
-        name: str,
-        *,
-        user_id: str,
-    ) -> OrganizationCredential:
-        """The caller's own ChatGPT or Claude Code subscription, which banks resets."""
-        await _require_membership(
-            session,
-            organization_id=organization_id,
-            user_id=user_id,
-        )
-        record = await self._get_user_credential(
-            session,
-            owner_user_id=user_id,
-            name=name,
-        )
-        if record.deleted_at is not None:
-            raise OrganizationCredentialNotFoundError(
-                f"Unknown organization credential {record.name!r}."
-            )
-        if record.oauth_provider not in {
-            SubscriptionOAuthProvider.OPENAI_CODEX.value,
-            SubscriptionOAuthProvider.ANTHROPIC_CLAUDE_CODE.value,
-        }:
-            raise ValueError(
-                "Only ChatGPT and Claude Code subscriptions have banked resets."
-            )
-        return record
-
     async def rename_user_subscription(
         self,
         session: AsyncSession,
@@ -765,6 +734,10 @@ class OrganizationCredentialService:
             deleted_at=normalize_utc(record.deleted_at),
             usage=shown_subscription_usage(
                 record.safe_metadata, _active_unavailable_until(record)
+            ),
+            cloud_removed=(
+                record.oauth_provider is not None
+                and record.oauth_provider not in CLOUD_SUBSCRIPTION_PROVIDERS
             ),
         )
 

@@ -58,8 +58,8 @@ Your server makes a token for one user's Link session. It lasts four hours. Pass
 | `client_id` | yes | Your app's `client_id` |
 | `secret` | yes | Your `client_secret`. HTTP Basic works instead. |
 | `redirect_uri` | no | One of your registered redirect URIs. Default: the first. |
-| `plans`, `client`, `key_providers` | no | Arrays, as the [`createLinkToken`](/link/web#createlinktoken) options `plans`, `clients`, `keyProviders`. `plans` also takes `"supported"`. |
-| `purposes` | no | `{ "any_app": "…", "claude_code": "…", "muse_code": "…" }` |
+| `plans`, `key_providers` | no | Arrays, as the [`createLinkToken`](/link/web#createlinktoken) options `plans`, `keyProviders`. `plans` also takes `"supported"`. |
+| `purposes` | no | `{ "any_app": "…" }` |
 | `allow_pooling` | no | `true` lets the user share several accounts of one provider. Default: one per provider. |
 | `grant_id` | no | An existing connection, to open in [update mode](/link/manage-connections#update-mode) |
 
@@ -213,7 +213,7 @@ The Node client's `grant()` renames only the top-level fields to camelCase (`gra
 | `available_at` | When a `budget_limit` connection serves again. `date-time`, or `null`. |
 | `budget` | The caps the user set across all plans and keys. Empty for no cap. Each: `window_minutes` (`300` or `10080`), `max_tokens`, `used_tokens`, and `resets_at` (set only at the cap). See [Budgets](/link/usage-and-budgets#budgets). |
 | `plans` | The plans and API keys the user shared. Check each `state` before you decide what to offer. |
-| `models` | Models a plain API client can name now: `id` and `name`. Empty for a Claude Code or Muse Code only connection, and while every plan is at its limit. |
+| `models` | Models your app can name now: `id` and `name`. Empty while every plan is at its limit. |
 | `routes` | Whether `dari/routing` serves your app now. |
 | `manage_url` | Dari's page for this connection. Link your user there. |
 | `app_name`, `client_id`, `created_at` | Your app's name as Link shows it, its `client_id`, and when your user connected (`date-time`). |
@@ -223,12 +223,11 @@ Each `plans[]` entry:
 | Field | Meaning |
 | --- | --- |
 | `id` | The plan's or key's id. Use it in [limits](/link/usage-and-budgets#plan-and-key-limits). |
-| `kind` | `openai_codex`, `anthropic_claude_code`, `xai_grok`, `opencode_go`, `meta_muse`, `vercel_token_pass`, or `api_key`. |
-| `title`, `plan`, `label` | Screen names, such as `ChatGPT`, `ChatGPT Plus/Pro`, and `me@example.com` or `Key ending 4f2a`. |
+| `kind` | `vercel_token_pass` or `api_key`. |
+| `title`, `plan`, `label` | Screen names, such as `Vercel Token Pass`, `Vercel Token Pass`, and `me@example.com` or `Key ending 4f2a`. |
 | `account_email` | The account. `null` for an API key. |
 | `provider` | For an API key, its provider, such as `openrouter`. |
 | `model_prefix` | For an OpenRouter or Vercel AI Gateway key: serves any model with this prefix, such as `openrouter/`. `models` is empty. |
-| `serves` | `any_app`, `claude_code_only`, or `muse_code_only`. |
 | `state` | `ready`; `plan_limit`: at its own usage limit; or `user_limit`: at the [limit the user set for your app](/link/usage-and-budgets#plan-and-key-limits). A limit lasts until `available_at`. |
 | `available_at` | When a plan or key at a limit serves again. `null` when ready. |
 | `spent_usd` | What your app spent on it this UTC calendar month, as the provider charged; for a plan, at API prices. |
@@ -243,7 +242,7 @@ Each `plans[]` entry:
 
 `GET /v1/models`
 
-Lists the model ids your connection can name now, in the OpenAI list shape. `dari/routing` is first when the connection routes. It is empty while every plan is at its limit, and for a Claude Code or Muse Code only connection. Check `plans[].state` in [Get Grant](#get-grant) to tell which.
+Lists the model ids your connection can name now, in the OpenAI list shape. `dari/routing` is first when the connection routes. It is empty while every plan is at its limit. Check `plans[].state` in [Get Grant](#get-grant) to tell which.
 
 ```bash cURL
 curl $DARI_GATEWAY_URL/v1/models -H "Authorization: Bearer $ACCESS_TOKEN"
@@ -339,7 +338,7 @@ The Link approval page. With a link token, [`DariLink.open`](/link/web#darilink-
 | `code_challenge_method` | yes | `S256` |
 | `scope` | no | `route`, the only scope |
 | `response_mode` | no | `web_message` posts `{"type": "dari-link", "code", "state"}` (or `error`) to the opening window. Before that message, the page posts each step the user reaches as `{"type": "dari-link-event", …}`: act only on `dari-link`. Default: a redirect to `redirect_uri`. |
-| `plans`, `key_providers`, `client`, `purpose_any_app` | no | The [`createLinkToken`](/link/web#createlinktoken) options in space-separated form: `plans`, `keyProviders`, `clients`, and `purposes`. `purpose_claude_code` and `purpose_muse_code` also exist. |
+| `plans`, `key_providers`, `purpose_any_app` | no | The [`createLinkToken`](/link/web#createlinktoken) options in space-separated form: `plans`, `keyProviders`, and `purposes`. |
 | `allow_pooling` | no | `true`, as the `allowPooling` option. |
 | `grant_id` | no | An existing connection, to open in [update mode](/link/manage-connections#update-mode). |
 

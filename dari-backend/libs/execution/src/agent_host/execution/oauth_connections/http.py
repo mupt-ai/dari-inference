@@ -6,7 +6,6 @@ import asyncio
 import json
 from typing import Any
 from urllib.error import HTTPError, URLError
-from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
 from ..subscription_oauth import SubscriptionOAuthProviderError
@@ -36,23 +35,6 @@ async def post_json(
         url,
         json.dumps(payload).encode("utf-8"),
         "application/json",
-        operation,
-        headers,
-    )
-
-
-async def post_form(
-    url: str,
-    payload: dict[str, str],
-    *,
-    operation: str,
-    headers: dict[str, str] | None = None,
-) -> dict[str, Any]:
-    return await asyncio.to_thread(
-        request_json,
-        url,
-        urlencode(payload).encode("utf-8"),
-        "application/x-www-form-urlencoded",
         operation,
         headers,
     )

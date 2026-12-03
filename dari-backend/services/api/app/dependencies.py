@@ -30,7 +30,6 @@ from agent_host.application import (
 )
 from agent_host.application.link import RoutingLinkApps
 from agent_host.execution import (
-    SubscriptionResets,
     SubscriptionUsageReader,
 )
 from app.auth import SupabaseJwtVerifier, VerifiedSupabaseUser
@@ -169,14 +168,6 @@ def get_organization_credential_oauth_service(
     service = getattr(request.app.state, "organization_credential_oauth_service", None)
     if service is None:
         raise RuntimeError("Organization credential OAuth service is not configured.")
-    return service
-
-
-def get_subscription_resets(request: Request) -> SubscriptionResets:
-    """Return the banked-reset lister and spender."""
-    service = getattr(request.app.state, "subscription_resets", None)
-    if service is None:
-        raise RuntimeError("Subscription resets are not configured.")
     return service
 
 

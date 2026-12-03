@@ -28,6 +28,12 @@ class SubscriptionOAuthProvider(StrEnum):
     VERCEL_TOKEN_PASS = "vercel_token_pass"
 
 
+# The plans Dari may hold and serve from its cloud ("Cloud" plans); every other
+# provider's plan connects only on the user's own computer. CLOUD_PLAN_KINDS in
+# the gateway's models/subscriptions.ts lists the same.
+CLOUD_SUBSCRIPTION_PROVIDERS = frozenset({SubscriptionOAuthProvider.VERCEL_TOKEN_PASS})
+
+
 FIVE_HOUR_MINUTES = 5 * 60
 WEEK_MINUTES = 7 * 24 * 60
 MONTH_MINUTES = 30 * 24 * 60
@@ -165,6 +171,9 @@ class OrganizationCredentialSummary:
     subscription_active: bool = False
     deleted_at: datetime | None = None
     usage: SubscriptionUsage | None = None
+    # A Cloud plan whose provider Dari may no longer hold: it serves nothing
+    # and is deleted soon; the user connects it on their computer instead.
+    cloud_removed: bool = False
 
 
 @dataclass(frozen=True, slots=True)

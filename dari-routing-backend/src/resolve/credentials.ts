@@ -48,7 +48,6 @@ export function stored(source: KeySource, fields: Partial<StoredCredential> = {}
 
 export const AWS_AUTH_SCHEMES = new Set(["aws_sigv4", "aws_assume_role"]);
 export const AZURE_API_KEY_SCHEME = "azure_api_key";
-export const CHATGPT_BACKEND_URL = "https://chatgpt.com/backend-api";
 
 const AWS_REGION = /^[a-z0-9]+(?:-[a-z0-9]+)+-[0-9]+$/;
 const AWS_ROLE_ARN = /^arn:aws(?:-[a-z]+)?:iam::[0-9]{12}:role\/[\w+=,.@\/-]+$/;
@@ -190,42 +189,17 @@ export function credentialsForProviders(
   return new Map(required.map((provider) => [provider, credentials.get(provider)!]));
 }
 
-export function modelConfigForOauth(
-  config: ExecutionConfig,
-  oauthProviders: Map<string, string>,
-  codexBackendUrl: string,
-): ExecutionConfig {
-  const oauth = oauthProviders.get(config.provider);
-  if (config.provider === "openai" && oauth === "openai_codex") {
-    return {
-      ...config,
-      provider: "openai-codex",
-      api: "openai-codex-responses",
-      base_url: codexBackendUrl,
-      supports_fast_mode: false,
-      fast_mode_cost: null,
-    };
-  }
-  if (config.provider === "anthropic" && oauth === "anthropic_claude_code") {
-    return { ...config, supports_fast_mode: false, fast_mode_cost: null };
-  }
-  return config;
-}
-
 export function modelConfigsForCredentials(
   configs: Record<string, ExecutionConfig>,
   credentials: Map<string, StoredCredential>,
-  codexBackendUrl: string,
 ): Record<string, ExecutionConfig> {
-  const oauth = new Map<string, string>();
   const aws = new Set<string>();
   const azure = new Map<string, string>();
   for (const [provider, credential] of credentials) {
-    if (credential.oauth_provider !== null) oauth.set(provider, credential.oauth_provider);
     if (awsAuth(credential) !== null) aws.add(provider);
     if (credential.azure_endpoint !== null) azure.set(provider, credential.azure_endpoint);
   }
-  if (oauth.size === 0 && aws.size === 0 && azure.size === 0) return configs;
+  if (aws.size === 0 && azure.size === 0) return configs;
   return Object.fromEntries(
     Object.entries(configs).map(([model, config]) => {
       if (aws.has(config.provider)) return [model, { ...config, api: "bedrock-converse-stream" }];
@@ -234,7 +208,7 @@ export function modelConfigsForCredentials(
         const path = config.api === "anthropic-messages" ? "anthropic" : "openai/v1";
         return [model, { ...config, base_url: `${endpoint}/${path}` }];
       }
-      return [model, modelConfigForOauth(config, oauth, codexBackendUrl)];
+      return [model, config];
     }),
   );
 }

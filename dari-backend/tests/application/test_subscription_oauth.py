@@ -166,7 +166,7 @@ async def test_oauth_service_starts_completes_and_replaces_subscription() -> Non
         started = await service.start(
             session,
             "org_123",
-            SubscriptionOAuthProvider.OPENAI_CODEX,
+            SubscriptionOAuthProvider.VERCEL_TOKEN_PASS,
             user_id="usr_owner",
         )
         completed = await service.complete(
@@ -179,7 +179,7 @@ async def test_oauth_service_starts_completes_and_replaces_subscription() -> Non
         reconnect = await service.start(
             session,
             "org_123",
-            SubscriptionOAuthProvider.OPENAI_CODEX,
+            SubscriptionOAuthProvider.VERCEL_TOKEN_PASS,
             user_id="usr_owner",
             credential_name=completed.name,
         )
@@ -195,18 +195,18 @@ async def test_oauth_service_starts_completes_and_replaces_subscription() -> Non
             completed.id,
         )
 
-    assert started.authorization_url.endswith("openai_codex")
+    assert started.authorization_url.endswith("vercel_token_pass")
     assert started.user_code == "ABCD-EFGH"
-    assert completed.name == "OPENAI_CODEX_OAUTH_TOKEN"
+    assert completed.name == "VERCEL_TOKEN_PASS_API_KEY"
     assert completed.credential_kind == "oauth"
-    assert completed.oauth_provider == SubscriptionOAuthProvider.OPENAI_CODEX
+    assert completed.oauth_provider == SubscriptionOAuthProvider.VERCEL_TOKEN_PASS
     assert replaced.id == completed.id
     assert record is not None
-    assert record.ciphertext != "openai_codex-access"
+    assert record.ciphertext != "vercel_token_pass-access"
     decrypted = await cipher.decrypt(record.ciphertext, key_name=record.kms_key_name)
     assert (
         deserialize_subscription_oauth_credential(decrypted).provider
-        == SubscriptionOAuthProvider.OPENAI_CODEX
+        == SubscriptionOAuthProvider.VERCEL_TOKEN_PASS
     )
     await engine.dispose()
 
@@ -231,7 +231,7 @@ async def test_oauth_service_connects_another_subscription_per_account() -> None
             started = await service.start(
                 session,
                 "org_123",
-                SubscriptionOAuthProvider.ANTHROPIC_CLAUDE_CODE,
+                SubscriptionOAuthProvider.VERCEL_TOKEN_PASS,
                 user_id="usr_owner",
             )
             return await service.complete(
@@ -258,11 +258,11 @@ async def test_oauth_service_connects_another_subscription_per_account() -> None
         )
         record = await session.get(OrganizationCredential, revived.id)
 
-    assert first.name == "ANTHROPIC_CLAUDE_CODE_OAUTH_TOKEN"
+    assert first.name == "VERCEL_TOKEN_PASS_API_KEY"
     assert first.label is None
     assert first.safe_metadata == {"account_email": "a@example.test"}
-    assert second.name == "ANTHROPIC_CLAUDE_CODE_OAUTH_TOKEN_2"
-    assert third.name == "ANTHROPIC_CLAUDE_CODE_OAUTH_TOKEN_3"
+    assert second.name == "VERCEL_TOKEN_PASS_API_KEY_2"
+    assert third.name == "VERCEL_TOKEN_PASS_API_KEY_3"
     # A freed name is reused as a new connection at the end of the order.
     assert revived.id == second.id
     # The previous account's email does not carry over to the new connection.
@@ -274,9 +274,9 @@ async def test_oauth_service_connects_another_subscription_per_account() -> None
     )
     assert "account_email" not in bundle
     assert [(c.name, c.subscription_active) for c in listed] == [
-        ("ANTHROPIC_CLAUDE_CODE_OAUTH_TOKEN", True),
-        ("ANTHROPIC_CLAUDE_CODE_OAUTH_TOKEN_2", False),
-        ("ANTHROPIC_CLAUDE_CODE_OAUTH_TOKEN_3", False),
+        ("VERCEL_TOKEN_PASS_API_KEY", True),
+        ("VERCEL_TOKEN_PASS_API_KEY_2", False),
+        ("VERCEL_TOKEN_PASS_API_KEY_3", False),
     ]
     await engine.dispose()
 
@@ -296,15 +296,15 @@ async def test_oauth_session_names_a_credential_only_when_reconnecting() -> None
         added = await service.start(
             session,
             "org_123",
-            SubscriptionOAuthProvider.OPENAI_CODEX,
+            SubscriptionOAuthProvider.VERCEL_TOKEN_PASS,
             user_id="usr_owner",
         )
         reconnected = await service.start(
             session,
             "org_123",
-            SubscriptionOAuthProvider.OPENAI_CODEX,
+            SubscriptionOAuthProvider.VERCEL_TOKEN_PASS,
             user_id="usr_owner",
-            credential_name="OPENAI_CODEX_OAUTH_TOKEN",
+            credential_name="VERCEL_TOKEN_PASS_API_KEY",
         )
 
     async def state(token: str) -> dict[str, object]:
@@ -313,7 +313,7 @@ async def test_oauth_session_names_a_credential_only_when_reconnecting() -> None
     assert "credential_name" not in await state(added.session_token)
     assert (await state(reconnected.session_token))[
         "credential_name"
-    ] == "OPENAI_CODEX_OAUTH_TOKEN"
+    ] == "VERCEL_TOKEN_PASS_API_KEY"
     await engine.dispose()
 
 
@@ -332,9 +332,9 @@ async def test_oauth_reconnect_requires_an_existing_subscription() -> None:
         started = await service.start(
             session,
             "org_123",
-            SubscriptionOAuthProvider.OPENAI_CODEX,
+            SubscriptionOAuthProvider.VERCEL_TOKEN_PASS,
             user_id="usr_owner",
-            credential_name="OPENAI_CODEX_OAUTH_TOKEN_9",
+            credential_name="VERCEL_TOKEN_PASS_API_KEY_9",
         )
         with pytest.raises(OrganizationCredentialNotFoundError):
             await service.complete(
@@ -362,7 +362,7 @@ async def test_oauth_service_rejects_invalid_bound_and_expired_sessions() -> Non
         started = await service.start(
             session,
             "org_123",
-            SubscriptionOAuthProvider.OPENAI_CODEX,
+            SubscriptionOAuthProvider.VERCEL_TOKEN_PASS,
             user_id="usr_owner",
         )
         with pytest.raises(ValueError, match="does not match"):
@@ -418,7 +418,7 @@ async def test_oauth_service_rejects_malformed_state_and_mismatched_credential()
         {"version": 2},
         {
             "version": 1,
-            "provider": "openai_codex",
+            "provider": "vercel_token_pass",
             "organization_id": 123,
             "user_id": "usr_owner",
             "expires_at": 1,
@@ -426,7 +426,7 @@ async def test_oauth_service_rejects_malformed_state_and_mismatched_credential()
         },
         {
             "version": 1,
-            "provider": "openai_codex",
+            "provider": "vercel_token_pass",
             "organization_id": "org_123",
             "user_id": "usr_owner",
             "expires_at": "later",
@@ -474,7 +474,7 @@ async def test_oauth_service_rejects_malformed_state_and_mismatched_credential()
         started = await service.start(
             session,
             "org_123",
-            SubscriptionOAuthProvider.OPENAI_CODEX,
+            SubscriptionOAuthProvider.VERCEL_TOKEN_PASS,
             user_id="usr_owner",
         )
         with pytest.raises(RuntimeError, match="invalid credential"):
@@ -989,7 +989,7 @@ async def test_an_account_already_on_dari_is_refused_until_it_is_reconnected() -
         ),
         oauth_client=fake_client,
     )
-    provider = SubscriptionOAuthProvider.ANTHROPIC_CLAUDE_CODE
+    provider = SubscriptionOAuthProvider.VERCEL_TOKEN_PASS
 
     async def connect(email: str, reconnect: str | None = None):
         fake_client.account_email = email
@@ -1013,8 +1013,8 @@ async def test_an_account_already_on_dari_is_refused_until_it_is_reconnected() -
         first = await connect("a@example.test")
         with pytest.raises(
             SubscriptionAccountConnectedError,
-            match=r"already connected on Dari as ANTHROPIC_CLAUDE_CODE_OAUTH_TOKEN\. "
-            r"Reconnect that plan with `dari accounts subscription connect --reconnect ANTHROPIC_CLAUDE_CODE_OAUTH_TOKEN`",
+            match=r"already connected on Dari as VERCEL_TOKEN_PASS_API_KEY\. "
+            r"Reconnect that plan with `dari accounts subscription connect --reconnect VERCEL_TOKEN_PASS_API_KEY`",
         ):
             await connect("a@example.test")
         # Reconnecting the plan to the account it holds replaces its tokens in place.

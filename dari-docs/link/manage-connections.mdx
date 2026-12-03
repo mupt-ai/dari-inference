@@ -30,8 +30,6 @@ Check `plans[].state` before a long run. While every plan is at its limit, `mode
 
 You needn't check before each request. Dari refuses one it can't serve, with a code and, when known, `resets_at` and `Retry-After`. See [Errors](/link/reference/errors).
 
-A connection holding only a Claude plan has empty `models` and `routes: false`, because that plan serves only Claude Code. Its models are under `plans[].models`. See [Claude And Muse Plans](/link/what-users-can-connect#claude-and-muse-plans).
-
 ## Update Mode
 
 Your user changes what they shared without connecting again. Make the link token with the connection's `grantId`:

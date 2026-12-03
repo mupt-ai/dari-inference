@@ -185,37 +185,9 @@ class OrganizationCredentialResponseBody(BaseModel):
     subscription_active: bool = False
     deleted_at: datetime | None = None
     usage: SubscriptionUsageBody | None = None
-
-
-class SubscriptionResetBody(BaseModel):
-    """A banked limit reset of a ChatGPT or Claude Code subscription."""
-
-    model_config = ConfigDict(from_attributes=True)
-
-    id: str
-    label: str
-    expires_at: datetime | None
-    # Whether the provider would honor it now.
-    usable: bool
-
-
-class SubscriptionResetsResponseBody(BaseModel):
-    """The resets a subscription has left, the soonest to expire first."""
-
-    resets: list[SubscriptionResetBody]
-    # Set when the provider refused to list them now: when this last list was
-    # read. Spending one still checks a fresh list.
-    read_at: datetime | None = None
-
-
-class UseSubscriptionResetResponseBody(BaseModel):
-    """The provider's answer to spending a reset."""
-
-    # "reset" when the provider restored the plan; "unavailable" when the
-    # reset is already spent or gone and "not_usable" when it can't be used
-    # yet, both checked before asking; otherwise the provider's own reason,
-    # such as "nothing_to_reset" (ChatGPT) or "cooldown" (Claude).
-    result: str
+    # A Cloud plan whose provider Dari may no longer hold: it serves nothing
+    # and is deleted soon; the user connects it on their computer instead.
+    cloud_removed: bool = False
 
 
 class AwsAssumeRoleTrustBody(BaseModel):

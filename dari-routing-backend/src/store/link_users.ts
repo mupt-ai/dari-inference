@@ -7,15 +7,14 @@ import { linkKeyProviderName } from "@mupt-ai/dari-gateway/link/key_providers";
 import type { LinkUsers } from "@mupt-ai/dari-gateway/link/service";
 import type { LinkSignIn, LinkSubscription, LinkUsageWindow } from "@mupt-ai/dari-gateway/platform/platform";
 import { checkProviderKey } from "@mupt-ai/dari-gateway/providers/key_check";
+import { isCloudPlanKind, type CloudPlanKind } from "@mupt-ai/dari-gateway/models/subscriptions";
 import {
-  SUBSCRIPTION_PROVIDERS,
   SubscriptionOAuthInputError,
   SubscriptionOAuthProviderError,
   completeOAuth,
   startOAuth,
   type OAuthFetch,
   type OAuthTokens,
-  type SubscriptionProvider,
 } from "@mupt-ai/dari-gateway/self_host/subscriptions/oauth";
 
 import { authenticateApiKey } from "../auth/api_keys";
@@ -40,12 +39,7 @@ export type LinkUserDeps = {
 };
 
 // Each subscription's credential name; a second connection of a kind is `_2`, and so on.
-const SUBSCRIPTION_CREDENTIAL_NAMES: Record<SubscriptionProvider, string> = {
-  openai_codex: "OPENAI_CODEX_OAUTH_TOKEN",
-  anthropic_claude_code: "ANTHROPIC_CLAUDE_CODE_OAUTH_TOKEN",
-  meta_muse: "META_MUSE_OAUTH_TOKEN",
-  opencode_go: "OPENCODE_GO_OAUTH_TOKEN",
-  xai_grok: "XAI_GROK_OAUTH_TOKEN",
+const SUBSCRIPTION_CREDENTIAL_NAMES: Record<CloudPlanKind, string> = {
   vercel_token_pass: "VERCEL_TOKEN_PASS_API_KEY",
 };
 
@@ -159,7 +153,7 @@ export function linkUserStore(deps: LinkUserDeps): LinkUserStore {
       return { session: ciphertext, authorizationUrl: authorization.authorizationUrl, userCode: authorization.userCode };
     },
 
-    // The subscription a sign-in returned, stored as the user's; null while the provider waits on them.
+    // The subscription a sign-in returned, stored as the user's.
     async completeConnect(subject, session, authorizationResponse) {
       const userId = requireSubject(subject);
       const state = await unseal(session);
@@ -169,20 +163,20 @@ export function linkUserStore(deps: LinkUserDeps): LinkUserStore {
         || state.link !== true
         || typeof state.expires_at !== "number"
         || !isRecord(state.flow_payload)
-        || !SUBSCRIPTION_PROVIDERS.includes(state.provider as SubscriptionProvider)
+        || typeof state.provider !== "string"
+        || !isCloudPlanKind(state.provider)
       ) {
         throw invalidRequest(INVALID_SESSION);
       }
       if (state.expires_at <= Date.now() / 1000) {
         throw invalidRequest("Subscription authorization session has expired. Start again.");
       }
-      const provider = state.provider as SubscriptionProvider;
+      const provider = state.provider;
       let tokens: OAuthTokens;
       try {
         tokens = await completeOAuth(provider, state.flow_payload as Record<string, string>, authorizationResponse, { fetch: deps.fetch });
       } catch (error) {
         if (error instanceof SubscriptionOAuthInputError) {
-          if (error.message.includes("still pending")) return null;
           throw invalidRequest(error.message);
         }
         if (error instanceof SubscriptionOAuthProviderError) throw new HttpError(502, error.message, "provider_error");
@@ -191,7 +185,7 @@ export function linkUserStore(deps: LinkUserDeps): LinkUserStore {
       if (tokens.provider !== provider) throw new Error("Subscription OAuth provider returned an invalid credential.");
       const organizationId = await run((sql) => personalOrganizationId(sql, userId));
       if (organizationId === null) throw invalidRequest("This user has no personal organization.");
-      const metadata = await accountMetadata(tokens, deps.fetch);
+      const metadata: Record<string, string> = tokens.accountEmail ? { account_email: tokens.accountEmail } : {};
       const { ciphertext, keyName } = await deps.cipher().encrypt(serializeCredential(tokens));
       const credentialId = await run(async (sql) => {
         if (membershipRole(await membership(sql, organizationId, userId)) === null) {
@@ -199,6 +193,7 @@ export function linkUserStore(deps: LinkUserDeps): LinkUserStore {
         }
         return await sql.begin((tx) => storeSubscription(tx, {
           userId,
+          provider,
           tokens,
           metadata,
           ciphertext,
@@ -334,23 +329,19 @@ async function personalOrganizationId(sql: SQL, userId: string): Promise<string 
  */
 async function storeSubscription(
   sql: SQL,
-  stored: { userId: string; tokens: OAuthTokens; metadata: Record<string, string>; ciphertext: string; keyName: string },
+  stored: {
+    userId: string;
+    provider: CloudPlanKind;
+    tokens: OAuthTokens;
+    metadata: Record<string, string>;
+    ciphertext: string;
+    keyName: string;
+  },
 ): Promise<string> {
   const { userId, tokens } = stored;
   const records = await userCredentials(sql, userId);
-  const place = subscriptionPlace(records, tokens.provider, stored.metadata);
-  const known = records.find((record) => record.id === place.replace);
-  // A sign-in whose workspace could not be read keeps the one the connection
-  // already knew; a new connection reusing a removed one's name knows none.
-  const metadata = JSON.stringify(
-    known !== undefined && stored.metadata.workspace_id === undefined
-      ? {
-        ...stored.metadata,
-        ...(known.workspace_id === null ? {} : { workspace_id: known.workspace_id }),
-        ...(known.workspace_name === null ? {} : { workspace_name: known.workspace_name }),
-      }
-      : stored.metadata,
-  );
+  const place = subscriptionPlace(records, stored.provider, stored.metadata);
+  const metadata = JSON.stringify(stored.metadata);
   const fingerprint = sha256(tokens.accessToken);
   if (place.replace !== undefined) {
     await sql`
@@ -419,7 +410,7 @@ async function userCredentials(sql: SQL, userId: string): Promise<CredentialReco
  */
 export function subscriptionPlace(
   records: readonly CredentialRecord[],
-  provider: SubscriptionProvider,
+  provider: CloudPlanKind,
   metadata: Record<string, string>,
 ): { replace: string; name?: undefined; revive?: undefined } | { replace?: undefined; name: string; revive: string | undefined } {
   const byName = new Map(records.map((record) => [record.name, record]));
@@ -523,123 +514,11 @@ export function usageWindows(metadata: Record<string, unknown>, now: number): Li
     });
 }
 
-const CODEX_ACCOUNT_CLAIM = "https://api.openai.com/auth";
-const CLAUDE_PROFILE_URL = "https://api.anthropic.com/api/oauth/profile";
-const CLAUDE_PLANS: Record<string, string> = {
-  claude_pro: "Pro",
-  claude_max: "Max",
-  claude_team: "Team",
-  claude_enterprise: "Enterprise",
-};
-
-/**
- * The display-only account details stored with a subscription
- * (`SubscriptionOAuthCredential.safe_metadata()`): the email, the ChatGPT
- * workspace or Claude organization signed in to, and for ChatGPT and Claude
- * Code the plan (and ChatGPT's paid-through date).
- */
-async function accountMetadata(tokens: OAuthTokens, fetch: OAuthFetch): Promise<Record<string, string>> {
-  const metadata: Record<string, string> = {};
-  if (tokens.accountEmail) metadata.account_email = tokens.accountEmail;
-  if (tokens.provider === "openai_codex") {
-    const auth = jwtClaims(tokens.accessToken)?.[CODEX_ACCOUNT_CLAIM];
-    const plan = isRecord(auth) ? auth.chatgpt_plan_type : undefined;
-    if (typeof plan === "string" && plan) metadata.plan = pythonTitle(plan);
-    if (isRecord(auth)) {
-      const renews = paidThrough(auth.chatgpt_subscription_active_until);
-      if (renews !== null) metadata.renews_at = renews;
-    }
-    if (tokens.accountId) {
-      metadata.workspace_id = tokens.accountId;
-      const name = typeof plan === "string" && CODEX_PERSONAL_PLANS.has(plan)
-        ? "Personal"
-        : await codexWorkspaceName(tokens.accessToken, tokens.accountId, fetch);
-      if (name) metadata.workspace_name = name;
-    }
-  }
-  if (tokens.provider === "anthropic_claude_code") {
-    // Claude Code reads the plan and organization from this profile, not the
-    // token; display metadata never stops a subscription from being stored.
-    try {
-      const response = await fetch(CLAUDE_PROFILE_URL, {
-        method: "GET",
-        headers: { Accept: "application/json", Authorization: `Bearer ${tokens.accessToken}`, "anthropic-beta": "oauth-2025-04-20" },
-        signal: AbortSignal.timeout(30_000),
-      });
-      if (!response.ok) throw new Error(`status ${response.status}`);
-      const profile: unknown = await response.json();
-      const organization = isRecord(profile) && isRecord(profile.organization) ? profile.organization : {};
-      const type = organization.organization_type;
-      const planType = typeof type === "string" ? CLAUDE_PLANS[type] : undefined;
-      // Claude names some plans differently from their type: a claude_max organization can be on Ultra.
-      const display = organization.plan_display_name;
-      const plan = typeof display === "string" && display ? display : planType;
-      if (plan) metadata.plan = plan;
-      if (typeof organization.uuid === "string" && organization.uuid) metadata.workspace_id = organization.uuid;
-      // A personal plan's organization is named for the email; say Personal.
-      const name = planType === "Pro" || planType === "Max" ? "Personal" : organization.name;
-      if (typeof name === "string" && name) metadata.workspace_name = name;
-    } catch {
-      console.warn("Anthropic subscription profile unavailable; plan not stored.");
-    }
-  }
-  return metadata;
-}
-
-// ChatGPT plans of a personal account rather than a shared workspace.
-const CODEX_PERSONAL_PLANS = new Set(["free", "go", "plus", "pro"]);
-// ChatGPT's own list of the workspaces a login belongs to, with their names.
-const CODEX_ACCOUNTS_URL = "https://chatgpt.com/backend-api/accounts/check/v4-2023-04-27";
-
-/** A shared ChatGPT workspace's name. Display only: a failed lookup leaves it out. */
-async function codexWorkspaceName(accessToken: string, workspaceId: string, fetch: OAuthFetch): Promise<string | undefined> {
-  try {
-    const response = await fetch(CODEX_ACCOUNTS_URL, {
-      method: "GET",
-      headers: { Accept: "application/json", Authorization: `Bearer ${accessToken}`, "chatgpt-account-id": workspaceId },
-      signal: AbortSignal.timeout(10_000),
-    });
-    if (!response.ok) throw new Error(`status ${response.status}`);
-    const payload: unknown = await response.json();
-    const accounts = isRecord(payload) ? payload.accounts : undefined;
-    const entry = isRecord(accounts) ? accounts[workspaceId] : undefined;
-    const account = isRecord(entry) ? entry.account : undefined;
-    const name = isRecord(account) ? account.name : undefined;
-    return typeof name === "string" && name ? name : undefined;
-  } catch {
-    console.warn("OpenAI workspace lookup failed; workspace name not stored.");
-    return undefined;
-  }
-}
-
 /** `serialize_subscription_oauth_credential`: the encrypted bundle the control plane reads. */
 export function serializeCredential(tokens: OAuthTokens): string {
   return `{"access_token":${pythonString(tokens.accessToken)},"account_id":${tokens.accountId === null ? "null" : pythonString(tokens.accountId)},`
     + `"expires_at":${pythonFloat(tokens.expiresAt.getTime() / 1000)},"provider":${pythonString(tokens.provider)},`
     + `"refresh_token":${pythonString(tokens.refreshToken)},"version":1}`;
-}
-
-function jwtClaims(token: string): Record<string, unknown> | null {
-  const part = token.split(".")[1];
-  if (!part) return null;
-  try {
-    const claims: unknown = JSON.parse(Buffer.from(part, "base64url").toString("utf8"));
-    return isRecord(claims) ? claims : null;
-  } catch {
-    return null;
-  }
-}
-
-function paidThrough(value: unknown): string | null {
-  let time: number | null = null;
-  if (typeof value === "string" && value) time = parseIsoUs(value);
-  else if (typeof value === "number") time = value * 1e6;
-  return time === null || Number.isNaN(time) ? null : pythonIsoUs(time);
-}
-
-// Python's str.title(): every letter after a non-letter is upper-cased.
-function pythonTitle(value: string): string {
-  return value.toLowerCase().replace(/(^|[^a-z])([a-z])/g, (_, before: string, letter: string) => before + letter.toUpperCase());
 }
 
 /** An ISO timestamp (no offset means UTC, as `normalize_utc` reads it) as epoch microseconds. */

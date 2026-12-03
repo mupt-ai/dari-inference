@@ -250,25 +250,36 @@ test("a Muse Code plan shows its five hour and weekly windows", () => {
   expect(markup).toContain('aria-label="Weekly Usage" aria-valuenow="61"');
 });
 
-test("an OpenCode Go plan shows its monthly window", () => {
+test("a Vercel Token Pass plan shows its monthly window", () => {
   const month = new Date(Date.now() + 20 * 86400_000).toISOString();
   const markup = render([
     {
       ...CREDENTIAL,
-      oauth_provider: "opencode_go",
+      oauth_provider: "vercel_token_pass",
       usage: {
         utilization: 0.75,
         resets_at: month,
         windows: [
-          { label: "5 Hour", minutes: 300, utilization: 0.3, resets_at: new Date(Date.now() + 3600_000).toISOString() },
-          { label: "Weekly", minutes: 10080, utilization: 0.5, resets_at: new Date(Date.now() + 2 * 86400_000).toISOString() },
           { label: "Monthly", minutes: 43200, utilization: 0.75, resets_at: month },
         ],
       },
     },
   ]);
-  expect(markup).toContain('aria-label="Weekly Usage" aria-valuenow="50"');
   expect(markup).toContain('aria-label="Monthly Usage" aria-valuenow="75"');
+});
+
+test("an OpenCode Go plan Dari still holds is marked Removed, with how to connect it locally", () => {
+  const markup = render([
+    {
+      ...CREDENTIAL,
+      name: "OPENCODE_GO_OAUTH_TOKEN",
+      oauth_provider: "opencode_go",
+      cloud_removed: true,
+    },
+  ]);
+  expect(markup).toContain("Removed");
+  expect(markup.replaceAll("&#x27;", "'")).toContain("OpenCode's terms don't allow Dari to store your sign-in");
+  expect(markup).toContain("dari accounts subscription connect opencode-go --on local");
 });
 
 test("the weekly window outlives a five hour window that has reset", () => {

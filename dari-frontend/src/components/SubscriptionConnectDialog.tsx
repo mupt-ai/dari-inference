@@ -115,13 +115,13 @@ const SUBSCRIPTION_PLACES: { value: SubscriptionPlace; label: string }[] = [
   { value: "local", label: "Local" },
 ];
 
-// Claude Code and Muse Code plans stay on the user's computer by default.
-export function defaultSubscriptionPlace(
-  provider: SubscriptionOAuthProvider,
-): SubscriptionPlace {
-  return provider === "anthropic_claude_code" || provider === "meta_muse"
-    ? "local"
-    : "cloud";
+// The plans Dari may hold on its cloud, as the API's
+// CLOUD_SUBSCRIPTION_PROVIDERS lists them; every other plan connects only on
+// the user's computer.
+const CLOUD_SUBSCRIPTION_PROVIDERS: ReadonlySet<SubscriptionOAuthProvider> = new Set(["vercel_token_pass"]);
+
+export function connectsOnCloud(provider: SubscriptionOAuthProvider): boolean {
+  return CLOUD_SUBSCRIPTION_PROVIDERS.has(provider);
 }
 
 // Adding connects a new subscription; reconnecting signs one in again.
@@ -252,9 +252,10 @@ export function SubscriptionConnectDialog({
     reconnecting?.oauth_provider ??
     (target.mode === "add" ? target.provider : "openai_codex");
   const [name, setName] = useState("");
+  const onCloud = connectsOnCloud(provider);
   // A reconnect signs the plan in again where it is: on Dari.
   const [place, setPlace] = useState<SubscriptionPlace>(
-    reconnecting ? "cloud" : defaultSubscriptionPlace(provider),
+    onCloud ? "cloud" : "local",
   );
   const oauth = useSubscriptionOAuth(organizationId, provider, reconnecting?.name);
   const config = subscriptionProvider(provider);
@@ -321,7 +322,7 @@ export function SubscriptionConnectDialog({
             </DialogPrimitive.Close>
           </div>
 
-          {reconnecting || activeFlow ? null : (
+          {reconnecting || activeFlow || !onCloud ? null : (
             <div className="border-b border-border px-4 py-3">
               <OnboardingPicker
                 ariaLabel="Where The Plan Lives"
@@ -335,7 +336,9 @@ export function SubscriptionConnectDialog({
 
           {place === "local" ? (
             <LocalConnect
-              command={`dari accounts subscription connect ${config.cliName} --on ${place}`}
+              title={config.title}
+              onCloud={onCloud}
+              command={`dari accounts subscription connect ${config.cliName} --on local`}
             />
           ) : config.pastedKey ? (
             <form onSubmit={finishAuthorization}>
@@ -517,8 +520,16 @@ export function SubscriptionConnectDialog({
 }
 
 // Connecting on the user's computer happens in the Dari CLI there, so the
-// token never reaches Dari.
-function LocalConnect({ command }: { command: string }) {
+// token never reaches Dari. A plan Dari may not hold connects only there.
+function LocalConnect({
+  title,
+  onCloud,
+  command,
+}: {
+  title: string;
+  onCloud: boolean;
+  command: string;
+}) {
   const [copied, setCopied] = useState(false);
   async function copy() {
     if (!(await copyTextToClipboard(command))) return;
@@ -528,7 +539,9 @@ function LocalConnect({ command }: { command: string }) {
   return (
     <div className="space-y-3 px-4 py-4">
       <p className="text-xs leading-5 text-muted-foreground">
-        Run this on your computer:
+        {onCloud
+          ? "Run this on your computer:"
+          : `${title} plans connect on your computer, where your sign-in stays. Run this there:`}
       </p>
       <div className="flex items-center gap-2 rounded-md border border-border bg-foreground/[0.03] py-1.5 pl-3 pr-1.5">
         <code className="min-w-0 flex-1 font-mono text-xs leading-5">

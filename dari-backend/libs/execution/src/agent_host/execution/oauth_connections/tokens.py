@@ -1,10 +1,8 @@
 """Token payload helpers shared by OAuth connections."""
 
-import json
 from typing import Any
 
 from ..subscription_oauth import SubscriptionOAuthProviderError
-from .encoding import url_safe_base64_decode
 
 
 def required_string(payload: dict[str, Any], name: str) -> str:
@@ -29,16 +27,3 @@ def positive_int(value: Any, *, default: int | None) -> int:
     raise SubscriptionOAuthProviderError(
         "Subscription OAuth provider returned an incomplete response."
     )
-
-
-def jwt_payload(token: str) -> dict[str, Any] | None:
-    parts = token.split(".")
-    if len(parts) != 3:
-        return None
-    try:
-        payload = json.loads(url_safe_base64_decode(parts[1]))
-    except (json.JSONDecodeError, UnicodeDecodeError, ValueError):
-        return None
-    if not isinstance(payload, dict):
-        return None
-    return payload

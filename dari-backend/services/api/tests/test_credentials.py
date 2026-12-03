@@ -11,28 +11,16 @@ from agent_host.contracts import (
     SubscriptionUsage,
     SubscriptionUsageWindow,
 )
-from agent_host.application import live_user_subscriptions
 from agent_host.db import (
     OrganizationBillingSubscription,
     OrganizationCredential,
 )
-from agent_host.execution import (
-    ClaudeResetGrant,
-    SubscriptionOAuthProviderError,
-    SubscriptionReset,
-)
+from agent_host.execution import SubscriptionOAuthProviderError
 from tests.helpers import (
     build_test_client,
     install_recording_invitation_email_sender,
     install_test_supabase_user,
 )
-
-
-_DEVICE_CODE_PROVIDERS = {
-    SubscriptionOAuthProvider.OPENAI_CODEX,
-    SubscriptionOAuthProvider.META_MUSE,
-    SubscriptionOAuthProvider.OPENCODE_GO,
-}
 
 
 class FakeSubscriptionOAuthClient:
@@ -44,7 +32,7 @@ class FakeSubscriptionOAuthClient:
             authorization_url=f"https://auth.example.test/{provider.value}",
             expires_at=datetime.now(tz=UTC) + timedelta(minutes=10),
             flow_payload={"provider": provider.value},
-            user_code="ABCD-EFGH" if provider in _DEVICE_CODE_PROVIDERS else None,
+            user_code=None,
         )
 
     async def complete(
@@ -55,9 +43,7 @@ class FakeSubscriptionOAuthClient:
         authorization_response: str,
     ) -> SubscriptionOAuthCredential:
         assert flow_payload == {"provider": provider.value}
-        assert authorization_response == (
-            "" if provider in _DEVICE_CODE_PROVIDERS else f"{provider.value}-code"
-        )
+        assert authorization_response == f"{provider.value}-code"
         return SubscriptionOAuthCredential(
             provider=provider,
             access_token=f"{provider.value}-access",
@@ -92,46 +78,18 @@ def test_owner_can_connect_subscription_credentials() -> None:
             FakeSubscriptionOAuthClient()
         )
 
-        started = client.post(
+        pass_started = client.post(
             f"/v1/organizations/{organization_id}/credentials/oauth/sessions",
             headers=_auth_headers(user_token),
-            json={"provider": "openai_codex"},
+            json={"provider": "vercel_token_pass"},
         )
-        assert started.json()["user_code"] == "ABCD-EFGH"
-        assert "flow_payload" not in started.json()
-        completed = client.post(
+        assert "flow_payload" not in pass_started.json()
+        pass_completed = client.post(
             f"/v1/organizations/{organization_id}/credentials/oauth/sessions/complete",
             headers=_auth_headers(user_token),
             json={
-                "session_token": started.json()["session_token"],
-                "authorization_response": "",
-            },
-        )
-        anthropic_started = client.post(
-            f"/v1/organizations/{organization_id}/credentials/oauth/sessions",
-            headers=_auth_headers(user_token),
-            json={"provider": "anthropic_claude_code"},
-        )
-        anthropic_completed = client.post(
-            f"/v1/organizations/{organization_id}/credentials/oauth/sessions/complete",
-            headers=_auth_headers(user_token),
-            json={
-                "session_token": anthropic_started.json()["session_token"],
-                "authorization_response": "anthropic_claude_code-code",
-            },
-        )
-        muse_started = client.post(
-            f"/v1/organizations/{organization_id}/credentials/oauth/sessions",
-            headers=_auth_headers(user_token),
-            json={"provider": "meta_muse"},
-        )
-        assert muse_started.json()["user_code"] == "ABCD-EFGH"
-        muse_completed = client.post(
-            f"/v1/organizations/{organization_id}/credentials/oauth/sessions/complete",
-            headers=_auth_headers(user_token),
-            json={
-                "session_token": muse_started.json()["session_token"],
-                "authorization_response": "",
+                "session_token": pass_started.json()["session_token"],
+                "authorization_response": "vercel_token_pass-code",
             },
         )
         unsupported = client.post(
@@ -144,34 +102,127 @@ def test_owner_can_connect_subscription_credentials() -> None:
             headers=_auth_headers(user_token),
         )
 
-    assert started.status_code == 201
-    assert "access" not in started.text
-    assert completed.status_code == 200
-    assert completed.json()["name"] == "OPENAI_CODEX_OAUTH_TOKEN"
-    assert completed.json()["credential_scope"] == "user"
-    assert completed.json()["owner_user_id"] == bootstrap.json()["user_id"]
-    assert anthropic_started.status_code == 201
-    assert "access" not in anthropic_started.text
-    assert anthropic_completed.status_code == 200
-    assert anthropic_completed.json()["name"] == "ANTHROPIC_CLAUDE_CODE_OAUTH_TOKEN"
-    assert anthropic_completed.json()["credential_scope"] == "user"
-    assert anthropic_completed.json()["owner_user_id"] == bootstrap.json()["user_id"]
-    assert muse_completed.status_code == 200
-    assert muse_completed.json()["name"] == "META_MUSE_OAUTH_TOKEN"
-    assert muse_completed.json()["oauth_provider"] == "meta_muse"
+    assert pass_started.status_code == 201
+    assert "access" not in pass_started.text
+    assert pass_completed.status_code == 200
+    assert pass_completed.json()["name"] == "VERCEL_TOKEN_PASS_API_KEY"
+    assert pass_completed.json()["credential_scope"] == "user"
+    assert pass_completed.json()["owner_user_id"] == bootstrap.json()["user_id"]
+    assert pass_completed.json()["cloud_removed"] is False
     assert unsupported.status_code == 422
     listed_by_provider = {
         item["oauth_provider"]: item for item in listed.json()["credentials"]
     }
-    assert set(listed_by_provider) == {
-        "openai_codex",
-        "anthropic_claude_code",
-        "meta_muse",
-    }
+    assert set(listed_by_provider) == {"vercel_token_pass"}
     assert all(
         item["credential_kind"] == "oauth" for item in listed_by_provider.values()
     )
     assert "access_token" not in listed.text
+
+
+def test_plans_dari_may_not_hold_connect_only_on_the_users_computer() -> None:
+    with build_test_client() as client:
+        user_token = install_test_supabase_user(
+            client.app,
+            token="header.removed.payload",
+            subject="sup_removed_123",
+            email="removed@example.test",
+            display_name="Removed",
+        )
+        bootstrap = client.post("/v1/me/bootstrap", headers=_auth_headers(user_token))
+        user_id = bootstrap.json()["user_id"]
+        organization_id = bootstrap.json()["organizations"][0]["id"]
+        service = client.app.state.organization_credential_oauth_service
+        service._oauth_client = FakeSubscriptionOAuthClient()
+        base = f"/v1/organizations/{organization_id}/credentials"
+
+        refused = {
+            provider: client.post(
+                f"{base}/oauth/sessions",
+                headers=_auth_headers(user_token),
+                json={"provider": provider},
+            )
+            for provider in (
+                "openai_codex",
+                "anthropic_claude_code",
+                "meta_muse",
+                "xai_grok",
+                "opencode_go",
+            )
+        }
+        # A sign-in begun before this release cannot finish either.
+        begun = asyncio.run(
+            service._seal(
+                {
+                    "version": 1,
+                    "provider": "openai_codex",
+                    "organization_id": organization_id,
+                    "user_id": user_id,
+                    "expires_at": (
+                        datetime.now(tz=UTC) + timedelta(minutes=5)
+                    ).timestamp(),
+                    "flow_payload": {"provider": "openai_codex"},
+                }
+            )
+        )
+        finished = client.post(
+            f"{base}/oauth/sessions/complete",
+            headers=_auth_headers(user_token),
+            json={"session_token": begun, "authorization_response": ""},
+        )
+
+        # A Cloud plan connected before stays listed, marked, until it is deleted.
+        async def connected_before() -> None:
+            async with client.app.state.db_session_factory() as session:
+                for name, provider in (
+                    (
+                        "ANTHROPIC_CLAUDE_CODE_OAUTH_TOKEN",
+                        SubscriptionOAuthProvider.ANTHROPIC_CLAUDE_CODE,
+                    ),
+                    ("OPENCODE_GO_OAUTH_TOKEN", SubscriptionOAuthProvider.OPENCODE_GO),
+                ):
+                    await client.app.state.organization_credential_service.upsert_oauth_credential(
+                        session,
+                        organization_id,
+                        name=name,
+                        credential=SubscriptionOAuthCredential(
+                            provider=provider,
+                            access_token="old-access",
+                            refresh_token="old-refresh",
+                            expires_at=datetime.now(tz=UTC) + timedelta(hours=1),
+                            account_id=None,
+                        ),
+                        encrypted_value="sealed",
+                        user_id=user_id,
+                    )
+
+        asyncio.run(connected_before())
+        listed = client.get(base, headers=_auth_headers(user_token))
+        disconnected = client.delete(
+            f"{base}/ANTHROPIC_CLAUDE_CODE_OAUTH_TOKEN?scope=user",
+            headers=_auth_headers(user_token),
+        )
+
+    for provider, response in refused.items():
+        assert response.status_code == 400, provider
+        assert "Connect it on your computer instead" in response.json()["detail"]
+    assert (
+        "`dari accounts subscription connect codex --on local`"
+        in (refused["openai_codex"].json()["detail"])
+    )
+    assert (
+        "`dari accounts subscription connect opencode-go --on local`"
+        in (refused["opencode_go"].json()["detail"])
+    )
+    assert finished.status_code == 400
+    listed_by_provider = {
+        item["oauth_provider"]: item for item in listed.json()["credentials"]
+    }
+    assert set(listed_by_provider) == {"anthropic_claude_code", "opencode_go"}
+    for old in listed_by_provider.values():
+        assert old["cloud_removed"] is True
+        assert old["subscription_active"] is False
+    assert disconnected.status_code == 200
 
 
 def test_non_admin_members_manage_personal_oauth_but_not_provider_credentials() -> None:
@@ -234,14 +285,14 @@ def test_non_admin_members_manage_personal_oauth_but_not_provider_credentials() 
         started = client.post(
             f"/v1/organizations/{organization_id}/credentials/oauth/sessions",
             headers=_auth_headers(member_token),
-            json={"provider": "openai_codex"},
+            json={"provider": "vercel_token_pass"},
         )
         completed = client.post(
             f"/v1/organizations/{organization_id}/credentials/oauth/sessions/complete",
             headers=_auth_headers(member_token),
             json={
                 "session_token": started.json()["session_token"],
-                "authorization_response": "",
+                "authorization_response": "vercel_token_pass-code",
             },
         )
         listed_after_connect = client.get(
@@ -267,11 +318,11 @@ def test_non_admin_members_manage_personal_oauth_but_not_provider_credentials() 
             headers=_auth_headers(member_token),
         )
         personal_deleted = client.delete(
-            f"/v1/organizations/{organization_id}/credentials/OPENAI_CODEX_OAUTH_TOKEN?scope=user",
+            f"/v1/organizations/{organization_id}/credentials/VERCEL_TOKEN_PASS_API_KEY?scope=user",
             headers=_auth_headers(member_token),
         )
         unscoped_delete = client.delete(
-            f"/v1/organizations/{organization_id}/credentials/OPENAI_CODEX_OAUTH_TOKEN",
+            f"/v1/organizations/{organization_id}/credentials/VERCEL_TOKEN_PASS_API_KEY",
             headers=_auth_headers(member_token),
         )
 
@@ -440,7 +491,7 @@ def test_credential_list_reports_whether_autorouting_is_allowed() -> None:
     assert pro is True
 
 
-def test_listing_with_refresh_usage_reads_opencode_go_plans() -> None:
+def test_listing_with_refresh_usage_reads_token_pass_plans() -> None:
     with build_test_client() as client:
         token = install_test_supabase_user(
             client.app,
@@ -454,71 +505,40 @@ def test_listing_with_refresh_usage_reads_opencode_go_plans() -> None:
         client.app.state.organization_credential_oauth_service._oauth_client = (
             FakeSubscriptionOAuthClient()
         )
-        for provider in ("meta_muse", "opencode_go", "anthropic_claude_code"):
-            started = client.post(
-                f"/v1/organizations/{organization_id}/credentials/oauth/sessions",
+        started = client.post(
+            f"/v1/organizations/{organization_id}/credentials/oauth/sessions",
+            headers=_auth_headers(token),
+            json={"provider": "vercel_token_pass"},
+        )
+        assert (
+            client.post(
+                f"/v1/organizations/{organization_id}/credentials/oauth/sessions/complete",
                 headers=_auth_headers(token),
-                json={"provider": provider},
-            )
-            assert (
-                client.post(
-                    f"/v1/organizations/{organization_id}/credentials/oauth/sessions/complete",
-                    headers=_auth_headers(token),
-                    json={
-                        "session_token": started.json()["session_token"],
-                        "authorization_response": (
-                            "anthropic_claude_code-code"
-                            if provider == "anthropic_claude_code"
-                            else ""
-                        ),
-                    },
-                ).status_code
-                == 200
-            )
+                json={
+                    "session_token": started.json()["session_token"],
+                    "authorization_response": "vercel_token_pass-code",
+                },
+            ).status_code
+            == 200
+        )
 
         now = datetime.now(tz=UTC).replace(microsecond=0)
         reader = client.app.state.subscription_usage_reader
-        go_reads: list[tuple[str, str | None]] = []
-        # Each read waits for the other to start, so they must run in parallel.
-        both_started = asyncio.Event()
+        pass_reads: list[str] = []
 
-        async def started() -> None:
-            if len(go_reads) + len(claude_reads) == 2:
-                both_started.set()
-            await asyncio.wait_for(both_started.wait(), timeout=5)
-
-        async def read_go_usage(
-            access_token: str, workspace: str | None
-        ) -> SubscriptionUsage:
-            go_reads.append((access_token, workspace))
-            await started()
-            return SubscriptionUsage(
-                utilization=0.75,
-                resets_at=now + timedelta(days=20),
-                windows=(
-                    SubscriptionUsageWindow(300, 0.3, now + timedelta(hours=1)),
-                    SubscriptionUsageWindow(10080, 0.5, now + timedelta(days=2)),
-                    SubscriptionUsageWindow(43200, 0.75, now + timedelta(days=20)),
-                ),
-            )
-
-        reader._read_go_usage = read_go_usage
-        claude_reads: list[str] = []
-
-        async def read_claude_usage(
+        async def read_token_pass_usage(
             access_token: str, account_id: str | None
         ) -> SubscriptionUsage:
-            claude_reads.append(access_token)
-            await started()
+            pass_reads.append(access_token)
             return SubscriptionUsage(
                 utilization=0.19,
                 resets_at=now + timedelta(days=3),
                 windows=(
-                    SubscriptionUsageWindow(10080, 0.19, now + timedelta(days=3)),
+                    SubscriptionUsageWindow(43200, 0.19, now + timedelta(days=3)),
                 ),
             )
 
-        reader._read_claude_usage = read_claude_usage
+        reader._read_token_pass_usage = read_token_pass_usage
 
         def listed(refresh: bool) -> dict[str, object]:
             response = client.get(
@@ -532,32 +552,20 @@ def test_listing_with_refresh_usage_reads_opencode_go_plans() -> None:
                 for item in response.json()["credentials"]
             }
 
-        # A plain listing never calls the providers.
-        assert listed(refresh=False) == {
-            "meta_muse": None,
-            "opencode_go": None,
-            "anthropic_claude_code": None,
-        }
-        assert go_reads == []
+        # A plain listing never calls the provider.
+        assert listed(refresh=False) == {"vercel_token_pass": None}
+        assert pass_reads == []
 
         usage = listed(refresh=True)
-        assert go_reads == [("opencode_go-access", "acct_123")]
-        assert claude_reads == ["anthropic_claude_code-access"]
+        assert pass_reads == ["vercel_token_pass-access"]
         assert [
             (window["label"], window["utilization"])
-            for window in usage["anthropic_claude_code"]["windows"]
-        ] == [("Weekly", 0.19)]
-        # Muse Code has no usage endpoint.
-        assert usage["meta_muse"] is None
-        assert [
-            (window["minutes"], window["utilization"])
-            for window in usage["opencode_go"]["windows"]
-        ] == [(300, 0.3), (10080, 0.5), (43200, 0.75)]
+            for window in usage["vercel_token_pass"]["windows"]
+        ] == [("Monthly", 0.19)]
 
         # Fresh readings are not read again.
         assert listed(refresh=True) == usage
-        assert len(go_reads) == 1
-        assert len(claude_reads) == 1
+        assert len(pass_reads) == 1
 
 
 def test_a_failed_plan_usage_read_keeps_the_listing() -> None:
@@ -577,25 +585,25 @@ def test_a_failed_plan_usage_read_keeps_the_listing() -> None:
         started = client.post(
             f"/v1/organizations/{organization_id}/credentials/oauth/sessions",
             headers=_auth_headers(token),
-            json={"provider": "opencode_go"},
+            json={"provider": "vercel_token_pass"},
         )
         client.post(
             f"/v1/organizations/{organization_id}/credentials/oauth/sessions/complete",
             headers=_auth_headers(token),
             json={
                 "session_token": started.json()["session_token"],
-                "authorization_response": "",
+                "authorization_response": "vercel_token_pass-code",
             },
         )
 
         async def refused(
-            access_token: str, workspace: str | None
+            access_token: str, account_id: str | None
         ) -> SubscriptionUsage:
             raise SubscriptionOAuthProviderError(
-                "OpenCode Go usage read failed with provider status 403."
+                "Vercel Token Pass usage read failed with provider status 403."
             )
 
-        client.app.state.subscription_usage_reader._read_go_usage = refused
+        client.app.state.subscription_usage_reader._read_token_pass_usage = refused
         response = client.get(
             f"/v1/organizations/{organization_id}/credentials",
             headers=_auth_headers(token),
@@ -603,189 +611,5 @@ def test_a_failed_plan_usage_read_keeps_the_listing() -> None:
         )
         assert response.status_code == 200
         [credential] = response.json()["credentials"]
-        assert credential["oauth_provider"] == "opencode_go"
+        assert credential["oauth_provider"] == "vercel_token_pass"
         assert credential["usage"] is None
-
-
-class FakeResetClients:
-    """ChatGPT and Claude each with one banked reset to spend."""
-
-    def __init__(self) -> None:
-        self.spent: list[tuple[str, str]] = []
-        self.expires_at = datetime(2099, 12, 1, tzinfo=UTC)
-
-    async def resets(
-        self, token: str, account_id: str | None = None
-    ) -> list[SubscriptionReset]:
-        spent = {reset_id for _, reset_id in self.spent}
-        return (
-            [
-                SubscriptionReset(
-                    id=f"{token}-reset",
-                    label="Full reset",
-                    expires_at=self.expires_at,
-                    usable=True,
-                )
-            ]
-            if f"{token}-reset" not in spent
-            else []
-        )
-
-    async def consume_reset(
-        self, token: str, account_id: str | None, *, request_id: str, credit_id: str
-    ) -> str:
-        self.spent.append((token, credit_id))
-        return "reset"
-
-    def forget(self, token: str) -> None:
-        pass
-
-    async def organization_uuid(self, token: str) -> str:
-        return "org-uuid"
-
-    async def claim(
-        self, token: str, grant: ClaudeResetGrant, *, request_id: str
-    ) -> str:
-        assert grant.organization_uuid == "org-uuid"
-        self.spent.append((token, grant.grant_id))
-        return "cooldown"
-
-    async def subscription_usage(
-        self, token: str, account_id: str | None = None
-    ) -> SubscriptionUsage:
-        resets_at = datetime.now(tz=UTC) + timedelta(days=7)
-        return SubscriptionUsage(
-            utilization=0.0,
-            resets_at=resets_at,
-            windows=(SubscriptionUsageWindow(10080, 0.0, resets_at),),
-        )
-
-
-def test_subscription_resets_list_and_spend_on_request() -> None:
-    with build_test_client() as client:
-        token = install_test_supabase_user(
-            client.app,
-            token="header.resets.payload",
-            subject="sup_resets_123",
-            email="resets@example.test",
-            display_name="Resets",
-        )
-        bootstrap = client.post("/v1/me/bootstrap", headers=_auth_headers(token))
-        user_id = bootstrap.json()["user_id"]
-        organization_id = bootstrap.json()["organizations"][0]["id"]
-        client.app.state.organization_credential_oauth_service._oauth_client = (
-            FakeSubscriptionOAuthClient()
-        )
-        fake = FakeResetClients()
-        resets = client.app.state.subscription_resets
-        resets._codex = fake
-        resets._claude = fake
-        for provider in ("openai_codex", "anthropic_claude_code", "opencode_go"):
-            started = client.post(
-                f"/v1/organizations/{organization_id}/credentials/oauth/sessions",
-                headers=_auth_headers(token),
-                json={"provider": provider},
-            )
-            assert (
-                client.post(
-                    f"/v1/organizations/{organization_id}/credentials/oauth/sessions/complete",
-                    headers=_auth_headers(token),
-                    json={
-                        "session_token": started.json()["session_token"],
-                        "authorization_response": (
-                            "anthropic_claude_code-code"
-                            if provider == "anthropic_claude_code"
-                            else ""
-                        ),
-                    },
-                ).status_code
-                == 200
-            )
-        base = f"/v1/organizations/{organization_id}/credentials"
-
-        async def hold_codex() -> None:
-            async with client.app.state.db_session_factory() as session:
-                [record] = await live_user_subscriptions(
-                    session,
-                    user_id=user_id,
-                    provider=SubscriptionOAuthProvider.OPENAI_CODEX,
-                )
-                record.unavailable_until = datetime.now(tz=UTC) + timedelta(hours=5)
-                record.unavailable_reason = "ChatGPT usage limit reached."
-                await session.commit()
-
-        asyncio.run(hold_codex())
-
-        listed = client.get(
-            f"{base}/OPENAI_CODEX_OAUTH_TOKEN/resets", headers=_auth_headers(token)
-        )
-        assert listed.status_code == 200
-        live = {
-            "id": "openai_codex-access-reset",
-            "label": "Full reset",
-            "expires_at": "2099-12-01T00:00:00Z",
-            "usable": True,
-        }
-        assert listed.json() == {"resets": [live], "read_at": None}
-        # A refused list shows the last one, saying when it was read.
-        refusing = fake.resets
-
-        async def refused(
-            token: str, account_id: str | None = None
-        ) -> list[SubscriptionReset]:
-            raise RuntimeError("Claude is limiting how often this account can be read.")
-
-        fake.resets = refused
-        stale = client.get(
-            f"{base}/OPENAI_CODEX_OAUTH_TOKEN/resets", headers=_auth_headers(token)
-        )
-        assert stale.json()["resets"] == [live] and stale.json()["read_at"] is not None
-        fake.resets = refusing
-        unknown = client.post(
-            f"{base}/OPENAI_CODEX_OAUTH_TOKEN/resets/nope/use",
-            headers=_auth_headers(token),
-        )
-        assert unknown.json() == {"result": "unavailable"}
-        used = client.post(
-            f"{base}/OPENAI_CODEX_OAUTH_TOKEN/resets/openai_codex-access-reset/use",
-            headers=_auth_headers(token),
-        )
-        assert used.json() == {"result": "reset"}
-        # Using it again finds it gone, without asking ChatGPT.
-        again = client.post(
-            f"{base}/OPENAI_CODEX_OAUTH_TOKEN/resets/openai_codex-access-reset/use",
-            headers=_auth_headers(token),
-        )
-        assert again.json() == {"result": "unavailable"}
-        assert len(fake.spent) == 1
-        # The spend dropped the stored list: a refused list now fails plainly.
-        fake.resets = refused
-        gone = client.get(
-            f"{base}/OPENAI_CODEX_OAUTH_TOKEN/resets", headers=_auth_headers(token)
-        )
-        assert gone.status_code == 502
-        fake.resets = refusing
-        [codex] = [
-            c
-            for c in client.get(base, headers=_auth_headers(token)).json()[
-                "credentials"
-            ]
-            if c["oauth_provider"] == "openai_codex"
-        ]
-        # The spent reset readmits the plan with its fresh usage.
-        assert codex["unavailable_until"] is None
-        assert [(w["label"], w["utilization"]) for w in codex["usage"]["windows"]] == [
-            ("Weekly", 0)
-        ]
-
-        # Claude declined: its answer is passed through and nothing changes.
-        declined = client.post(
-            f"{base}/ANTHROPIC_CLAUDE_CODE_OAUTH_TOKEN/resets/anthropic_claude_code-access-reset/use",
-            headers=_auth_headers(token),
-        )
-        assert declined.json() == {"result": "cooldown"}
-
-        go = client.get(
-            f"{base}/OPENCODE_GO_OAUTH_TOKEN/resets", headers=_auth_headers(token)
-        )
-        assert go.status_code == 400

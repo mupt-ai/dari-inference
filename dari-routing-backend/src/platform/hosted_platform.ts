@@ -1,5 +1,4 @@
 import { isRecord } from "@mupt-ai/dari-router/policy-engine";
-import { OWN_PLAN_HARNESSES } from "@mupt-ai/dari-gateway/harnesses/index";
 import { HttpError } from "@mupt-ai/dari-gateway/http/errors";
 import {
   type LinkGrantedPlan,
@@ -30,6 +29,7 @@ import {
 } from "../telemetry/conversations/title";
 import { hostedLink, hostedLinkStore, hostedLinkUsers } from "./hosted_link";
 import { subscriptionOAuthProviderFor } from "@mupt-ai/dari-gateway/providers/subscription_limits";
+import { isCloudPlanKind } from "@mupt-ai/dari-gateway/models/subscriptions";
 import { hostedSubscriptions, type HostedSubscriptions } from "./hosted_subscriptions";
 import { sharedRoutingDb } from "../db/client";
 import { credentialCipher } from "../credentials/cipher";
@@ -94,10 +94,6 @@ async function resolveWith(compose: ComposeResolve, args: ResolveRouterRequest):
       : {}),
     ...(args.conversationId ? { conversation_id: args.conversationId } : {}),
     ...(args.includePublicEvalCatalog ? { include_public_eval_catalog: true } : {}),
-    // Resolve takes only the clients a subscription is limited to.
-    ...(args.clientHarness !== undefined && OWN_PLAN_HARNESSES.includes(args.clientHarness)
-      ? { client_harness: args.clientHarness }
-      : {}),
   };
 
   let outcome: ResolveOutcome;
@@ -169,7 +165,7 @@ function linkUnavailableFrom(
     kind: plan.kind as SubscriptionKind,
     unavailableUntil: typeof plan.unavailable_until === "string" ? new Date(plan.unavailable_until) : null,
   }));
-  const unavailable = withUserLimits(providersUnavailable(plans, unserved as string[], args.clientHarness, new Date()), grant.limited);
+  const unavailable = withUserLimits(providersUnavailable(plans, unserved as string[], new Date()), grant.limited);
   for (const [model, kind] of Object.entries(held)) unavailable[model] = plansExhausted([kind as SubscriptionKind], null);
   return unavailable;
 }
@@ -211,14 +207,14 @@ function markSubscriptionUnavailable(subscriptions: HostedSubscriptions) {
       ...(hold.limit.model !== undefined ? { model: hold.limit.model } : {}),
       // A Link grant fails over only among the plans the user granted.
       ...(hold.linkGrantId !== undefined ? { linkGrantId: hold.linkGrantId } : {}),
-      resetPolicy: { sources: hold.sources, resetMinHours: hold.resetMinHours },
     });
 }
 
 function nextSubscription(subscriptions: HostedSubscriptions) {
   return async (request: NextSubscriptionRequest): Promise<NextSubscription | undefined> => {
     const provider = subscriptionOAuthProviderFor(request.provider, "subscription");
-    if (provider === null) return undefined;
+    // Only Cloud plans serve on hosted Dari.
+    if (provider === null || !isCloudPlanKind(provider)) return undefined;
     return await subscriptions.next({
       userId: request.userId,
       provider,

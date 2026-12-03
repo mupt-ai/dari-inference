@@ -3,6 +3,7 @@ import type { SQL } from "bun";
 import { isRecord } from "@mupt-ai/dari-router/policy-engine";
 import type { SubscriptionOAuthProvider } from "@mupt-ai/dari-gateway/providers/subscription_limits";
 import { refreshOAuth, type OAuthFetch, type OAuthTokens } from "@mupt-ai/dari-gateway/self_host/subscriptions/oauth";
+import { isCloudPlanKind } from "@mupt-ai/dari-gateway/models/subscriptions";
 
 import type { CredentialCipher } from "../credentials/cipher";
 import type { RoutingDb } from "../db/client";
@@ -72,14 +73,6 @@ type StoredCiphertext = { oauthProvider: SubscriptionOAuthProvider; ciphertext: 
 
 const REFRESH_MARGIN_US = 5 * 60 * 1e6;
 const LAST_USED_INTERVAL_US = 5 * 60 * 1e6;
-const CODEX_ACCOUNT_CLAIM = "https://api.openai.com/auth";
-const CLAUDE_PROFILE_URL = "https://api.anthropic.com/api/oauth/profile";
-const CLAUDE_PLANS: Record<string, string> = {
-  claude_pro: "Pro",
-  claude_max: "Max",
-  claude_team: "Team",
-  claude_enterprise: "Enterprise",
-};
 
 // One refresh per credential at a time in this process: providers rotate
 // refresh tokens, so a second refresh with the same token would fail.
@@ -316,49 +309,9 @@ export function serializeCredential(tokens: OAuthTokens): string {
 function tokenMetadata(tokens: OAuthTokens): Record<string, string> {
   const metadata: Record<string, string> = {};
   if (tokens.accountEmail) metadata.account_email = tokens.accountEmail;
-  if (tokens.provider === "openai_codex") {
-    const auth = jwtClaims(tokens.accessToken)?.[CODEX_ACCOUNT_CLAIM];
-    if (isRecord(auth)) {
-      const plan = auth.chatgpt_plan_type;
-      if (typeof plan === "string" && plan) metadata.plan = pythonTitle(plan);
-      const renews = paidThrough(auth.chatgpt_subscription_active_until);
-      if (renews !== null) metadata.renews_at = renews;
-    }
-  }
   return metadata;
 }
 
-/** The Claude Code plan named by the profile's organization type, when it is one we know. */
-function claudePlan(profile: unknown): string | undefined {
-  const organization = isRecord(profile) ? profile.organization : undefined;
-  const type = isRecord(organization) ? organization.organization_type : undefined;
-  return typeof type === "string" ? CLAUDE_PLANS[type] : undefined;
-}
-
-function jwtClaims(token: string): Record<string, unknown> | null {
-  const part = token.split(".")[1];
-  if (!part) return null;
-  try {
-    const claims: unknown = JSON.parse(Buffer.from(part, "base64url").toString("utf8"));
-    return isRecord(claims) ? claims : null;
-  } catch {
-    return null;
-  }
-}
-
-function paidThrough(value: unknown): string | null {
-  let time: number | null = null;
-  if (typeof value === "string" && value) time = parseIsoUs(value);
-  else if (typeof value === "number") time = value * 1e6;
-  return time === null || Number.isNaN(time) ? null : pythonIsoUs(time);
-}
-
-// Python's str.title(): every letter after a non-letter is upper-cased.
-function pythonTitle(value: string): string {
-  return value.toLowerCase().replace(/(^|[^a-z])([a-z])/g, (_, before: string, letter: string) => before + letter.toUpperCase());
-}
-
-/** Parses an ISO timestamp (microseconds kept; no offset means UTC, as `normalize_utc` reads it) to µs. */
 export function parseIsoUs(value: string): number {
   const match = /^(.*T\d{2}:\d{2}:\d{2})(?:\.(\d{1,6}))?(Z|[+-]\d{2}:?\d{2})?$/.exec(value.trim());
   if (!match) return NaN;
@@ -555,10 +508,6 @@ async function growUnavailableHold(
   return { unavailableUntil: stored.unavailable_until === null ? null : Number(stored.unavailable_until) };
 }
 
-async function clearUnavailableHold(sql: SQL, credentialId: string): Promise<void> {
-  await patiently(sql, (tx) => tx`UPDATE organization_credentials SET unavailable_until = NULL, unavailable_reason = NULL WHERE id = ${credentialId}`);
-}
-
 /** Hold one model on one subscription under its row lock (`model_holds` via `modelHoldsWith`). */
 async function holdModel(sql: SQL, credentialId: string, model: string, until: Date, reason: string): Promise<void> {
   await patiently(sql, async (tx) => {
@@ -687,12 +636,6 @@ export async function extendHold(sql: SQL, row: SubscriptionRow, until: Date, re
   if (stored) row.unavailableUntil = stored.unavailableUntil;
 }
 
-/** Lift a subscription's hold: its provider serves it again. */
-export async function readmit(sql: SQL, row: SubscriptionRow): Promise<void> {
-  await clearUnavailableHold(sql, row.id);
-  row.unavailableUntil = null;
-}
-
 /**
  * Hold one exhausted subscription until its reset and activate the next
  * (`mark_user_oauth_unavailable`). Without `credentialId` the newest hold is
@@ -790,6 +733,8 @@ export async function subscriptionAccess(
   row: SubscriptionRow,
   deps: SubscriptionAccessDeps,
 ): Promise<SubscriptionAccess> {
+  // Only Cloud plans serve, and refresh, on hosted Dari.
+  if (!isCloudPlanKind(row.oauthProvider)) throw new Error(`Hosted Dari does not serve ${row.oauthProvider} plans.`);
   const credential = storedCredential(row.oauthProvider, await deps.cipher.decrypt(row.ciphertext, row.kmsKeyName));
   if (isFresh(credential, nowUs())) {
     return { credentialId: row.id, accessToken: credential.accessToken, accountId: credential.accountId };
@@ -871,38 +816,5 @@ async function refreshStored(db: RoutingDb, row: SubscriptionRow, deps: Subscrip
   }
   row.ciphertext = ciphertext;
   row.kmsKeyName = keyName;
-  // Display metadata waits until the rotated refresh token is stored.
-  const plan = await refreshedClaudePlan(tokens, deps.fetch);
-  if (plan !== undefined) {
-    await db.run((sql) => sql`
-      UPDATE organization_credentials
-      SET safe_metadata = safe_metadata || ${JSON.stringify({ plan })}::jsonb
-      WHERE id = ${row.id} AND ciphertext = ${ciphertext}
-    `).catch(() => console.warn("Anthropic subscription plan not stored."));
-  }
   return { credentialId: row.id, accessToken: tokens.accessToken, accountId: tokens.accountId };
-}
-
-/**
- * Claude Code's plan, from the profile endpoint, after a refresh. Display only:
- * a failure there leaves the plan as it was.
- */
-async function refreshedClaudePlan(tokens: OAuthTokens, fetch: OAuthFetch): Promise<string | undefined> {
-  if (tokens.provider !== "anthropic_claude_code") return undefined;
-  try {
-    const response = await fetch(CLAUDE_PROFILE_URL, {
-      method: "GET",
-      headers: {
-        Accept: "application/json",
-        Authorization: `Bearer ${tokens.accessToken}`,
-        "anthropic-beta": "oauth-2025-04-20",
-      },
-      signal: AbortSignal.timeout(30_000),
-    });
-    if (!response.ok) throw new Error(`status ${response.status}`);
-    return claudePlan(await response.json());
-  } catch {
-    console.warn("Anthropic subscription profile unavailable; plan not updated.");
-    return undefined;
-  }
 }

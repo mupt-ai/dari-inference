@@ -11,6 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent_host.contracts import (
+    CLOUD_SUBSCRIPTION_PROVIDERS,
     OrganizationCredentialSummary,
     SubscriptionOAuthAuthorization,
     SubscriptionOAuthCredential,
@@ -29,11 +30,6 @@ from .organizations import _require_membership
 
 
 _SUBSCRIPTION_CREDENTIAL_NAMES = {
-    SubscriptionOAuthProvider.OPENAI_CODEX: "OPENAI_CODEX_OAUTH_TOKEN",
-    SubscriptionOAuthProvider.ANTHROPIC_CLAUDE_CODE: "ANTHROPIC_CLAUDE_CODE_OAUTH_TOKEN",
-    SubscriptionOAuthProvider.META_MUSE: "META_MUSE_OAUTH_TOKEN",
-    SubscriptionOAuthProvider.OPENCODE_GO: "OPENCODE_GO_OAUTH_TOKEN",
-    SubscriptionOAuthProvider.XAI_GROK: "XAI_GROK_OAUTH_TOKEN",
     SubscriptionOAuthProvider.VERCEL_TOKEN_PASS: "VERCEL_TOKEN_PASS_API_KEY",
 }
 
@@ -46,6 +42,16 @@ _PROVIDER_LABELS = {
     SubscriptionOAuthProvider.VERCEL_TOKEN_PASS: "Vercel Token Pass",
 }
 
+# The plan's name in `dari accounts subscription connect`.
+_CLI_NAMES = {
+    SubscriptionOAuthProvider.OPENAI_CODEX: "codex",
+    SubscriptionOAuthProvider.ANTHROPIC_CLAUDE_CODE: "claude-code",
+    SubscriptionOAuthProvider.META_MUSE: "muse-code",
+    SubscriptionOAuthProvider.OPENCODE_GO: "opencode-go",
+    SubscriptionOAuthProvider.XAI_GROK: "grok",
+    SubscriptionOAuthProvider.VERCEL_TOKEN_PASS: "vercel-token-pass",
+}
+
 _FLOW_KEYS = {
     "version",
     "provider",
@@ -55,6 +61,16 @@ _FLOW_KEYS = {
     "flow_payload",
 }
 _LINK_FLOW_KEYS = {"version", "link", "provider", "expires_at", "flow_payload"}
+
+
+def require_cloud_provider(provider: SubscriptionOAuthProvider) -> None:
+    """Refuse a plan Dari may not hold: it connects only on the user's computer."""
+    if provider not in CLOUD_SUBSCRIPTION_PROVIDERS:
+        raise ValueError(
+            f"{_PROVIDER_LABELS[provider]} plans can no longer be connected on Dari's "
+            "cloud. Connect it on your computer instead: "
+            f"`dari accounts subscription connect {_CLI_NAMES[provider]} --on local`."
+        )
 
 
 class SubscriptionAccountConnectedError(ValueError):
@@ -119,6 +135,7 @@ class OrganizationCredentialOAuthService:
             organization_id=organization_id,
             user_id=user_id,
         )
+        require_cloud_provider(provider)
         authorization = await self._oauth_client.start(provider)
         flow_state = {
             "version": 1,
@@ -190,6 +207,7 @@ class OrganizationCredentialOAuthService:
                 "Subscription authorization session has expired. Start again."
             )
         provider = SubscriptionOAuthProvider(state["provider"])
+        require_cloud_provider(provider)
         credential = await self._oauth_client.complete(
             provider,
             flow_payload=state["flow_payload"],

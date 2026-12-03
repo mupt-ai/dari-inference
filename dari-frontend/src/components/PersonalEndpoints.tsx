@@ -39,7 +39,7 @@ import {
   type EndpointSpend,
   type PersonalEndpoint,
 } from "@/lib/personalEndpoint";
-import { planDetail, planName, type LinkPlan } from "@/lib/linkPlans";
+import { planName, type LinkPlan } from "@/lib/linkPlans";
 import { cn, copyTextToClipboard, errorMessage } from "@/lib/utils";
 
 const PERSONAL_USE_TERMS =
@@ -332,7 +332,7 @@ function CredentialSpend({
           {plan ? planName(plan) : "Removed Plan"}
         </div>
         <div className="truncate text-xs text-faint">
-          {plan ? planDetail(plan) : null}
+          {plan ? plan.plan : null}
         </div>
         <div className="truncate text-xs text-faint tabular-nums">
           {spend.requests === 0
@@ -596,7 +596,7 @@ function EndpointDialog({
                             {planName(plan)}
                           </span>
                           <span className="block truncate text-xs text-faint">
-                            {planDetail(plan)}
+                            {plan.plan}
                           </span>
                         </span>
                         <span className="relative inline-flex size-5 shrink-0">
@@ -604,7 +604,7 @@ function EndpointDialog({
                             type="checkbox"
                             checked={on}
                             disabled={saving}
-                            aria-label={`${planName(plan)} ${planDetail(plan)}`}
+                            aria-label={`${planName(plan)} ${plan.plan}`}
                             onChange={(event) =>
                               toggle(plan.id, event.target.checked)
                             }

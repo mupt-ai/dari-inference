@@ -1,9 +1,7 @@
 import { HttpError } from "@mupt-ai/dari-gateway/http/errors";
-import { SUBSCRIPTION_PLAN_LABELS } from "@mupt-ai/dari-gateway/link/errors";
 import { LINK_KEY_PROVIDERS } from "@mupt-ai/dari-gateway/link/key_providers";
 import { type LinkStore, type LinkUsers, linkPlatform } from "@mupt-ai/dari-gateway/link/service";
 import type { LinkPlatform } from "@mupt-ai/dari-gateway/platform/platform";
-import type { SubscriptionKind } from "@mupt-ai/dari-gateway/types";
 import { supabaseJwtVerifier } from "../auth/supabase_jwt";
 import { credentialCipher } from "../credentials/cipher";
 import { sharedRoutingDb } from "../db/client";
@@ -76,7 +74,6 @@ export const hostedLinkUsers: LinkUsers = {
     redeem: hostedLinkUserStore.redeemSignIn,
     phone: hostedLinkPhone(),
   },
-  connectable: Object.keys(SUBSCRIPTION_PLAN_LABELS) as SubscriptionKind[],
   keyProviders: LINK_KEY_PROVIDERS,
   registerApp: hostedLinkUserStore.registerApp,
   manager: hostedLinkUserStore.manager,

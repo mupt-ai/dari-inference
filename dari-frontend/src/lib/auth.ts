@@ -174,6 +174,9 @@ export type OrganizationCredential = {
   // The one subscription for its provider that routing uses now; the next one
   // in connection order takes over when it reaches its usage limit.
   subscription_active: boolean;
+  // A Cloud plan whose provider Dari may no longer hold: it serves nothing
+  // and is deleted soon. An API older than this omits it.
+  cloud_removed?: boolean;
   deleted_at: string | null;
   // How much of its quota the plan last reported used (0 to 1), until its
   // tightest window resets.
@@ -548,8 +551,8 @@ export type CredentialsResponse = {
   aws_assume_role: AwsAssumeRoleTrust | null;
 };
 
-// `refreshUsage` reads OpenCode Go plan usage again when the last reading is
-// stale; Go reports usage only when asked.
+// `refreshUsage` reads Vercel Token Pass plan usage again when the last reading
+// is stale; Token Pass reports usage only when asked.
 export async function listCredentials(
   organizationId: string,
   { refreshUsage = false }: { refreshUsage?: boolean } = {},

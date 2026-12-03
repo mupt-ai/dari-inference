@@ -270,63 +270,45 @@ describeWithDatabase("hosted Dari Link users", () => {
     expect((await store.addKey(userId, "openrouter", "sk-or-2")).credentialId).toStartWith("cred_");
   });
 
-  // ChatGPT's device sign-in: pending until approved, then tokens for `email`.
-  function codexProvider(state: { approved: boolean; email: string }) {
-    const access = jwt({
-      exp: Math.floor(Date.now() / 1000) + 3600,
-      "https://api.openai.com/auth": {
-        // Each account is its own ChatGPT workspace.
-        chatgpt_account_id: state.email === "a@example.com" ? "acct_1" : `acct_${state.email}`,
-        chatgpt_plan_type: "plus",
-        chatgpt_subscription_active_until: "2026-12-01T00:00:00Z",
-      },
-    });
-    provider = async (url) => {
-      if (url.endsWith("/deviceauth/usercode")) return Response.json({ device_auth_id: "dev_1", user_code: "ABCD-EFGH" });
-      if (url.endsWith("/deviceauth/token")) {
-        return state.approved
-          ? Response.json({ authorization_code: "code_1", code_verifier: "verifier_1" })
-          : Response.json({}, { status: 403 });
-      }
-      if (url === "https://auth.openai.com/oauth/token") {
-        return Response.json({ access_token: access, refresh_token: "rt_1", id_token: jwt({ email: state.email }), expires_in: 3600 });
-      }
-      return new Response(null, { status: 404 });
-    };
-    return access;
-  }
-
-  test("a subscription sign-in is sealed as the control plane seals it, and pending until the user approves", async () => {
+  test("a subscription sign-in is sealed as the control plane seals it, and takes the pasted key", async () => {
     const { userId } = await seedUser();
-    const state = { approved: false, email: "a@example.com" };
-    codexProvider(state);
-    const started = await store.startConnect("openai_codex");
-    expect(started).toEqual({ session: expect.any(String), authorizationUrl: "https://auth.openai.com/codex/device", userCode: "ABCD-EFGH" });
+    const started = await store.startConnect("vercel_token_pass");
+    expect(started).toEqual({
+      session: expect.any(String),
+      authorizationUrl: expect.stringMatching(/^https:\/\/vercel\.com\//),
+      userCode: null,
+    });
     const sealed = await cipher.decrypt(started.session, cipher.keyName);
     expect(sealed).toMatch(
-      /^\{"expires_at":\d+\.\d+,"flow_payload":\{"device_auth_id":"dev_1","user_code":"ABCD-EFGH"\},"link":true,"provider":"openai_codex","version":1\}$/,
+      /^\{"expires_at":\d+\.\d+,"flow_payload":\{\},"link":true,"provider":"vercel_token_pass","version":1\}$/,
     );
-    expect(await store.completeConnect(userId, started.session, "")).toBeNull();
+    expect(await failure(store.completeConnect(userId, started.session, "not a key"))).toMatchObject({
+      status: 400,
+      code: "invalid_request",
+      message: "Paste the Token Pass key you created at Vercel.",
+    });
 
     // The control plane's own sealed sessions complete here too, and an expired one does not.
-    const pythonSession = async (expiresAt: number) => (await cipher.encrypt(
-      `{"expires_at":${expiresAt},"flow_payload":{"device_auth_id":"dev_1","user_code":"ABCD-EFGH"},"link":true,"provider":"openai_codex","version":1}`,
+    const pythonSession = async (expiresAt: number, kind = "vercel_token_pass") => (await cipher.encrypt(
+      `{"expires_at":${expiresAt},"flow_payload":{},"link":true,"provider":"${kind}","version":1}`,
     )).ciphertext;
-    expect(await failure(store.completeConnect(userId, await pythonSession(Date.now() / 1000 - 1), ""))).toMatchObject({
+    expect(await failure(store.completeConnect(userId, await pythonSession(Date.now() / 1000 - 1), "vck_1"))).toMatchObject({
       status: 400,
       message: "Subscription authorization session has expired. Start again.",
     });
-    state.approved = true;
-    const connected = await store.completeConnect(userId, await pythonSession(Date.now() / 1000 + 600), "");
+    const connected = await store.completeConnect(userId, await pythonSession(Date.now() / 1000 + 600), "vck_1");
     expect(connected).toEqual({ subject: userId, credentialId: expect.stringMatching(/^cred_/) });
 
-    // Nothing else is a session: not a sign-in ticket, a dashboard flow, or garbage.
+    // Nothing else is a session: not a sign-in ticket, a dashboard flow, a
+    // plan Dari may not hold (begun before it stopped holding them), or garbage.
     const ticket = (await cipher.encrypt(`{"issued_at":1,"sign_in":true,"state":"s","user_id":"${userId}","version":1}`)).ciphertext;
     const dashboard = (await cipher.encrypt(
-      `{"expires_at":9999999999.0,"flow_payload":{},"organization_id":"org_1","provider":"openai_codex","user_id":"${userId}","version":1}`,
+      `{"expires_at":9999999999.0,"flow_payload":{},"organization_id":"org_1","provider":"vercel_token_pass","user_id":"${userId}","version":1}`,
     )).ciphertext;
-    for (const session of [ticket, dashboard, "not-a-session"]) {
-      expect(await failure(store.completeConnect(userId, session, ""))).toMatchObject({
+    const codex = await pythonSession(Date.now() / 1000 + 600, "openai_codex");
+    const go = await pythonSession(Date.now() / 1000 + 600, "opencode_go");
+    for (const session of [ticket, dashboard, codex, go, "not-a-session"]) {
+      expect(await failure(store.completeConnect(userId, session, "vck_1"))).toMatchObject({
         status: 400,
         code: "invalid_request",
         message: "Invalid subscription authorization session.",
@@ -335,23 +317,17 @@ describeWithDatabase("hosted Dari Link users", () => {
 
     // A user with no personal organization has nowhere to keep it.
     const { userId: orphan } = await seedOrganization(admin);
-    expect(await failure(store.completeConnect(orphan, started.session, ""))).toMatchObject({
+    expect(await failure(store.completeConnect(orphan, started.session, "vck_1"))).toMatchObject({
       status: 400,
       message: "This user has no personal organization.",
     });
-
-    // A provider that is down says so.
-    provider = async () => new Response(null, { status: 503 });
-    expect(await failure(store.startConnect("openai_codex"))).toMatchObject({ status: 502, code: "provider_error" });
   });
 
-  test("a connected subscription replaces the same account's, else joins the end under the next free name", async () => {
+  test("each connected Token Pass key joins the end under the next free name", async () => {
     const { userId } = await seedUser();
-    const state = { approved: true, email: "a@example.com" };
-    const connect = async () => {
-      const access = codexProvider(state);
-      const { session } = await store.startConnect("openai_codex");
-      return { access, credentialId: (await store.completeConnect(userId, session, ""))!.credentialId };
+    const connect = async (key: string) => {
+      const { session } = await store.startConnect("vercel_token_pass");
+      return (await store.completeConnect(userId, session, key))!.credentialId;
     };
     const row = async (id: string) => (await admin`
       SELECT name, credential_kind, oauth_provider, ciphertext, value_fingerprint, safe_metadata, created_at, deleted_at,
@@ -359,48 +335,36 @@ describeWithDatabase("hosted Dari Link users", () => {
       FROM organization_credentials WHERE id = ${id}
     `)[0];
 
-    const first = await connect();
-    const stored = await row(first.credentialId);
+    const first = await connect("vck_a");
+    const stored = await row(first);
     expect(stored).toMatchObject({
-      name: "OPENAI_CODEX_OAUTH_TOKEN",
+      name: "VERCEL_TOKEN_PASS_API_KEY",
       credential_kind: "oauth",
-      oauth_provider: "openai_codex",
-      value_fingerprint: sha256(first.access),
-      safe_metadata: {
-        account_email: "a@example.com",
-        plan: "Plus",
-        renews_at: "2026-12-01T00:00:00+00:00",
-        workspace_id: "acct_1",
-        workspace_name: "Personal",
-      },
+      oauth_provider: "vercel_token_pass",
+      value_fingerprint: sha256("vck_a"),
+      safe_metadata: {},
       model_holds: {},
       label: null,
       deleted_at: null,
     });
     // The bundle the control plane decrypts and reads back.
     expect(await cipher.decrypt(stored.ciphertext, cipher.keyName)).toMatch(new RegExp(
-      `^\\{"access_token":"${first.access}","account_id":"acct_1","expires_at":\\d+(\\.\\d+)?,"provider":"openai_codex","refresh_token":"rt_1","version":1\\}$`,
+      '^\\{"access_token":"vck_a","account_id":null,"expires_at":\\d+(\\.\\d+)?,"provider":"vercel_token_pass","refresh_token":"vck_a","version":1\\}$',
     ));
 
-    // The same account again replaces it, holds and all.
-    await admin`UPDATE organization_credentials SET unavailable_until = now() + interval '1 hour', label = 'Mine' WHERE id = ${first.credentialId}`;
-    expect((await connect()).credentialId).toBe(first.credentialId);
-    expect(await row(first.credentialId)).toMatchObject({ label: "Mine", unavailable_until: expect.any(Date) });
-
-    // Another account is another connection.
-    state.email = "b@example.com";
-    const second = await connect();
-    expect(second.credentialId).not.toBe(first.credentialId);
-    expect((await row(second.credentialId)).name).toBe("OPENAI_CODEX_OAUTH_TOKEN_2");
+    // A key names no account, so another key is another connection.
+    const second = await connect("vck_b");
+    expect(second).not.toBe(first);
+    expect((await row(second)).name).toBe("VERCEL_TOKEN_PASS_API_KEY_2");
 
     // A removed name is revived as a new connection, at the end of the order, with none of its old state.
-    await store.removePlan(userId, first.credentialId);
-    state.email = "c@example.com";
-    const third = await connect();
-    expect(third.credentialId).toBe(first.credentialId);
-    const revived = await row(third.credentialId);
-    expect(revived).toMatchObject({ name: "OPENAI_CODEX_OAUTH_TOKEN", deleted_at: null, unavailable_until: null, label: null });
-    expect((await store.plans(userId)).map((plan) => plan.id)).toEqual([second.credentialId, third.credentialId]);
+    await admin`UPDATE organization_credentials SET unavailable_until = now() + interval '1 hour', label = 'Mine' WHERE id = ${first}`;
+    await store.removePlan(userId, first);
+    const third = await connect("vck_c");
+    expect(third).toBe(first);
+    const revived = await row(third);
+    expect(revived).toMatchObject({ name: "VERCEL_TOKEN_PASS_API_KEY", deleted_at: null, unavailable_until: null, label: null });
+    expect((await store.plans(userId)).map((plan) => plan.id)).toEqual([second, third]);
   });
 
   test("a sign-in ticket the Dari app sealed names its user and state; nothing else is one", async () => {
@@ -428,29 +392,29 @@ test("a connection replaces the same account or takes the first free name", () =
     workspace_name?: string;
     plan?: string;
   } = {}) => ({
-    id, name, live, credential_kind: "oauth", oauth_provider: "openai_codex", account_email,
+    id, name, live, credential_kind: "oauth", oauth_provider: "vercel_token_pass", account_email,
     workspace_id: known.workspace_id ?? null, workspace_name: known.workspace_name ?? null, plan: known.plan ?? null,
   });
   const place = (records: ReturnType<typeof record>[], metadata: Record<string, string>) =>
-    subscriptionPlace(records, "openai_codex", metadata);
+    subscriptionPlace(records, "vercel_token_pass", metadata);
   const signIn = { account_email: "a@example.com" };
-  expect(place([record("c1", "OPENAI_CODEX_OAUTH_TOKEN", true, "a@example.com")], signIn)).toEqual({ replace: "c1" });
+  expect(place([record("c1", "VERCEL_TOKEN_PASS_API_KEY", true, "a@example.com")], signIn)).toEqual({ replace: "c1" });
   expect(place([
-    record("c1", "OPENAI_CODEX_OAUTH_TOKEN", true, "b@example.com"),
-    record("c2", "OPENAI_CODEX_OAUTH_TOKEN_2", false, "a@example.com"),
-  ], signIn)).toEqual({ name: "OPENAI_CODEX_OAUTH_TOKEN_2", revive: "c2" });
-  expect(place([], {})).toEqual({ name: "OPENAI_CODEX_OAUTH_TOKEN", revive: undefined });
+    record("c1", "VERCEL_TOKEN_PASS_API_KEY", true, "b@example.com"),
+    record("c2", "VERCEL_TOKEN_PASS_API_KEY_2", false, "a@example.com"),
+  ], signIn)).toEqual({ name: "VERCEL_TOKEN_PASS_API_KEY_2", revive: "c2" });
+  expect(place([], {})).toEqual({ name: "VERCEL_TOKEN_PASS_API_KEY", revive: undefined });
 
   // One email in two workspaces is two subscriptions; the workspace decides.
-  const personal = record("c1", "OPENAI_CODEX_OAUTH_TOKEN", true, "a@example.com", { workspace_id: "ws_p", workspace_name: "Personal" });
+  const personal = record("c1", "VERCEL_TOKEN_PASS_API_KEY", true, "a@example.com", { workspace_id: "ws_p", workspace_name: "Personal" });
   expect(place([personal], { ...signIn, workspace_id: "ws_team", workspace_name: "Acme" }))
-    .toEqual({ name: "OPENAI_CODEX_OAUTH_TOKEN_2", revive: undefined });
+    .toEqual({ name: "VERCEL_TOKEN_PASS_API_KEY_2", revive: undefined });
   expect(place([personal], { ...signIn, workspace_id: "ws_p" })).toEqual({ replace: "c1" });
   // A sign-in whose workspace is unknown never takes over one that knows its own.
-  expect(place([personal], signIn)).toEqual({ name: "OPENAI_CODEX_OAUTH_TOKEN_2", revive: undefined });
+  expect(place([personal], signIn)).toEqual({ name: "VERCEL_TOKEN_PASS_API_KEY_2", revive: undefined });
   // An older connection without a workspace matches by email, unless one side is personal and the other is not.
-  const older = record("c1", "OPENAI_CODEX_OAUTH_TOKEN", true, "a@example.com", { plan: "Plus" });
+  const older = record("c1", "VERCEL_TOKEN_PASS_API_KEY", true, "a@example.com", { plan: "Plus" });
   expect(place([older], { ...signIn, workspace_id: "ws_p", workspace_name: "Personal" })).toEqual({ replace: "c1" });
   expect(place([older], { ...signIn, workspace_id: "ws_team", workspace_name: "Acme" }))
-    .toEqual({ name: "OPENAI_CODEX_OAUTH_TOKEN_2", revive: undefined });
+    .toEqual({ name: "VERCEL_TOKEN_PASS_API_KEY_2", revive: undefined });
 });

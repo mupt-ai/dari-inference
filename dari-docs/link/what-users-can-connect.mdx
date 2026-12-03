@@ -4,45 +4,16 @@ description: "Which plans and keys serve your app."
 icon: "plug"
 ---
 
-## Clearly Supported
+## Plans
 
-These plans' providers allow them in other apps, and any app can use an API key. To offer only these, pass `plans: "supported"`:
-
-```ts Node
-import { createLinkToken } from "@mupt-ai/dari-gateway/link/client";
-
-const { linkToken } = await createLinkToken({
-  gatewayUrl: "https://routing.dari.dev",
-  clientId: process.env.DARI_CLIENT_ID,
-  clientSecret: process.env.DARI_CLIENT_SECRET,
-  plans: "supported",
-});
-```
+Link offers one plan and any [API key](#api-keys). Link serves only plans that Dari holds for the user on its cloud, so it offers only Vercel Token Pass. Claude, ChatGPT, Grok, Meta Muse and OpenCode Go plans connect only on the user's own computer, and Link does not offer them.
 
 | Plan | `kind` | Serves |
 | --- | --- | --- |
-| ChatGPT (Plus, Pro, …) | `openai_codex` | Any app |
-| Grok (SuperGrok) | `xai_grok` | Any app (xAI models) |
-| OpenCode Go | `opencode_go` | Any app (such as `zai-org/GLM-5.3`) |
 | Vercel Token Pass | `vercel_token_pass` | Any app (such as `moonshotai/Kimi-K3`) |
 | Any [API key](#api-keys) | `api_key` | Any app |
 
-## Other Plans
-
-Link also offers these when you leave `plans` out or name them. Check each provider's terms for your use before you offer them.
-
-| Plan | `kind` | Serves |
-| --- | --- | --- |
-| Claude (Pro, Max, Ultra) | `anthropic_claude_code` | Only Claude Code |
-| Meta Muse | `meta_muse` | Only Muse Code |
-
-A connection's models are listed in [Get Grant](/link/reference/http#get-grant) under `plans[].models`. Those ids are what your app requests.
-
-## Claude And Muse Plans
-
-A Claude plan serves only Claude Code, and a Meta Muse plan only Muse Code. Dari refuses other clients that ask for them, so a Claude plan helps your app only when your app runs Claude Code itself.
-
-**Offering the plan.** Name the agent your app runs, and Link offers those plans. Without it, the user sees only any-app plans:
+Leaving `plans` out offers all of them, as `plans: "supported"` does. To offer only some, name their kinds:
 
 ```ts Node
 import { createLinkToken } from "@mupt-ai/dari-gateway/link/client";
@@ -51,19 +22,11 @@ const { linkToken } = await createLinkToken({
   gatewayUrl: "https://routing.dari.dev",
   clientId: process.env.DARI_CLIENT_ID,
   clientSecret: process.env.DARI_CLIENT_SECRET,
-  clients: ["claude_code"],
+  plans: ["vercel_token_pass", "api_key"],
 });
 ```
 
-**Requests from your server.** A Claude-only connection has an empty `models` list and `routes: false`, because your own HTTP requests are not Claude Code. Requests on it get `424 subscription_client_mismatch`. Ask the user for a plan that serves any app, such as ChatGPT.
-
-**Pointing Claude Code at Dari.** To run Claude Code on a Claude plan, give it the gateway as its Anthropic endpoint and the connection's token as its key. The Dari CLI sets this up:
-
-- `ANTHROPIC_BASE_URL`: your gateway's origin. Claude Code adds `/v1/messages` itself.
-- `ANTHROPIC_AUTH_TOKEN`: the access token, or a [child token](/link/sandboxes) for a sandbox.
-- If Claude Code is signed in to claude.ai on that machine, use `ANTHROPIC_CUSTOM_HEADERS` set to `Authorization: Bearer <token>` instead.
-
-The gateway recognizes Claude Code by its `User-Agent` (`claude-cli/…`), the `x-app: cli` header, and its session header. Other clients don't get a Claude plan. Muse Code plans work the same way, with `clients: ["muse_code"]`.
+Check each provider's terms for your use before you offer its plan. A connection's models are listed in [Get Grant](/link/reference/http#get-grant) under `plans[].models`. Those ids are what your app requests.
 
 ## API Keys
 
@@ -98,7 +61,7 @@ The provider bills the user for key usage. On hosted Dari, an OpenRouter or Verc
 
 ## Many Connections
 
-Users can connect as many plans and keys as they like, including several of one kind. By default an app gets at most one account per provider. To let users pool several, such as two ChatGPT plans, pass `allowPooling: true`; when one hits its limit, Dari moves the request to another on the same model.
+Users can connect as many plans and keys as they like, including several of one kind. By default an app gets at most one account per provider. To let users pool several, such as two Vercel Token Pass plans, pass `allowPooling: true`; when one hits its limit, Dari moves the request to another on the same model.
 
 ```ts Node
 const { linkToken } = await createLinkToken({

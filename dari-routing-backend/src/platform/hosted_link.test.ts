@@ -85,16 +85,19 @@ test("a hold under a Link grant asks about the grant's plans only", async () => 
     userId: "user_1",
     credentialId: "cred_a",
     linkGrantId: "lgr_1",
-    limit: { oauthProvider: "anthropic_claude_code", resetsAt: new Date("2026-11-14T00:00:00Z"), reason: "limit" },
-    sources: ["plan", "reset", "key"],
+    limit: { oauthProvider: "vercel_token_pass", resetsAt: new Date("2026-11-14T00:00:00Z"), reason: "limit" },
+    sources: ["plan", "key"],
     resetMinHours: 12,
   } as SubscriptionHold);
   expect(next).toBe(false);
-  expect(holds).toEqual([expect.objectContaining({
+  expect(holds).toEqual([{
+    userId: "user_1",
+    provider: "vercel_token_pass",
+    until: new Date("2026-11-14T00:00:00Z"),
+    reason: "limit",
     credentialId: "cred_a",
     linkGrantId: "lgr_1",
-    resetPolicy: { sources: ["plan", "reset", "key"], resetMinHours: 12 },
-  })]);
+  }]);
 });
 
 test("without its cookie secret or the app to sign in on, the deployment connects nothing", () => {
@@ -146,7 +149,7 @@ describeWithDatabase("hosted Dari Link over the control plane's database", () =>
         id, owner_user_id, scope, name, provider, oauth_provider, credential_kind, ciphertext, kms_key_name,
         value_fingerprint, created_by_user_id, updated_by_user_id, safe_metadata
       ) VALUES (
-        ${id}, ${userId}, 'user', ${columns.oauthProvider ? "OPENAI_CODEX_OAUTH_TOKEN" : newId("PROVIDER")},
+        ${id}, ${userId}, 'user', ${columns.oauthProvider ? "VERCEL_TOKEN_PASS_API_KEY" : newId("PROVIDER")},
         ${columns.provider ?? null}, ${columns.oauthProvider ?? null}, ${columns.oauthProvider ? "oauth" : "secret"},
         'x', 'test-kms://local', 'f', ${userId}, ${userId}, ${JSON.stringify(columns.safeMetadata ?? {})}::jsonb
       )
@@ -281,12 +284,12 @@ describeWithDatabase("hosted Dari Link over the control plane's database", () =>
     const { grantId, clientId, userId } = await grantWith({ [access]: { kind: "access" } }, { budget });
     // Times come back as the control plane wrote them for the gateway: microseconds, and `Z`.
     const resetsAt = "2099-01-01T05:00:00.250+00:00";
-    const codex = await plan(userId, {
-      oauthProvider: "openai_codex",
+    const go = await plan(userId, {
+      oauthProvider: "vercel_token_pass",
       safeMetadata: { account_email: "a@example.com", usage_utilization: "0.4000", usage_resets_at: resetsAt },
     });
     const key = await plan(userId, { provider: "openrouter" });
-    await admin`UPDATE link_grants SET credential_ids = ${JSON.stringify([codex, key])}::jsonb WHERE id = ${grantId}`;
+    await admin`UPDATE link_grants SET credential_ids = ${JSON.stringify([go, key])}::jsonb WHERE id = ${grantId}`;
     const now = Date.now();
     await usage(grantId, now - HOUR, { input: 300_000, output: 12_000, cacheRead: 0, cacheWrite: 0 });
     await usage(grantId, now - 2 * HOUR, { input: 200_000, output: 0, cacheRead: 0, cacheWrite: 0 });
@@ -296,7 +299,7 @@ describeWithDatabase("hosted Dari Link over the control plane's database", () =>
       clientId,
       appName: "Notes",
       subscriptions: [
-        { id: codex, provider: "openai_codex", accountEmail: "a@example.com", usage: [{ utilization: 0.4, resetsAt: "2099-01-01T05:00:00.250000Z" }] },
+        { id: go, provider: "vercel_token_pass", accountEmail: "a@example.com", usage: [{ utilization: 0.4, resetsAt: "2099-01-01T05:00:00.250000Z" }] },
         // An API key: the gateway's `api_key` provider, named for its provider.
         { id: key, provider: "api_key", apiKeyProvider: "openrouter", name: "OpenRouter" },
       ],
@@ -339,22 +342,23 @@ describeWithDatabase("hosted Dari Link over the control plane's database", () =>
     const calls = controlPlane({
       [RESOLVE]: {
         ...resolved,
-        link_granted: [{ kind: "openai_codex", unavailable_until: null }, { kind: "anthropic_claude_code", unavailable_until: null }],
-        link_unserved: ["anthropic"],
-        link_held: { "openai/gpt-5.4": "openai_codex" },
+        link_granted: [{ kind: "vercel_token_pass", unavailable_until: null }],
+        link_unserved: ["vercel-token-pass"],
+        link_held: { "zai-org/GLM-5.3": "vercel_token_pass" },
       },
     });
     const router = await resolveRouter({ routerId: "default", apiKey: child, clientHarness: "codex" });
     expect(router).toMatchObject(resolved);
     expect(Object.keys(router)).not.toContain("link_granted");
     expect(router.link_unavailable).toEqual({
-      anthropic: {
-        code: "subscription_client_mismatch",
-        message: expect.stringContaining("Claude Pro/Max/Ultra plans serve only Claude Code itself"),
-      },
-      "openai/gpt-5.4": {
+      "vercel-token-pass": {
         code: "subscription_exhausted",
-        message: "The ChatGPT Plus/Pro subscriptions this Dari Link grant may use are at their usage limits.",
+        message: "The Vercel Token Pass subscriptions this Dari Link grant may use are at their usage limits.",
+        resets_at: null,
+      },
+      "zai-org/GLM-5.3": {
+        code: "subscription_exhausted",
+        message: "The Vercel Token Pass subscriptions this Dari Link grant may use are at their usage limits.",
         resets_at: null,
       },
     });
@@ -585,8 +589,8 @@ describeWithDatabase("hosted Dari Link over the control plane's database", () =>
   test("a personal endpoint is stored with its key, and its spend read back per plan and key", async () => {
     const { userId, organizationId } = await seed();
     const resetsAt = new Date(Math.ceil((Date.now() + HOUR) / 1000) * 1000).toISOString();
-    const codex = await plan(userId, {
-      oauthProvider: "openai_codex",
+    const go = await plan(userId, {
+      oauthProvider: "vercel_token_pass",
       safeMetadata: {
         usage_utilization: "0.8500",
         usage_resets_at: resetsAt,
@@ -597,12 +601,12 @@ describeWithDatabase("hosted Dari Link over the control plane's database", () =>
     const { grant, key } = await hostedLink.createEndpoint({
       apiKey: await managementKey(organizationId, userId),
       name: "Cursor",
-      credentialIds: [openai, codex],
-      limits: [{ credentialId: codex, maxPercent: 80 }, { credentialId: openai, monthlyUsd: 50 }],
+      credentialIds: [openai, go],
+      limits: [{ credentialId: go, maxPercent: 80 }, { credentialId: openai, monthlyUsd: 50 }],
     });
     // Only the key's hash is stored.
     expect(await hostedLinkStore.tokenRecord(linkHash(key))).toMatchObject({ kind: "key", grantId: grant.id, expiresAt: null });
-    await usage(grant.id, Date.now() - 1000, { cost: 1.5, credentialId: codex });
+    await usage(grant.id, Date.now() - 1000, { cost: 1.5, credentialId: go });
 
     expect(await hostedLink.grant(key)).toMatchObject({
       id: grant.id,
@@ -610,7 +614,7 @@ describeWithDatabase("hosted Dari Link over the control plane's database", () =>
       endpoint: true,
       // Per plan and key, by id.
       spend: [
-        { credentialId: codex, spentUsd: 1.5, maxPercent: 80, usedPercent: 85, reached: true, resetsAt },
+        { credentialId: go, spentUsd: 1.5, maxPercent: 80, usedPercent: 85, reached: true, resetsAt },
         { credentialId: openai, spentUsd: 0, monthlyUsd: 50, reached: false },
       ].sort((a, b) => a.credentialId.localeCompare(b.credentialId)),
     });

@@ -112,47 +112,44 @@ describeWithDatabase("hosted subscriptions", () => {
   };
 
   const user = async () => (await seedOrganization(admin)).userId;
-  // Plans only: never spend a reset. Plan then reset: spend one for any wait.
-  const NO_RESET = { sources: ["plan" as const], resetMinHours: 24 };
-  const SPEND = { sources: ["plan" as const, "reset" as const], resetMinHours: 0 };
 
   test("a hold activates the next plan in connection order and only ever grows", async () => {
     reset();
     const userId = await user();
-    const first = await connect(userId, "anthropic_claude_code", { createdAt: "2026-01-01T00:00:00.000001Z" });
-    const second = await connect(userId, "anthropic_claude_code", { createdAt: "2026-01-01T00:00:00.000002Z" });
+    const first = await connect(userId, "vercel_token_pass", { createdAt: "2026-01-01T00:00:00.000001Z" });
+    const second = await connect(userId, "vercel_token_pass", { createdAt: "2026-01-01T00:00:00.000002Z" });
     const later = new Date(Date.now() + 5 * HOUR);
 
-    const hold = { userId, provider: "anthropic_claude_code" as const, reason: "limit", credentialId: first };
-    expect(await subscriptions.markUnavailable({ resetPolicy: NO_RESET, ...hold, until: later })).toBe(true);
+    const hold = { userId, provider: "vercel_token_pass" as const, reason: "limit", credentialId: first };
+    expect(await subscriptions.markUnavailable({ ...hold, until: later })).toBe(true);
     expect((await row(first)).unavailable_until).toEqual(later);
     expect((await row(first)).unavailable_reason).toBe("limit");
     expect((await row(second)).subscription_activated_at).not.toBeNull();
 
     // An earlier reset never shortens the hold.
-    await subscriptions.markUnavailable({ resetPolicy: NO_RESET, ...hold, until: new Date(Date.now() + HOUR), reason: "shorter" });
+    await subscriptions.markUnavailable({ ...hold, until: new Date(Date.now() + HOUR), reason: "shorter" });
     expect((await row(first)).unavailable_until).toEqual(later);
     expect((await row(first)).unavailable_reason).toBe("limit");
 
     // Without a credential id, the newest hold is extended, not the active plan.
     const longer = new Date(Date.now() + 9 * HOUR);
-    expect(await subscriptions.markUnavailable({ resetPolicy: NO_RESET, userId, provider: "anthropic_claude_code", reason: "again", until: longer })).toBe(true);
+    expect(await subscriptions.markUnavailable({ userId, provider: "vercel_token_pass", reason: "again", until: longer })).toBe(true);
     expect((await row(first)).unavailable_until).toEqual(longer);
     expect((await row(second)).unavailable_until).toBeNull();
 
     // The last plan held leaves none to serve; no reset is redeemable.
-    expect(await subscriptions.markUnavailable({ resetPolicy: NO_RESET, ...hold, credentialId: second, until: later })).toBe(false);
+    expect(await subscriptions.markUnavailable({ ...hold, credentialId: second, until: later })).toBe(false);
     expect(calls).toEqual([]);
 
     // An unknown subscription changes nothing.
-    expect(await subscriptions.markUnavailable({ resetPolicy: NO_RESET, ...hold, credentialId: "cred_missing", until: later })).toBe(false);
+    expect(await subscriptions.markUnavailable({ ...hold, credentialId: "cred_missing", until: later })).toBe(false);
   });
 
   test("a hold waits out a control-plane refresh holding the row's lock", async () => {
     reset();
     const userId = await user();
-    const first = await connect(userId, "anthropic_claude_code", { createdAt: "2026-01-01T00:00:01Z" });
-    await connect(userId, "anthropic_claude_code", { createdAt: "2026-01-01T00:00:02Z" });
+    const first = await connect(userId, "vercel_token_pass", { createdAt: "2026-01-01T00:00:01Z" });
+    await connect(userId, "vercel_token_pass", { createdAt: "2026-01-01T00:00:02Z" });
     const until = new Date(Date.now() + HOUR);
     let locked!: () => void;
     const lockTaken = new Promise<void>((resolve) => (locked = resolve));
@@ -162,8 +159,8 @@ describeWithDatabase("hosted subscriptions", () => {
       await Bun.sleep(1_500);
     });
     await lockTaken;
-    expect(await subscriptions.markUnavailable({ resetPolicy: NO_RESET,
-      userId, provider: "anthropic_claude_code", reason: "limit", credentialId: first, until,
+    expect(await subscriptions.markUnavailable({
+      userId, provider: "vercel_token_pass", reason: "limit", credentialId: first, until,
     })).toBe(true);
     await refresh;
     expect((await row(first)).unavailable_until).toEqual(until);
@@ -172,29 +169,29 @@ describeWithDatabase("hosted subscriptions", () => {
   test("a model hold leaves the plan serving its other models, and the next plan serves the model", async () => {
     reset();
     const userId = await user();
-    const first = await connect(userId, "anthropic_claude_code", { createdAt: "2026-01-01T00:00:01Z", token: "tok_first" });
-    await connect(userId, "anthropic_claude_code", { createdAt: "2026-01-01T00:00:02Z", token: "tok_second" });
+    const first = await connect(userId, "vercel_token_pass", { createdAt: "2026-01-01T00:00:01Z", token: "tok_first" });
+    await connect(userId, "vercel_token_pass", { createdAt: "2026-01-01T00:00:02Z", token: "tok_second" });
     const until = new Date("2099-01-01T00:00:00.123Z");
 
-    expect(await subscriptions.markUnavailable({ resetPolicy: NO_RESET,
-      userId, provider: "anthropic_claude_code", reason: "weekly", credentialId: first, until, model: "anthropic/claude-opus-4-7",
+    expect(await subscriptions.markUnavailable({
+      userId, provider: "vercel_token_pass", reason: "weekly", credentialId: first, until, model: "zai-org/GLM-5.3",
     })).toBe(true);
     expect((await row(first)).model_holds).toEqual({
-      "anthropic/claude-opus-4-7": { until: "2099-01-01T00:00:00.123000+00:00", reason: "weekly" },
+      "zai-org/GLM-5.3": { until: "2099-01-01T00:00:00.123000+00:00", reason: "weekly" },
     });
     expect((await row(first)).unavailable_until).toBeNull();
 
-    const next = (model: string) => subscriptions.next({ userId, provider: "anthropic_claude_code", model });
-    expect(await next("anthropic/claude-opus-4-7")).toMatchObject({ apiKey: "tok_second" });
-    expect(await next("anthropic/claude-sonnet-4-6")).toEqual({ credentialId: first, apiKey: "tok_first" });
+    const next = (model: string) => subscriptions.next({ userId, provider: "vercel_token_pass", model });
+    expect(await next("zai-org/GLM-5.3")).toMatchObject({ apiKey: "tok_second" });
+    expect(await next("moonshotai/Kimi-K3")).toEqual({ credentialId: first, apiKey: "tok_first" });
     expect((await row(first)).last_used_at).not.toBeNull();
   });
 
   test("a Link grant fails over only among the plans it was granted", async () => {
     reset();
     const { organizationId, userId } = await seedOrganization(admin);
-    const granted = await connect(userId, "openai_codex", { createdAt: "2026-01-01T00:00:01Z", token: "tok_granted" });
-    await connect(userId, "openai_codex", { createdAt: "2026-01-01T00:00:02Z", token: "tok_other" });
+    const granted = await connect(userId, "vercel_token_pass", { createdAt: "2026-01-01T00:00:01Z", token: "tok_granted" });
+    await connect(userId, "vercel_token_pass", { createdAt: "2026-01-01T00:00:02Z", token: "tok_other" });
     const appId = newId("lnk");
     await admin`INSERT INTO link_apps (id, name, redirect_uris) VALUES (${appId}, 'App', '[]'::jsonb)`;
     const grantId = newId("lgr");
@@ -202,14 +199,13 @@ describeWithDatabase("hosted subscriptions", () => {
       INSERT INTO link_grants (id, app_id, user_id, organization_id, credential_ids)
       VALUES (${grantId}, ${appId}, ${userId}, ${organizationId}, ${JSON.stringify([granted])}::jsonb)
     `;
-    const request = { userId, provider: "openai_codex" as const, model: "openai/gpt-5.5", linkGrantId: grantId };
+    const request = { userId, provider: "vercel_token_pass" as const, model: "zai-org/GLM-5.3", linkGrantId: grantId };
     expect(await subscriptions.next(request)).toEqual({ credentialId: granted, apiKey: "tok_granted" });
     expect(await subscriptions.next({ ...request, userId: await user() })).toBeUndefined();
 
-    // Codex's own report is read for the held plan; it adds nothing here.
-    reset({ "https://chatgpt.com/backend-api/wham/usage": [{ status: 500, body: {} }, { status: 500, body: {} }] });
-    expect(await subscriptions.markUnavailable({ resetPolicy: NO_RESET,
-      userId, provider: "openai_codex", reason: "limit", credentialId: granted,
+    reset();
+    expect(await subscriptions.markUnavailable({
+      userId, provider: "vercel_token_pass", reason: "limit", credentialId: granted,
       until: new Date(Date.now() + HOUR), linkGrantId: grantId,
     })).toBe(false);
     expect(await subscriptions.next(request)).toBeUndefined();
@@ -218,7 +214,7 @@ describeWithDatabase("hosted subscriptions", () => {
   test("usage keeps the windows a report leaves out, written as the control plane writes them", async () => {
     reset();
     const userId = await user();
-    const id = await connect(userId, "anthropic_claude_code", { createdAt: "2026-01-01T00:00:00Z" });
+    const id = await connect(userId, "vercel_token_pass", { createdAt: "2026-01-01T00:00:00Z" });
     const fiveHour = new Date("2099-01-01T05:00:00Z");
     const week = new Date("2099-01-07T00:00:00Z");
     const report = (windows: Array<{ modelFamily?: "fable"; minutes: number; utilization: number; resetsAt: Date }>) =>
@@ -239,152 +235,30 @@ describeWithDatabase("hosted subscriptions", () => {
     expect(metadata.usage_observed_at).toMatch(/\+00:00$/);
   });
 
-  test("an expiring token is refreshed once, re-encrypted, and its plan recorded", async () => {
+  test("an expiring token is refreshed once and re-encrypted", async () => {
     const userId = await user();
-    const id = await connect(userId, "anthropic_claude_code", {
+    const id = await connect(userId, "vercel_token_pass", {
       createdAt: "2026-01-01T00:00:00Z",
-      token: "tok_old",
+      token: "vck_old",
       expiresAt: new Date(Date.now() + 60_000),
     });
-    reset({
-      "https://platform.claude.com/v1/oauth/token": [
-        { body: { access_token: "tok_new", refresh_token: "rt_new", expires_in: 3600, account: { email_address: "a@example.test" } } },
-      ],
-      "https://api.anthropic.com/api/oauth/profile": [{ body: { organization: { organization_type: "claude_max" } } }],
-    });
+    // A Token Pass key is its own refresh: it is re-stamped without a provider call.
+    reset();
 
-    const request = { userId, provider: "anthropic_claude_code" as const, model: "anthropic/claude-sonnet-4-6" };
+    const request = { userId, provider: "vercel_token_pass" as const, model: "moonshotai/Kimi-K3" };
     const [first, second] = await Promise.all([subscriptions.next(request), subscriptions.next(request)]);
-    expect(first).toEqual({ credentialId: id, apiKey: "tok_new" });
-    expect(second).toEqual({ credentialId: id, apiKey: "tok_new" });
-    expect(calls.map((call) => call.url)).toEqual([
-      "https://platform.claude.com/v1/oauth/token",
-      "https://api.anthropic.com/api/oauth/profile",
-    ]);
-    expect(calls[0]!.body).toMatchObject({ grant_type: "refresh_token", refresh_token: "rt_tok_old" });
+    expect(first).toEqual({ credentialId: id, apiKey: "rt_vck_old" });
+    expect(second).toEqual({ credentialId: id, apiKey: "rt_vck_old" });
+    expect(calls).toEqual([]);
 
     const stored = await row(id);
     const plaintext = JSON.parse(await cipher.decrypt(stored.ciphertext, "test-kms://local"));
     expect(Object.keys(plaintext)).toEqual(["access_token", "account_id", "expires_at", "provider", "refresh_token", "version"]);
-    expect(plaintext).toMatchObject({ access_token: "tok_new", refresh_token: "rt_new", provider: "anthropic_claude_code", version: 1 });
-    expect(stored.value_fingerprint).toBe(new Bun.CryptoHasher("sha256").update("tok_new").digest("hex"));
-    expect(stored.safe_metadata).toMatchObject({ account_email: "a@example.test", plan: "Max" });
+    expect(plaintext).toMatchObject({ access_token: "rt_vck_old", refresh_token: "rt_vck_old", provider: "vercel_token_pass", version: 1 });
+    expect(plaintext.expires_at * 1000).toBeGreaterThan(Date.now() + 3600_000);
+    expect(stored.value_fingerprint).toBe(new Bun.CryptoHasher("sha256").update("rt_vck_old").digest("hex"));
 
-    // The refreshed token now serves without another provider call, under
-    // the account the refresh named.
-    reset();
-    expect(await subscriptions.next(request)).toEqual({ credentialId: id, apiKey: "tok_new", account: "a@example.test" });
-    expect(calls).toEqual([]);
-  });
-
-  test("Codex's report lengthens the hold, and a banked reset recovers a fully held pool", async () => {
-    const userId = await user();
-    const id = await connect(userId, "openai_codex", { createdAt: "2026-01-01T00:00:00Z", accountId: "acct_1" });
-    const weekly = Math.floor(Date.now() / 1000) + 5 * 24 * 3600;
-    const blocked = {
-      rate_limit: {
-        allowed: false,
-        limit_reached: true,
-        primary_window: { used_percent: 40, reset_at: weekly - 3600 },
-        secondary_window: { used_percent: 100, reset_at: weekly },
-      },
-      rate_limit_reset_credits: { available_count: 1 },
-    };
-    reset({
-      "https://chatgpt.com/backend-api/wham/usage": [{ body: blocked }],
-      "https://chatgpt.com/backend-api/wham/rate-limit-reset-credits": [{
-        body: { credits: [
-          { id: "late", reset_type: "codex_rate_limits", status: "available", expires_at: "2099-02-01" },
-          { id: "soon", reset_type: "codex_rate_limits", status: "available", expires_at: "2099-01-01" },
-        ] },
-      }],
-      "https://chatgpt.com/backend-api/wham/rate-limit-reset-credits/consume": [{ body: { code: "reset" } }],
-    });
-
-    expect(await subscriptions.markUnavailable({ resetPolicy: { ...SPEND, resetMinHours: 24 },
-      userId, provider: "openai_codex", reason: "limit", credentialId: id, until: new Date(Date.now() + HOUR),
-    })).toBe(true);
-    const consume = calls.find((call) => call.url.endsWith("/consume"));
-    expect(consume?.body).toMatchObject({ credit_id: "soon" });
-    expect((consume?.body as { redeem_request_id: string }).redeem_request_id).toMatch(/^[0-9a-f-]{8}-[0-9a-f]{4}-5/);
-    expect((await row(id)).unavailable_until).toBeNull();
-  });
-
-  test("Codex's report alone lengthens a hold when no reset may be spent", async () => {
-    const userId = await user();
-    const id = await connect(userId, "openai_codex", { createdAt: "2026-01-01T00:00:00Z", accountId: "acct_1" });
-    const weekly = Math.floor(Date.now() / 1000) + 5 * 24 * 3600;
-    reset({
-      "https://chatgpt.com/backend-api/wham/usage": [{
-        body: { rate_limit: { allowed: false, secondary_window: { used_percent: 100, reset_at: weekly } } },
-      }],
-    });
-    expect(await subscriptions.markUnavailable({ resetPolicy: NO_RESET,
-      userId, provider: "openai_codex", reason: "limit", credentialId: id, until: new Date(Date.now() + HOUR),
-    })).toBe(false);
-    expect((await row(id)).unavailable_until).toEqual(new Date(weekly * 1000));
-  });
-
-  test("a fully held Claude Code pool claims one banked reset on the plan out longest", async () => {
-    const userId = await user();
-    const soon = await connect(userId, "anthropic_claude_code", {
-      createdAt: "2026-01-01T00:00:01Z", until: new Date(Date.now() + HOUR),
-    });
-    const late = await connect(userId, "anthropic_claude_code", { createdAt: "2026-01-01T00:00:02Z" });
-    reset({
-      "https://api.anthropic.com/api/oauth/usage?cedar_ember=1&skip_spend=1": [{
-        body: { cedar_ember: { eligible: true, next_grant_id: "g1", grants: [{ id: "g1", usable_now: true, resets_left: 1 }] } },
-      }],
-      "https://api.anthropic.com/api/oauth/profile": [{ body: { organization: { uuid: "org-uuid" } } }],
-      "https://api.anthropic.com/api/organizations/org-uuid/reset_rate_limits": [{ body: { result: "reset" } }],
-    });
-
-    expect(await subscriptions.markUnavailable({ resetPolicy: SPEND,
-      userId, provider: "anthropic_claude_code", reason: "limit", credentialId: late, until: new Date(Date.now() + 5 * HOUR),
-    })).toBe(true);
-    expect(calls.at(-1)?.body).toMatchObject({ program: "cedar_ember", grant_id: "g1" });
-    expect((await row(late)).unavailable_until).toBeNull();
-    expect((await row(soon)).unavailable_until).not.toBeNull();
-  });
-
-  test("a reset is spent only when the model lists reset and the wait reaches the threshold", async () => {
-    const weekly = Math.floor(Date.now() / 1000) + 5 * 24 * 3600;
-    const codex = async (resetPolicy: { sources: Array<"plan" | "reset">; resetMinHours: number }) => {
-      const userId = await user();
-      const id = await connect(userId, "openai_codex", { createdAt: "2026-01-01T00:00:00Z", accountId: "acct_1" });
-      reset({
-        "https://chatgpt.com/backend-api/wham/usage": [{
-          body: { rate_limit: { allowed: false, secondary_window: { used_percent: 100, reset_at: weekly } },
-            rate_limit_reset_credits: { available_count: 1 } },
-        }],
-        "https://chatgpt.com/backend-api/wham/rate-limit-reset-credits": [{
-          body: { credits: [{ id: "c1", reset_type: "codex_rate_limits", status: "available", expires_at: "2099-01-01" }] },
-        }],
-        "https://chatgpt.com/backend-api/wham/rate-limit-reset-credits/consume": [{ body: { code: "reset" } }],
-      });
-      await subscriptions.markUnavailable({
-        resetPolicy, userId, provider: "openai_codex", reason: "limit", credentialId: id, until: new Date(Date.now() + HOUR),
-      });
-      return calls.some((call) => call.url.endsWith("/consume"));
-    };
-    // Five days out: spent at a 24 hour threshold, kept at 200 hours or without "reset".
-    expect(await codex({ sources: ["plan", "reset"], resetMinHours: 24 })).toBe(true);
-    expect(await codex({ sources: ["plan", "reset"], resetMinHours: 200 })).toBe(false);
-    expect(await codex({ sources: ["plan"], resetMinHours: 0 })).toBe(false);
-  });
-
-  test("a Claude Code pool keeps its reset when the model does not list reset", async () => {
-    const userId = await user();
-    const late = await connect(userId, "anthropic_claude_code", { createdAt: "2026-01-01T00:00:02Z" });
-    reset({
-      "https://api.anthropic.com/api/oauth/usage?cedar_ember=1&skip_spend=1": [{
-        body: { cedar_ember: { eligible: true, next_grant_id: "g1", grants: [{ id: "g1", usable_now: true, resets_left: 1 }] } },
-      }],
-    });
-    expect(await subscriptions.markUnavailable({
-      resetPolicy: NO_RESET, userId, provider: "anthropic_claude_code", reason: "limit", credentialId: late,
-      until: new Date(Date.now() + 48 * HOUR),
-    })).toBe(false);
-    expect(calls.some((call) => call.url.includes("reset_rate_limits"))).toBe(false);
+    // The refreshed key now serves as it is.
+    expect(await subscriptions.next(request)).toEqual({ credentialId: id, apiKey: "rt_vck_old" });
   });
 });

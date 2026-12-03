@@ -44,7 +44,9 @@ mock.module("@/components/onboarding/OnboardingPicker", () => picker);
 
 const { SubscriptionConnectDialog } = await import("../src/components/SubscriptionConnectDialog");
 
-function render(provider: "anthropic_claude_code" | "openai_codex") {
+function render(
+  provider: "anthropic_claude_code" | "openai_codex" | "xai_grok" | "meta_muse" | "opencode_go" | "vercel_token_pass",
+) {
   return renderToStaticMarkup(
     <SubscriptionConnectDialog
       organizationId="org_1"
@@ -57,20 +59,32 @@ function render(provider: "anthropic_claude_code" | "openai_codex") {
 }
 
 // What the dialog shows, without its markup.
-const shown = (markup: string) => markup.replace(/<[^>]+>/g, "");
+const shown = (markup: string) => markup.replace(/<[^>]+>/g, "").replaceAll("&#x27;", "'");
 
 const pressed = (markup: string) => markup.match(/aria-pressed="true"[^>]*>([^<]+)</)?.[1];
 
-test("a Claude Code plan connects Local by default, with the CLI", () => {
-  const markup = render("anthropic_claude_code");
-  expect(pressed(markup)).toBe("Local");
-  expect(shown(markup)).toContain("dari accounts subscription connect claude-code --on local");
-  expect(markup).not.toContain("Continue To Anthropic");
-});
+// Dari may not hold these plans: they connect only on the user's computer,
+// with no Cloud choice and no sign-in here.
+for (const [provider, cliName, vendor] of [
+  ["anthropic_claude_code", "claude-code", "Anthropic"],
+  ["openai_codex", "codex", "OpenAI"],
+  ["xai_grok", "grok", "xAI"],
+  ["meta_muse", "muse-code", "Meta"],
+  ["opencode_go", "opencode-go", "OpenCode"],
+] as const) {
+  test(`a ${provider} plan connects only on the user's computer, with the CLI`, () => {
+    const markup = render(provider);
+    expect(pressed(markup)).toBeUndefined();
+    expect(markup).not.toContain("Cloud");
+    expect(shown(markup)).toContain("plans connect on your computer");
+    expect(shown(markup)).toContain(`dari accounts subscription connect ${cliName} --on local`);
+    expect(markup).not.toContain(`Continue To ${vendor}`);
+  });
+}
 
-test("other plans connect to Cloud by default, signing in here", () => {
-  const markup = render("openai_codex");
+test("a Cloud plan connects to Cloud by default, signing in here", () => {
+  const markup = render("vercel_token_pass");
   expect(pressed(markup)).toBe("Cloud");
-  expect(markup).toContain("Continue To OpenAI");
+  expect(shown(markup)).toContain("Token Pass Key");
   expect(shown(markup)).not.toContain("dari accounts subscription connect");
 });

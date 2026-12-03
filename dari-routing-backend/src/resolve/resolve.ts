@@ -1,5 +1,6 @@
 import type { SQL } from "bun";
 import type { SubscriptionOAuthProvider } from "@mupt-ai/dari-gateway/providers/subscription_limits";
+import { isCloudPlanKind } from "@mupt-ai/dari-gateway/models/subscriptions";
 
 import { authenticateApiKey } from "../auth/api_keys";
 import type { CredentialCipher } from "../credentials/cipher";
@@ -34,10 +35,8 @@ import {
   AWS_AUTH_SCHEMES,
   AZURE_API_KEY_SCHEME,
   azureCredential,
-  CHATGPT_BACKEND_URL,
   credentialsForProviders,
   customProviderCredentialIds,
-  modelConfigForOauth,
   modelConfigsForCredentials,
   organizationProviderCredential,
   parseAwsAssumeRole,
@@ -101,7 +100,6 @@ export type ResolvePayload = {
   prefix_hashes?: string[];
   conversation_id?: string;
   include_public_eval_catalog?: boolean;
-  client_harness?: string;
 };
 
 /** What resolve answers: a status and its JSON body. */
@@ -114,19 +112,19 @@ export type ResolveDeps = {
   env: Record<string, string | undefined>;
 };
 
-// Plan providers, each with its subscription, in failover order.
-const SUBSCRIPTION_OAUTH_PROVIDERS: ReadonlyArray<[string, SubscriptionOAuthProvider]> = [
+// Plan providers, each with its subscription, in failover order: only Cloud
+// plans serve here, and every other plan only on the user's computer.
+const SUBSCRIPTION_OAUTH_PROVIDERS: ReadonlyArray<[string, SubscriptionOAuthProvider]> = ([
   ["anthropic", "anthropic_claude_code"],
   ["openai", "openai_codex"],
   ["xai", "xai_grok"],
   ["meta", "meta_muse"],
   ["opencode-go", "opencode_go"],
   ["vercel-token-pass", "vercel_token_pass"],
-] as ReadonlyArray<[string, SubscriptionOAuthProvider]>;
+] as ReadonlyArray<[string, SubscriptionOAuthProvider]>).filter(([, oauth]) => isCloudPlanKind(oauth));
 const OAUTH_BY_PROVIDER = new Map(SUBSCRIPTION_OAUTH_PROVIDERS);
 const PROVIDER_BY_OAUTH = new Map(SUBSCRIPTION_OAUTH_PROVIDERS.map(([provider, oauth]) => [oauth as string, provider]));
 const PLAN_PROVIDERS = SUBSCRIPTION_OAUTH_PROVIDERS.map(([provider]) => provider);
-const SUBSCRIPTION_CLIENT_HARNESSES = new Map([["anthropic", "claude_code"], ["meta", "muse_code"]]);
 
 type Candidate = [ExecutionConfig, StoredCredential | null];
 
@@ -190,7 +188,6 @@ async function resolvePrincipal(routerId: string, payload: ResolvePayload, deps:
   const common = {
     prefixHashes: payload.prefix_hashes ?? null,
     conversationId: payload.conversation_id ?? null,
-    clientHarness: payload.client_harness ?? null,
   };
   if (payload.api_key !== undefined) {
     const apiKey = payload.api_key;
@@ -303,7 +300,6 @@ function linkRoute(grant: LinkGrant): RouterRow {
 type Principal = {
   prefixHashes: string[] | null;
   conversationId: string | null;
-  clientHarness: string | null;
   apiKeyId: string | null;
   attributedUserId: string | null;
   credentialUserId: string | null;
@@ -321,7 +317,6 @@ async function resolvedRouter(
 ): Promise<Resolved> {
   const { db, cipher } = deps;
   const grant = principal.grant;
-  const codexBackendUrl = deps.env.CODEX_BACKEND_URL?.trim() || CHATGPT_BACKEND_URL;
 
   let credentials = grant !== null ? new Map<string, StoredCredential>() : await routerCredentials(deps, reads.bindings);
   const settings = reads.settings;
@@ -331,7 +326,8 @@ async function resolvedRouter(
   let grantedKeys: LinkPlanRow[] = [];
   if (grant !== null) {
     const plans = reads.linkPlans.filter((record) => grant.credential_ids.has(record.id));
-    granted = plans.filter((record) => record.credential_kind === "oauth");
+    // Only Cloud plans serve here; a grant's other plans serve nothing.
+    granted = plans.filter((record) => record.credential_kind === "oauth" && isCloudPlanKind(record.oauth_provider ?? ""));
     grantedKeys = plans.filter((record) => record.credential_kind !== "oauth");
     const planProviders = new Set(granted.map(subscriptionModelProvider));
     const served = new Set([...planProviders, ...grantedKeys.map((record) => record.provider ?? "")]);
@@ -366,11 +362,6 @@ async function resolvedRouter(
     routerModelExecutionConfigs(sql, enabledModels, { organizationId: router.organization_id, modelProviders })));
   let routableModels = enabledModels.filter((model) => model in modelConfigs);
   const sourcesFor = new Map(settings.map((row) => [row.model_id, row.sources]));
-  // A Claude or Muse Code subscription serves only its own client.
-  const servesClient = (planProvider: string): boolean => {
-    const required = SUBSCRIPTION_CLIENT_HARNESSES.get(planProvider);
-    return required === undefined || required === principal.clientHarness;
-  };
   const grantedKinds = new Set(granted.map((record) => record.oauth_provider));
   const grantedKeyProviders = new Set(grantedKeys.map((record) => record.provider ?? ""));
   const planOfferings = modelOfferingExecutionConfigs(routableModels, PLAN_PROVIDERS);
@@ -414,12 +405,11 @@ async function resolvedRouter(
     }
     modelSources.set(model, sources);
     const planOptions = [...offered].map(([planProvider, planConfig]) => ({
-      servesClient: servesClient(planProvider),
+      servesClient: true,
       candidate: async (): Promise<Candidate | null> => {
         const credential = await planFor(planProvider, model);
         if (credential === null) return null;
-        const oauth = new Map([[planProvider, OAUTH_BY_PROVIDER.get(planProvider)!]]);
-        return [modelConfigForOauth(planConfig, oauth, codexBackendUrl), credential];
+        return [planConfig, credential];
       },
     }));
     const modelCandidates = await candidatesFor(sources, planOptions, {
@@ -495,7 +485,7 @@ async function resolvedRouter(
   let active = credentialsForProviders(credentials, apiProviders);
   active = await referencedCredentials(deps, router.organization_id, active, new Set(customCredentials.keys()));
   const modelThinkingLevels = normalizeThinkingLevels(routableModels, modelConfigs, router.model_thinking_levels);
-  const apiModelConfigs = modelConfigsForCredentials(modelConfigs, active, codexBackendUrl);
+  const apiModelConfigs = modelConfigsForCredentials(modelConfigs, active);
   const executionCandidates = new Map(routableModels.map((model) => [
     model,
     candidates.get(model)!.map(([config, credential]): Candidate => [

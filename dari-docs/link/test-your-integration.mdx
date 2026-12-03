@@ -23,7 +23,7 @@ import { expect, test } from "bun:test";
 import { startStubGateway } from "@mupt-ai/dari-gateway/self_host/stub_gateway";
 
 test("a user connects, and your app calls a model", async () => {
-  const dari = await startStubGateway({ plans: ["openai_codex"] }); // one ChatGPT plan
+  const dari = await startStubGateway({ plans: ["vercel_token_pass"] }); // one Vercel Token Pass plan
   try {
     const app = "http://localhost:3000"; // your app, started with dari.app's settings
 
@@ -49,7 +49,7 @@ test("a user connects, and your app calls a model", async () => {
 
     // 5. Check what reached the provider.
     //    With `dari/routing` the router picks `call.model`, so check the plan.
-    expect(dari.calls.map((call) => call.kind)).toEqual(["openai_codex"]);
+    expect(dari.calls.map((call) => call.kind)).toEqual(["vercel_token_pass"]);
   } finally {
     await dari.stop(); // always stop, even when the test fails
   }
@@ -67,7 +67,7 @@ Usage is recorded just after the reply, so poll `GET /v1/link/usage/requests/<X-
 From any other runner, the stub prints one JSON line, then serves until stopped:
 
 ```bash
-npx dari-gateway-stub --plans openai_codex --port 8787 --redirect-uri http://localhost:3000/dari/callback
+npx dari-gateway-stub --plans vercel_token_pass --port 8787 --redirect-uri http://localhost:3000/dari/callback
 ```
 
 ```json startup line
@@ -101,7 +101,7 @@ Control endpoints on `controlUrl`, JSON in and out:
 | Endpoint | Does |
 | --- | --- |
 | `POST /approve` | Drives the approval page with `{"url": <authorize URL>}`, such as `<baseUrl>/v1/link/authorize?link_token=…&response_mode=web_message`. Answers `{"message": {code, state}, "target_origin"}`. |
-| `POST /connect` | Approves for you, as `connect()` does. Answers `{"code", "code_verifier", "state"}`. Takes optional `credential_ids`, `deny`, `clients`, `plans`, `key_providers`, `allow_pooling`, `grant_id`. |
+| `POST /connect` | Approves for you, as `connect()` does. Answers `{"code", "code_verifier", "state"}`. Takes optional `credential_ids`, `deny`, `plans`, `key_providers`, `allow_pooling`, `grant_id`. |
 | `GET /served` | Every provider call so far: `{"calls": [...]}`. |
 | `GET /messages` | Every `/approve` answer so far. |
 | `POST /state` | Sets the error state, as `setState()` does. |
@@ -110,9 +110,9 @@ Control endpoints on `controlUrl`, JSON in and out:
 
 | Flag | Does |
 | --- | --- |
-| `--plans` | `openai_codex` (ChatGPT), `anthropic_claude_code` (Claude). Default: one ChatGPT plan. |
+| `--plans` | `vercel_token_pass` (Vercel Token Pass). Default: one Vercel Token Pass plan. |
 | `--keys` | API keys for the same user: `anthropic`, `openai`, `openrouter`. Default: none. |
-| `--models` | Default router models, canonical ids such as `openai/gpt-5.6-sol`. |
+| `--models` | Default router models, canonical ids such as `zai-org/GLM-5.3`. |
 | `--key` | The gateway key. Default: `k`. |
 | `--port` | Gateway port. `0` or omitted picks a free port; `baseUrl` shows it. `controlUrl` always takes a free port of its own. |
 | `--redirect-uri` | The redirect URI `app` is registered with. Default: `https://app.test/dari/callback`. |
@@ -124,20 +124,12 @@ An unknown plan or key, or a non-numeric port, makes the stub exit with a messag
 
 Node `startStubGateway` takes the same settings in camelCase: `plans`, `keys`, `models` (a non-catalog name fails the start), `redirectUri`, `gatewayKey`, `port`, `allowHttpRedirectHosts`, and `owner` (`"gateway"` connects plans as the gateway owner's; default `"link_user"`). `upstream` is a Node-only function that answers each provider call. It takes a `StubUpstreamCall` (`kind`, `provider`, `path`, `model`, `effort`, `thinking`, `headers`) and returns a `Response` in that provider's own format. Each start uses a fresh database.
 
-A Claude plan serves only Claude Code, so name the agent:
-
-```ts Node (Bun test)
-const claude = await startStubGateway({ plans: ["anthropic_claude_code"] });
-await claude.connect({ clients: ["claude_code"] }); // Claude Code only
-```
-
 ## Test Approvals
 
 | Call | The user |
 | --- | --- |
 | `dari.connect()` | Shares what the page ticks: every plan, one per provider unless `allowPooling`; returns `{code, codeVerifier, state}` |
 | `dari.connect({ credentialIds: [dari.planIds[0]] })` | Shares only that plan |
-| `dari.connect({ clients: ["claude_code"] })` | Offers Claude plans to a Claude Code app |
 | `dari.connect({ grantId })` | Changes an existing connection |
 | `dari.connect({ deny: true })` | Denies. Rejects with `LinkError`, `code` `access_denied` |
 | `dari.approve(url, { credentialIds?, deny? })` | Drives the approval page at `url`: `<baseUrl>/v1/link/authorize?link_token=…&response_mode=web_message`. Returns `{message, targetOrigin}`; `message.code` is the code |

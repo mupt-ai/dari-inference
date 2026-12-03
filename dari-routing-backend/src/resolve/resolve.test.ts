@@ -366,55 +366,55 @@ describeWithDatabase("resolve composed from Postgres", () => {
     expect(ok(await resolve(meta, { api_key: key })).enabled_models).toEqual([GPT]);
   });
 
-  test("sources: in order, a client-limited plan is skipped, a held model moves plans, all held fails", async () => {
+  test("sources: in order, a held model moves plans, all held fails, and only Cloud plans serve", async () => {
     const { organizationId, userId } = await seedOrganization(admin);
     const key = await apiKey(organizationId, userId, { createdFor: userId });
     const routerId = await router(organizationId, userId, {
-      models: [[GPT, "openai", { sources: ["plan"] }], [OPUS, "anthropic", { sources: ["plan", "managed"] }],
+      models: [[KIMI, "vercel-token-pass", { sources: ["plan"] }], [OPUS, "anthropic", { sources: ["plan", "managed"] }],
         [SONNET, "anthropic", { sources: ["plan"] }]],
     });
-    const codex = await subscription(userId, "openai_codex", {
-      modelHolds: { [GPT]: { until: new Date(Date.now() + 3600_000).toISOString(), reason: "limit" } },
+    const go = await subscription(userId, "vercel_token_pass", {
+      modelHolds: { [KIMI]: { until: new Date(Date.now() + 3600_000).toISOString(), reason: "limit" } },
     });
-    const codex2 = await subscription(userId, "openai_codex", { label: "Work" });
+    const go2 = await subscription(userId, "vercel_token_pass", { label: "Work" });
+    // Plans Dari may no longer hold serve nothing here, whatever the client.
     await subscription(userId, "anthropic_claude_code");
+    await subscription(userId, "openai_codex");
+    await subscription(userId, "opencode_go");
 
-    // Not Claude Code: Opus goes to Dari's key, Sonnet (plan only) is dropped.
+    // Opus goes to Dari's key, Sonnet (plan only) is dropped.
     const body = ok(await resolve(routerId, { api_key: key }));
     // Named, so Activity says which plan served.
-    expect(body.provider_credentials[GPT]).toMatchObject({ subscription: "openai_codex", credentialId: codex2, account: "Work" });
-    expect(body.model_configs[GPT].provider).toBe("openai-codex");
+    expect(body.provider_credentials[KIMI]).toMatchObject({ subscription: "vercel_token_pass", credentialId: go2, account: "Work" });
+    expect(body.model_configs[KIMI].provider).toBe("vercel-token-pass");
     expect(body.provider_credentials[OPUS]).toEqual({ apiKey: MANAGED.anthropic, managed: true });
-    expect(body.enabled_models).toEqual([GPT, OPUS]);
-    expect(body.model_sources).toEqual({ [GPT]: ["plan"], [OPUS]: ["plan", "managed"] });
+    expect(body.model_fallbacks[OPUS]).toBeUndefined();
+    expect(body.enabled_models).toEqual([KIMI, OPUS]);
+    expect(body.model_sources).toEqual({ [KIMI]: ["plan"], [OPUS]: ["plan", "managed"] });
     expect(body.reset_min_hours).toBe(24);
-    const claude = ok(await resolve(routerId, { api_key: key, client_harness: "claude_code" }));
-    expect(claude.provider_credentials[OPUS]).toMatchObject({ subscription: "anthropic_claude_code" });
-    expect(claude.model_fallbacks[OPUS]).toEqual([expect.objectContaining({ managed: true })]);
-    expect(claude.managed_keys).toEqual({ anthropic: MANAGED.anthropic });
-    expect(codex).toBeString();
+    expect(go).toBeString();
 
-    // Managed first: the plan is only a fallback.
+    // Managed first: a plan would only be a fallback, and no Claude plan is one.
     const apiFirstId = await router(organizationId, userId, {
       models: [[OPUS, "anthropic", { sources: ["managed", "plan"] }]],
       columns: { reset_min_hours: 6 },
     });
-    const apiFirst = ok(await resolve(apiFirstId, { api_key: key, client_harness: "claude_code" }));
+    const apiFirst = ok(await resolve(apiFirstId, { api_key: key }));
     expect(apiFirst.reset_min_hours).toBe(6);
     expect(apiFirst.provider_credentials[OPUS]).toEqual({ apiKey: MANAGED.anthropic, managed: true });
-    expect(apiFirst.model_fallbacks[OPUS]).toEqual([expect.objectContaining({ subscription: "anthropic_claude_code" })]);
+    expect(apiFirst.model_fallbacks[OPUS]).toBeUndefined();
 
-    // "key" without a saved key, or "managed" without a Dari key, is skipped, not an error.
+    // "key" without a saved key is skipped, not an error, and a ChatGPT plan serves nothing.
     const noApi = await router(organizationId, userId, {
-      models: [[GPT, "openai", { sources: ["key", "plan"] }], [OPUS, "anthropic", { sources: ["key"] }],
-        [KIMI, "opencode-go", { sources: ["managed"] }]],
+      models: [[KIMI, "vercel-token-pass", { sources: ["key", "plan"] }], [OPUS, "anthropic", { sources: ["key"] }],
+        [GPT, "openai", { sources: ["plan"] }]],
     });
-    await binding(noApi, "openai", "subscription");
+    await binding(noApi, "vercel-token-pass", "subscription");
     await binding(noApi, "anthropic", "subscription");
-    await binding(noApi, "opencode-go", "managed");
-    expect(ok(await resolve(noApi, { api_key: key })).enabled_models).toEqual([GPT]);
+    await binding(noApi, "openai", "subscription");
+    expect(ok(await resolve(noApi, { api_key: key })).enabled_models).toEqual([KIMI]);
 
-    const held = await router(organizationId, userId, { models: [[GPT, "openai", { sources: ["plan"] }]] });
+    const held = await router(organizationId, userId, { models: [[KIMI, "vercel-token-pass", { sources: ["plan"] }]] });
     await admin`UPDATE organization_credentials SET unavailable_until = now() + interval '1 hour' WHERE owner_user_id = ${userId}`;
     expect(await resolve(held, { api_key: key })).toMatchObject({
       status: 424,
@@ -422,35 +422,38 @@ describeWithDatabase("resolve composed from Postgres", () => {
     });
   });
 
-  test("a Link grant: only its plans and keys, its pins, its ZDR, and what it cannot serve", async () => {
+  test("a Link grant: only its Cloud plans and keys, its pins, its ZDR, and what it cannot serve", async () => {
     const { organizationId, userId } = await seedOrganization(admin);
-    const codex = await subscription(userId, "openai_codex");
+    const go = await subscription(userId, "vercel_token_pass");
     const fireworksKey = await userKey(userId, "fireworks", "fw-user");
-    await subscription(userId, "anthropic_claude_code");
-    const grantId = await linkGrant(organizationId, userId, [codex, fireworksKey]);
+    // Granted before Link stopped offering it: it serves nothing.
+    const claude = await subscription(userId, "anthropic_claude_code");
+    const openCode = await subscription(userId, "opencode_go");
+    const grantId = await linkGrant(organizationId, userId, [go, fireworksKey, claude, openCode]);
     const body = ok(await resolve("default", {
       link_grant: { id: grantId, pins: null, tags: { team: "a" }, credential_ids: null },
     }));
     expect(body.link_grant_id).toBe(grantId);
-    expect(body.model_sources[GPT]).toEqual(["plan", "key"]);
+    expect(body.model_sources[KIMI]).toEqual(["plan", "key"]);
     expect(body.zdr).toBe(true);
-    expect(body.enabled_models).toContain(GPT);
     expect(body.enabled_models).toContain(KIMI);
     expect(body.enabled_models).not.toContain(OPUS);
+    expect(body.provider_credentials[KIMI]).toMatchObject({ subscription: "vercel_token_pass", credentialId: go });
+    expect(body.link_granted).toEqual([{ kind: "vercel_token_pass", unavailable_until: null }]);
     expect(body.link_key_credential_ids).toEqual({ fireworks: fireworksKey });
     expect(body.provider_keys).toEqual({ fireworks: "fw-user" });
     expect(body.link_tags).toEqual({ team: "a" });
 
     const pinned = ok(await resolve("default", {
-      link_grant: { id: grantId, pins: [{ model: GPT, thinking: "high" }], tags: null, credential_ids: [codex] },
+      link_grant: { id: grantId, pins: [{ model: KIMI, thinking: "high" }], tags: null, credential_ids: [go] },
     }));
-    expect(pinned.enabled_models).toEqual([GPT]);
-    expect(pinned.link_pins).toEqual([{ model: GPT, thinking: "high" }]);
+    expect(pinned.enabled_models).toEqual([KIMI]);
+    expect(pinned.link_pins).toEqual([{ model: KIMI, thinking: "high" }]);
 
     expect((await resolve("rtr_other", { link_grant: { id: grantId, pins: null, tags: null, credential_ids: null } })).status).toBe(401);
-    await admin`UPDATE organization_credentials SET unavailable_until = now() + interval '1 hour' WHERE id = ${codex}`;
-    const unserved = await resolve("default", { link_grant: { id: grantId, pins: null, tags: null, credential_ids: [codex] } });
-    expect(unserved).toMatchObject({ status: 424, body: { detail: { code: "link_grant_unserved", link_unserved: ["openai"] } } });
+    await admin`UPDATE organization_credentials SET unavailable_until = now() + interval '1 hour' WHERE id = ${go}`;
+    const unserved = await resolve("default", { link_grant: { id: grantId, pins: null, tags: null, credential_ids: [go] } });
+    expect(unserved).toMatchObject({ status: 424, body: { detail: { code: "link_grant_unserved", link_unserved: ["vercel-token-pass"] } } });
     await admin`UPDATE link_grants SET revoked_at = now() WHERE id = ${grantId}`;
     expect((await resolve("default", { link_grant: { id: grantId, pins: null, tags: null, credential_ids: null } })).status).toBe(401);
   });

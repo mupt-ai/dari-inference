@@ -346,7 +346,8 @@ test("Claude Code reuses its lease when the declared tools change", async () => 
 
 test("Anthropic Messages endpoint accepts the legacy Claude Code beta marker without a session", async () => {
   routeToClaude((body) => {
-    expect(body.client_harness).toBe("claude_code");
+    // Hosted resolve serves no plan limited to one client, so it is never told the client.
+    expect(body).not.toHaveProperty("client_harness");
   });
 
   const response = await postAnthropic(
@@ -822,7 +823,8 @@ test("Claude Code user structured output remains a genuine user request", async 
 
 test("Claude Code session headers identify tool continuations without the legacy beta marker", async () => {
   routeToClaude((body) => {
-    expect(body.client_harness).toBe("claude_code");
+    // Hosted resolve serves no plan limited to one client, so it is never told the client.
+    expect(body).not.toHaveProperty("client_harness");
   });
   const sessionId = "33333333-4444-4555-8666-777777777777";
   const response = await postAnthropic(

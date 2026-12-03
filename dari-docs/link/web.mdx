@@ -26,11 +26,10 @@ const { linkToken } = await createLinkToken({
 
 | Option | Meaning |
 | --- | --- |
-| `plans` | `"supported"` for ChatGPT, Grok, OpenCode Go, Vercel Token Pass and every API key, or plan kinds such as `["openai_codex", "api_key"]`. Default: all. See [What Users Can Connect](/link/what-users-can-connect). |
+| `plans` | Plan kinds such as `["vercel_token_pass", "api_key"]`, or `"supported"` for every plan and API key Link offers. Default: all. See [What Users Can Connect](/link/what-users-can-connect). |
 | `keyProviders` | API key providers, such as `["openai", "openrouter"]`. Default: all. |
-| `clients` | Coding agents your app runs, such as `["claude_code"]`. Claude and Muse plans need this. |
-| `purposes` | Text shown beside the plans: `{ any_app, claude_code, muse_code }`. |
-| `allowPooling` | `true` lets the user share several accounts of one provider, such as two ChatGPT plans, which Dari pools. Default: one per provider. |
+| `purposes` | Text shown beside the plans: `{ any_app }`. |
+| `allowPooling` | `true` lets the user share several accounts of one provider, such as two Vercel Token Pass plans, which Dari pools. Default: one per provider. |
 | `grantId` | An existing connection, to let the user change it ([update mode](/link/manage-connections#update-mode)). |
 
 ## DariLink.open()

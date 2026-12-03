@@ -43,6 +43,7 @@ from .credentials import (
     CredentialAuthScheme,
     CredentialKind,
     CredentialScope,
+    CLOUD_SUBSCRIPTION_PROVIDERS,
     CreateProviderCredentialRequest,
     OrganizationCredentialSummary,
     SubscriptionOAuthAuthorization,
@@ -67,9 +68,6 @@ from .credentials_api import (
     OrganizationCredentialsResponseBody,
     ProviderCredentialBody,
     RenameSubscriptionPayload,
-    SubscriptionResetBody,
-    SubscriptionResetsResponseBody,
-    UseSubscriptionResetResponseBody,
     StartSubscriptionOAuthPayload,
     StartSubscriptionOAuthResponseBody,
     UpdateProviderCredentialPayload,
@@ -192,6 +190,7 @@ from .organizations_api import (
 )
 
 __all__ = [
+    "CLOUD_SUBSCRIPTION_PROVIDERS",
     "AdminCreditGrantResponseBody",
     "ExperimentalRouterResponseBody",
     "ExperimentalRoutersResponseBody",
@@ -251,9 +250,6 @@ __all__ = [
     "OrganizationCredentialsResponseBody",
     "ProviderCredentialBody",
     "RenameSubscriptionPayload",
-    "SubscriptionResetBody",
-    "SubscriptionResetsResponseBody",
-    "UseSubscriptionResetResponseBody",
     "StartSubscriptionOAuthPayload",
     "StartSubscriptionOAuthResponseBody",
     "SubscriptionOAuthCredential",

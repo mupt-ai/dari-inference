@@ -122,12 +122,6 @@ class Settings(BaseSettings):
         default="kms",
         validation_alias="CREDENTIALS_CIPHER_BACKEND",
     )
-    # Overridable so local end-to-end runs can point ChatGPT subscriptions at
-    # a fake upstream.
-    codex_backend_url: str = Field(
-        default="https://chatgpt.com/backend-api",
-        validation_alias="CODEX_BACKEND_URL",
-    )
     credentials_kms_key_name: str | None = Field(
         default=None,
         validation_alias="CREDENTIALS_KMS_KEY_NAME",

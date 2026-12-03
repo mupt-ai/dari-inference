@@ -186,44 +186,18 @@ test("assigns coding agents from the router cards", async ({ page, request }) =>
   await expect(routerAgents.getByRole("listitem").filter({ hasText: "Codex" })).toHaveCount(0);
 });
 
-test("OpenAI subscription uses a device code without a localhost callback", async ({ page, request }) => {
-  const session = await createSession(request, "codex-device-code");
+test("ChatGPT subscription connects only on the user's computer", async ({ page, request }) => {
+  const session = await createSession(request, "codex-local-only");
   await bootstrapUser(request, session.access_token);
   await signIn(page, session);
-  await page.route("**/credentials/oauth/sessions", (route) => route.fulfill({
-    json: {
-      provider: "openai_codex",
-      session_token: "test-session",
-      authorization_url: "https://auth.openai.com/codex/device",
-      user_code: "ABCD-EFGH",
-      expires_at: new Date(Date.now() + 900_000).toISOString(),
-    },
-  }));
-  let checks = 0;
-  await page.route("**/credentials/oauth/sessions/complete", async (route) => {
-    expect(route.request().postDataJSON()).toEqual({ session_token: "test-session", authorization_response: "" });
-    checks++;
-    await route.fulfill({ status: 400, json: { detail: "OpenAI approval is still pending. Enter the code at OpenAI, finish approval, then try again." } });
-  });
-  // Keep the test offline; opening OpenAI itself requires real user authorization.
-  await page.addInitScript(() => { window.open = (() => ({ location: { href: "" }, close() {} })) as unknown as typeof window.open; });
   await page.goto("/credentials");
   await expect(page.getByRole("region", { name: "Codex Subscriptions" })).toContainText("Not Connected");
   await page.screenshot({ path: "browser-test-results/personal-subscriptions-empty.png" });
   await page.getByRole("button", { name: "Add Codex Subscription", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Add Codex Subscription" });
-  await dialog.getByRole("textbox", { name: /Name/ }).fill("Work Plus");
+  await expect(dialog).toContainText("dari accounts subscription connect codex --on local");
+  await expect(dialog.getByRole("button", { name: "Continue To OpenAI" })).toHaveCount(0);
   await page.screenshot({ path: "browser-test-results/add-subscription.png" });
-  await expect(dialog).not.toContainText("localhost");
-  await dialog.getByRole("button", { name: "Continue To OpenAI" }).click();
-  await expect(dialog).toContainText("ABCD-EFGH");
-  await expect(dialog.getByRole("textbox")).toHaveCount(0);
-  await expect(dialog.getByRole("link", { name: "Continue To OpenAI" })).toHaveAttribute("href", "https://auth.openai.com/codex/device");
-  await page.screenshot({ path: "browser-test-results/codex-device-code.png" });
-  await dialog.getByRole("button", { name: "Connect Subscription" }).click();
-  await expect(dialog.getByRole("alert")).toContainText("still pending");
-  await dialog.getByRole("button", { name: "Connect Subscription" }).click();
-  await expect.poll(() => checks).toBe(2);
   await dialog.getByRole("button", { name: "Close Subscription Dialog" }).click();
   await expect(dialog).not.toBeVisible();
 });
@@ -335,22 +309,12 @@ test("creates a personal endpoint with a quota share per plan and a monthly limi
   await signIn(page, session);
   const plans = [
     {
-      id: "cred_codex",
-      kind: "openai_codex",
-      title: "ChatGPT",
-      plan: "ChatGPT Plus/Pro",
+      id: "cred_go",
+      kind: "vercel_token_pass",
+      title: "Vercel Token Pass",
+      plan: "Vercel Token Pass",
       label: "plus@example.test",
       account_email: "plus@example.test",
-      serves: "any_app",
-    },
-    {
-      id: "cred_claude",
-      kind: "anthropic_claude_code",
-      title: "Claude",
-      plan: "Claude Pro/Max",
-      label: "max@example.test",
-      account_email: "max@example.test",
-      serves: "claude_code_only",
     },
     {
       id: "cred_openai",
@@ -360,7 +324,6 @@ test("creates a personal endpoint with a quota share per plan and a monthly limi
       plan: "OpenAI API Key",
       label: "Key ending 4f2a",
       account_email: null,
-      serves: "any_app",
     },
   ];
   const grant = {
@@ -368,12 +331,12 @@ test("creates a personal endpoint with a quota share per plan and a monthly limi
     client_id: "lnk_personal",
     app_name: "Cursor",
     endpoint: true,
-    credential_ids: ["cred_codex", "cred_openai"],
+    credential_ids: ["cred_go", "cred_openai"],
     created_at: "2026-11-20T00:00:00Z",
     budget: [],
-    limits: [{ credential_id: "cred_codex", max_percent: 70 }, { credential_id: "cred_openai", monthly_usd: 50 }],
+    limits: [{ credential_id: "cred_go", max_percent: 70 }, { credential_id: "cred_openai", monthly_usd: 50 }],
     spend: [
-      { credential_id: "cred_codex", spent_usd: 12.4, requests: 31, tokens: 1_240_000, monthly_usd: null, max_percent: 70, used_percent: 42, reached: false, resets_at: null },
+      { credential_id: "cred_go", spent_usd: 12.4, requests: 31, tokens: 1_240_000, monthly_usd: null, max_percent: 70, used_percent: 42, reached: false, resets_at: null },
       { credential_id: "cred_openai", spent_usd: 12.4, requests: 0, tokens: 0, monthly_usd: 50, max_percent: null, used_percent: null, reached: false, resets_at: null },
     ],
   };
@@ -393,8 +356,8 @@ test("creates a personal endpoint with a quota share per plan and a monthly limi
 
   await page.getByRole("button", { name: "Create Endpoint" }).click();
   const dialog = page.getByRole("dialog", { name: "Create Endpoint" });
-  // A plan limited to one client says so.
-  await expect(dialog).toContainText("Claude Pro/Max · Claude Code Only");
+  // Each plan shows what it is.
+  await expect(dialog).toContainText("Vercel Token Pass");
   await dialog.getByRole("textbox").first().fill("Cursor");
   await dialog.getByRole("checkbox", { name: /plus@example\.test/ }).check();
   await dialog.getByRole("textbox", { name: "plus@example.test Most Of Plan" }).fill("70");
@@ -409,8 +372,8 @@ test("creates a personal endpoint with a quota share per plan and a monthly limi
   await expect(dialog).not.toBeVisible();
   expect(created).toEqual({
     name: "Cursor",
-    credential_ids: ["cred_codex", "cred_openai"],
-    limits: [{ credential_id: "cred_codex", max_percent: 70 }, { credential_id: "cred_openai", monthly_usd: 50 }],
+    credential_ids: ["cred_go", "cred_openai"],
+    limits: [{ credential_id: "cred_go", max_percent: 70 }, { credential_id: "cred_openai", monthly_usd: 50 }],
   });
   const card = page.getByRole("region", { name: "Cursor" });
   await expect(card).toContainText("42% Used · Stops At 70%");

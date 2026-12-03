@@ -270,9 +270,11 @@ function SubscriptionRow({
     renews_at: renewsAt,
     workspace_name: workspaceName,
   } = credential.safe_metadata;
-  const billingUrl = credential.oauth_provider
-    ? subscriptionProvider(credential.oauth_provider).billingUrl
+  const config = credential.oauth_provider
+    ? subscriptionProvider(credential.oauth_provider)
     : undefined;
+  const billingUrl = config?.billingUrl;
+  const removed = credential.cloud_removed === true;
   const details = [
     accountEmail && accountEmail !== displayName ? accountEmail : null,
     renewsAt && Date.parse(renewsAt) > Date.now()
@@ -312,6 +314,11 @@ function SubscriptionRow({
             <span className="truncate text-sm font-medium text-foreground">
               {displayName}
             </span>
+            {removed ? (
+              <span className="rounded-sm border border-destructive/50 px-1.5 py-px text-xs text-destructive">
+                Removed
+              </span>
+            ) : null}
             {plan || workspaceName ? (
               <span
                 className="max-w-56 truncate rounded-sm border border-border px-1.5 py-px text-xs text-faint"
@@ -326,6 +333,16 @@ function SubscriptionRow({
           <p className="mt-1 truncate text-xs text-muted-foreground">
             {details.join(" · ")}
           </p>
+          {removed && config ? (
+            <p className="mt-2 text-xs leading-5 text-muted-foreground">
+              {config.vendor}'s terms don't allow Dari to store your sign-in, so
+              this plan no longer serves requests and will be deleted. Connect
+              it on your computer instead:{" "}
+              <code className="font-mono text-foreground">
+                dari accounts subscription connect {config.cliName} --on local
+              </code>
+            </p>
+          ) : null}
         </div>
 
         {/* Non-modal so a dialog opened from an item keeps pointer events. */}
@@ -364,11 +381,13 @@ function SubscriptionRow({
                 </a>
               </DropdownMenuItem>
             ) : null}
-            <DropdownMenuItem onSelect={() => onReconnect(displayName)}>
-              <RefreshCw className="size-3.5" aria-hidden="true" />
-              Reconnect
-            </DropdownMenuItem>
-            {heldUntil || modelHolds.length > 0 ? (
+            {removed ? null : (
+              <DropdownMenuItem onSelect={() => onReconnect(displayName)}>
+                <RefreshCw className="size-3.5" aria-hidden="true" />
+                Reconnect
+              </DropdownMenuItem>
+            )}
+            {!removed && (heldUntil || modelHolds.length > 0) ? (
               <DropdownMenuItem
                 onSelect={() =>
                   update(

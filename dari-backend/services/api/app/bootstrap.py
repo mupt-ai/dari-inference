@@ -27,27 +27,17 @@ from agent_host.application import (
 from agent_host.application.link import RoutingLinkApps
 from agent_host.db import build_async_engine, build_async_session_factory, metadata
 from agent_host.execution import (
-    SubscriptionResets,
     SubscriptionUsageReader,
     GcsObjectStore,
     GoogleKmsCredentialCipher,
     FileSystemObjectStore,
     InMemoryObjectStore,
     InsecureTestCredentialCipher,
-    HttpClaudeResetClient,
-    HttpCodexUsageClient,
     ManagedKeyConfig,
     OrganizationCredentialResolver,
     SubscriptionOAuthClient,
 )
-from agent_host.execution.oauth_connections import (
-    AnthropicClaudeCodeOAuthConnection,
-    MetaMuseOAuthConnection,
-    OpenAIOAuthConnection,
-    OpenCodeGoConnection,
-    VercelTokenPassConnection,
-    XaiGrokOAuthConnection,
-)
+from agent_host.execution.oauth_connections import VercelTokenPassConnection
 from app.auth import SupabaseJwtVerifier
 from app.invitation_emails import build_organization_invitation_email_sender
 from app.settings import Settings
@@ -64,7 +54,6 @@ class ApiDependencies:
     organization_credential_oauth_service: OrganizationCredentialOAuthService
     link_apps: RoutingLinkApps
     subscription_usage_reader: SubscriptionUsageReader
-    subscription_resets: SubscriptionResets
     model_router_service: ModelRouterService
     routing_request_log_service: RoutingRequestLogService | None
     eval_service: EvalService
@@ -79,16 +68,8 @@ async def build_api_dependencies(settings: Settings) -> ApiDependencies:
     session_factory = build_async_session_factory(engine)
     object_store = build_object_store(settings)
     credential_cipher = build_credential_cipher(settings)
-    subscription_oauth_client = SubscriptionOAuthClient(
-        (
-            OpenAIOAuthConnection(),
-            AnthropicClaudeCodeOAuthConnection(),
-            MetaMuseOAuthConnection(),
-            OpenCodeGoConnection(),
-            XaiGrokOAuthConnection(),
-            VercelTokenPassConnection(),
-        )
-    )
+    # Only Cloud plans (CLOUD_SUBSCRIPTION_PROVIDERS) connect or refresh here.
+    subscription_oauth_client = SubscriptionOAuthClient((VercelTokenPassConnection(),))
     routing = RoutingInternalClient(
         routing_url=settings.routing_url,
         internal_token=settings.routing_internal_token,
@@ -113,9 +94,6 @@ async def build_api_dependencies(settings: Settings) -> ApiDependencies:
     organization_service = OrganizationService(
         invitation_email_sender=build_organization_invitation_email_sender(settings),
     )
-
-    codex_client = HttpCodexUsageClient(settings.codex_backend_url)
-    claude_client = HttpClaudeResetClient()
     return ApiDependencies(
         engine=engine,
         session_factory=session_factory,
@@ -135,16 +113,6 @@ async def build_api_dependencies(settings: Settings) -> ApiDependencies:
             session_factory=session_factory,
             resolver=organization_credential_resolver,
             credential_service=organization_credential_service,
-            codex_usage_reader=codex_client.subscription_usage,
-            claude_usage_reader=lambda token, _account_id: (
-                claude_client.subscription_usage(token)
-            ),
-        ),
-        subscription_resets=SubscriptionResets(
-            resolver=organization_credential_resolver,
-            credential_service=organization_credential_service,
-            codex_client=codex_client,
-            claude_client=claude_client,
         ),
         model_router_service=ModelRouterService(
             cipher=credential_cipher,
@@ -187,7 +155,6 @@ def apply_app_state(
         dependencies.organization_credential_oauth_service
     )
     app.state.subscription_usage_reader = dependencies.subscription_usage_reader
-    app.state.subscription_resets = dependencies.subscription_resets
     app.state.model_router_service = dependencies.model_router_service
     app.state.routing_request_log_service = dependencies.routing_request_log_service
     app.state.eval_service = dependencies.eval_service

@@ -63,13 +63,13 @@ Put the model in the request's `model` field:
 
 | You send | You get |
 | --- | --- |
-| `dari/routing` | Dari picks the best model the connection serves now. Not for a Claude-only or Muse-only connection. |
+| `dari/routing` | Dari picks the best model the connection serves now. |
 | `dari/model/<provider>/<model>`, such as `dari/model/openai/gpt-5.6-sol` | Exactly that model. The form [`GET /v1/models`](/link/reference/http#get-models) lists. |
 | `<provider>/<model>`, such as `anthropic/claude-sonnet-5-5` | The same model. |
 | A bare catalog name, such as `gpt-5.6-sol` | The same model, when one catalog model has that name. Dated snapshots work too. A name matching more than one model is refused. |
 | `openrouter/<id>`, `vercel-ai-gateway/<id>` | Any model on a connected OpenRouter or Vercel key. |
 
-A model the plans can't serve fails with `424 model_not_granted`. One only Claude Code can use fails with `424 subscription_client_mismatch`.
+A model the plans can't serve fails with `424 model_not_granted`.
 
 The same model has several names. [`GET /v1/models`](/link/reference/http#get-models) and `plans[].models[].id` use `dari/model/<provider>/<model>`. Responses, `dari_routing.selected_model`, `X-Dari-Selected-Model`, and usage's `by_model[].model` use `<provider>/<model>`, the model that answered. The stub's `calls[].model` (tests only) uses the provider's own name.
 
@@ -121,7 +121,7 @@ Save what [`exchange`](/link/reference/http#exchange-code) returns the same way 
 | `POST /v1/messages` | Anthropic Messages |
 | `GET /v1/models` | Models this connection can name now. See [Get Models](/link/reference/http#get-models). |
 
-Each endpoint is a request format, not a provider. Any model the connection serves answers all three, so a ChatGPT plan's model answers `/v1/messages`.
+Each endpoint is a request format, not a provider. Any model the connection serves answers all three, so a Vercel Token Pass plan's model answers `/v1/messages`.
 
 ## Thinking Level
 
