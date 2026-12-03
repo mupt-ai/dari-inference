@@ -17,7 +17,9 @@ Sources:
 Extraction:
 
 1. Fetch the Scale Labs leaderboard HTML.
-2. Decode the embedded Next.js `entries` payload.
+2. Decode the embedded Next.js `entries` payload. PRBench Finance and Legal
+   are tabs of one page (`/leaderboard/prbench`); each eval reads the
+   `entries` of its own tab key.
 3. Match Dari model slugs through the eval-scoped mappings in
    `model-mappings.json`.
 4. Use `score` as the 0-100 score.

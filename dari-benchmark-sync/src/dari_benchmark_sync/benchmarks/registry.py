@@ -901,12 +901,28 @@ for eval_id, name, slug in (
         timeout_seconds=VALS_AI_TIMEOUT_SECONDS,
     )
 
-for eval_id, name, slug in (
-    ("evl_public_scale_drugdiscoverybench", "DrugDiscoveryBench", "drugdiscoverybench"),
-    ("evl_public_scale_enigma", "EnigmaEval", "enigma_eval"),
-    ("evl_public_scale_prbench_finance", "PRBench Finance", "prbench-finance"),
-    ("evl_public_scale_prbench_legal", "PRBench Legal", "prbench-legal"),
-    ("evl_public_scale_hle", "Humanity's Last Exam (Scale)", "humanitys_last_exam"),
+# PRBench Finance and Legal are tabs of one Scale page.
+for eval_id, name, slug, variant in (
+    (
+        "evl_public_scale_drugdiscoverybench",
+        "DrugDiscoveryBench",
+        "drugdiscoverybench",
+        None,
+    ),
+    ("evl_public_scale_enigma", "EnigmaEval", "enigma_eval", None),
+    (
+        "evl_public_scale_prbench_finance",
+        "PRBench Finance",
+        "prbench?tab=finance",
+        "finance",
+    ),
+    ("evl_public_scale_prbench_legal", "PRBench Legal", "prbench?tab=legal", "legal"),
+    (
+        "evl_public_scale_hle",
+        "Humanity's Last Exam (Scale)",
+        "humanitys_last_exam",
+        None,
+    ),
 ):
     PUBLIC_BENCHMARK_EVALS[eval_id] = PublicBenchmarkEvalConfig(
         id=eval_id,
@@ -918,7 +934,7 @@ for eval_id, name, slug in (
         source_name="Scale AI",
         source_url=f"https://labs.scale.com/leaderboard/{slug}",
         harness=f"Scale {name} leaderboard",
-        extractor=extract_scale_leaderboard_results,
+        extractor=partial(extract_scale_leaderboard_results, variant=variant),
         max_response_bytes=SCALE_MAX_RESPONSE_BYTES,
         timeout_seconds=SCALE_TIMEOUT_SECONDS,
     )

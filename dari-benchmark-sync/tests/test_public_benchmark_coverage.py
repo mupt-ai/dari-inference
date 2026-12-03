@@ -99,8 +99,6 @@ def test_new_vals_boards_preserve_zero_and_require_effort(suffix) -> None:
     [
         ("drugdiscoverybench", "Claude Sonnet 5 (mini-swe-agent) max", "max", 50.04),
         ("enigma", "gpt-5.6-sol-high", "high", 37.12),
-        ("prbench_finance", "GPT 5.6 Sol (one-pass-agent) max", "max", 50.45),
-        ("prbench_legal", "Claude Fable 5.1 (one-pass-agent) xhigh", "xhigh", 51.6),
         ("hle", "Fable 5.1 (xhigh)", "xhigh", 46.5),
     ],
 )
@@ -114,6 +112,23 @@ def test_new_scale_boards_preserve_explicit_settings(
     assert len(extraction.results) == 1
     assert extraction.results[0].score == score
     assert extraction.results[0].thinking_level == effort
+
+
+@pytest.mark.parametrize(
+    ("suffix", "score"), [("prbench_finance", 50.45), ("prbench_legal", 50.5)]
+)
+def test_prbench_reads_its_own_tab(suffix, score) -> None:
+    variants = [
+        {"key": key, "entries": [{"model": "GPT 5.6 Sol max", "score": value}]}
+        for key, value in (("finance", 50.45), ("legal", 50.5))
+    ]
+    source = json.dumps({"variants": variants}, separators=(",", ":")).replace(
+        '"', '\\"'
+    )
+    extraction = _extract(f"evl_public_scale_{suffix}", source)
+    assert [(row.score, row.thinking_level) for row in extraction.results] == [
+        (score, "max")
+    ]
 
 
 def test_designarena_preserves_explicit_settings() -> None:

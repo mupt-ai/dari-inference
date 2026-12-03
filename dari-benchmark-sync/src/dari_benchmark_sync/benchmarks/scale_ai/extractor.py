@@ -21,9 +21,10 @@ ENTRIES_MARKER = '\\"entries\\":'
 
 
 def extract_scale_leaderboard_results(
-    source_text: str, model_aliases: AliasMapping
+    source_text: str, model_aliases: AliasMapping, *, variant: str | None = None
 ) -> PublicBenchmarkExtraction:
-    entries = _leaderboard_entries(source_text)
+    """Read the page's leaderboard, or the tab keyed ``variant`` on tabbed pages."""
+    entries = _leaderboard_entries(source_text, variant)
     results: list[PublicBenchmarkResult] = []
     claimed_labels: set[str] = set()
     for model_id, aliases in model_aliases.items():
@@ -60,8 +61,15 @@ def extract_scale_leaderboard_results(
     )
 
 
-def _leaderboard_entries(source_text: str) -> tuple[Mapping[str, object], ...]:
-    marker_index = source_text.find(ENTRIES_MARKER)
+def _leaderboard_entries(
+    source_text: str, variant: str | None = None
+) -> tuple[Mapping[str, object], ...]:
+    start = 0
+    if variant is not None:
+        start = source_text.find(f'\\"key\\":\\"{variant}\\"')
+        if start == -1:
+            return ()
+    marker_index = source_text.find(ENTRIES_MARKER, start)
     if marker_index == -1:
         return ()
     array_start = marker_index + len(ENTRIES_MARKER)

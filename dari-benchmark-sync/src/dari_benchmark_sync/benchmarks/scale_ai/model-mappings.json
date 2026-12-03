@@ -11,12 +11,12 @@
       "openai/gpt-5.6-sol": {"high": "gpt-5.6-sol-high"}
     },
     "evl_public_scale_prbench_finance": {
-      "anthropic/claude-fable-5-1": {"xhigh": "Claude Fable 5.1 (one-pass-agent) xhigh"},
-      "openai/gpt-5.6-sol": {"max": "GPT 5.6 Sol (one-pass-agent) max"}
+      "anthropic/claude-fable-5-1": {"xhigh": "Claude Fable 5.1 xhigh"},
+      "openai/gpt-5.6-sol": {"max": "GPT 5.6 Sol max"}
     },
     "evl_public_scale_prbench_legal": {
-      "anthropic/claude-fable-5-1": {"xhigh": "Claude Fable 5.1 (one-pass-agent) xhigh"},
-      "openai/gpt-5.6-sol": {"max": "GPT 5.6 Sol (one-pass-agent) max"}
+      "anthropic/claude-fable-5-1": {"xhigh": "Claude Fable 5.1 xhigh"},
+      "openai/gpt-5.6-sol": {"max": "GPT 5.6 Sol max"}
     },
     "evl_public_scale_hle": {
       "anthropic/claude-fable-5-1": {"xhigh": "Fable 5.1 (xhigh)"},
