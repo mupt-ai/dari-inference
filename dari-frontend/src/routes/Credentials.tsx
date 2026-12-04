@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useOutletContext, useSearchParams } from "react-router-dom";
 
+import { PersonalApiKeys } from "@/components/PersonalApiKeys";
 import { PersonalEndpoints } from "@/components/PersonalEndpoints";
 import { ProviderCredentials } from "@/components/ProviderCredentials";
 import {
@@ -208,6 +209,10 @@ export default function Credentials() {
                   onRequestRemove={setPendingRemove}
                 />
               )}
+            </section>
+
+            <section>
+              <PersonalApiKeys />
             </section>
 
             <section className="space-y-4">

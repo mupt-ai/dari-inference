@@ -96,3 +96,9 @@ export async function issuePersonalEndpointKey(
   );
   return key;
 }
+
+export async function removeLinkPlan(planId: string): Promise<void> {
+  await routingFetch(`/v1/link/plans/${encodeURIComponent(planId)}`, {
+    method: "DELETE",
+  });
+}

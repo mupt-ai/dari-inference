@@ -22,6 +22,7 @@ The browser side is the [Link Web SDK](/link/web). Every error code is in [Error
 | `PUT /v1/link/grants/<grant id>` | Change the plans and keys a connection shares, as `{"credential_ids": [...]}` (user, or operator) |
 | [`GET /v1/link/grants`](#list-grants) | List connections with each plan's spend (user, or operator) |
 | `DELETE /v1/link/grants/<grant id>` | End a connection (user, or operator) |
+| `DELETE /v1/link/plans/<plan id>` | Remove one of the user's API keys (the user's key) |
 
 `/v1/link/grant` is *your* connection, the one your access token belongs to. `/v1/link/grants/<grant id>/...` manages any connection by id, with a key that manages it. Your app calls only the singular one.
 
