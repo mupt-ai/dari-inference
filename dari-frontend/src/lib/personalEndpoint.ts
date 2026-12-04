@@ -1,5 +1,5 @@
 import { routingFetch } from "@/lib/api";
-import type { LinkPlan } from "@/lib/linkPlans";
+import type { LinkDevice, LinkPlan } from "@/lib/linkPlans";
 
 // Personal endpoints are Dari Link grants a user makes for themselves, called
 // with a key from any app that takes the user's own key. The routing service
@@ -101,4 +101,21 @@ export async function removeLinkPlan(planId: string): Promise<void> {
   await routingFetch(`/v1/link/plans/${encodeURIComponent(planId)}`, {
     method: "DELETE",
   });
+}
+
+/** The user's computers, which hold their plans. */
+export async function listLinkDevices(): Promise<LinkDevice[]> {
+  return (await routingFetch<{ devices: LinkDevice[] }>("/v1/link/devices"))
+    .devices;
+}
+
+/** Name a computer; an empty name goes back to the computer's own. */
+export async function renameLinkDevice(
+  deviceId: string,
+  name: string,
+): Promise<LinkDevice> {
+  return routingFetch<LinkDevice>(
+    `/v1/link/devices/${encodeURIComponent(deviceId)}`,
+    { method: "PUT", body: { name } },
+  );
 }

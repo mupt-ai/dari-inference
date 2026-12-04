@@ -582,16 +582,6 @@ export async function deleteProviderCredential(
   );
 }
 
-export async function deleteSubscriptionCredential(
-  organizationId: string,
-  name: string,
-): Promise<OrganizationCredential> {
-  return apiFetch<OrganizationCredential>(
-    `/v1/organizations/${organizationId}/credentials/${encodeURIComponent(name)}?scope=user`,
-    { method: "DELETE" },
-  );
-}
-
 type ApiKeysResponse = {
   api_keys: OrganizationApiKey[];
 };

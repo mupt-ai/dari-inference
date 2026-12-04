@@ -1,36 +1,28 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Trash2 } from "lucide-react";
 
 import { HelpTooltip } from "@/components/EvalFormSections";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
-import { listLinkPlans, removeLinkPlan } from "@/lib/personalEndpoint";
+import { removeLinkPlan } from "@/lib/personalEndpoint";
 import { planName, type LinkPlan } from "@/lib/linkPlans";
 
 const errorMessage = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 // The API keys added through Dari Link. They belong to the user, not to an
 // organization, so every organization lists the same ones.
-export function PersonalApiKeys({ disabled = false }: { disabled?: boolean }) {
-  const [keys, setKeys] = useState<LinkPlan[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
+export function PersonalApiKeys({
+  keys,
+  disabled = false,
+  onRemoved,
+}: {
+  keys: LinkPlan[];
+  disabled?: boolean;
+  onRemoved: (key: LinkPlan) => void;
+}) {
   const [pending, setPending] = useState<LinkPlan | null>(null);
   const [removing, setRemoving] = useState(false);
   const [removeError, setRemoveError] = useState<string | null>(null);
-
-  useEffect(() => {
-    let cancelled = false;
-    listLinkPlans()
-      .then((plans) => {
-        if (!cancelled) setKeys(plans.filter((plan) => plan.kind === "api_key"));
-      })
-      .catch((e) => {
-        if (!cancelled) setError(errorMessage(e));
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
 
   async function remove() {
     if (!pending) return;
@@ -39,7 +31,7 @@ export function PersonalApiKeys({ disabled = false }: { disabled?: boolean }) {
     setRemoveError(null);
     try {
       await removeLinkPlan(target.id);
-      setKeys((current) => current?.filter((key) => key.id !== target.id) ?? current);
+      onRemoved(target);
       setPending(null);
     } catch (e) {
       setRemoveError(errorMessage(e));
@@ -59,13 +51,7 @@ export function PersonalApiKeys({ disabled = false }: { disabled?: boolean }) {
         </HelpTooltip>
       </h2>
 
-      {error ? (
-        <div className="rounded-md border border-destructive/50 bg-destructive/10 p-3 text-sm">
-          {error}
-        </div>
-      ) : keys === null ? (
-        <div className="text-sm text-muted-foreground">Loading…</div>
-      ) : keys.length === 0 ? (
+      {keys.length === 0 ? (
         <div className="border border-border bg-card px-3 py-3 text-sm text-muted-foreground">
           No Personal API Keys
         </div>

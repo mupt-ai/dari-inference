@@ -288,6 +288,26 @@ describeWithDatabase("Dari Link devices over the relay", () => {
     expect((await store.plans(userId)).map((entry) => entry.id)).toEqual([kept!.id]);
   });
 
+  test("the user's name for a computer outlasts the name it reports", async () => {
+    const { userId, device } = await pairedDevice(() => ({ status: 200, chunks: ["{}"] }));
+    const [paired] = await store.devices(userId);
+    expect(await store.renameDevice(userId, device.id, "Work Mac")).toBe(true);
+    // The connection that is open reported the computer's own name; the user's stands.
+    expect((await store.devices(userId)).map((entry) => entry.name)).toEqual(["Work Mac"]);
+    expect((await store.plans(userId)).every((plan) => plan.device?.name === "Work Mac")).toBe(true);
+    // An empty name goes back to the computer's own; another user's computer is not theirs to name.
+    expect(await store.renameDevice(userId, device.id, "")).toBe(true);
+    expect((await store.devices(userId)).map((entry) => entry.name)).toEqual([paired!.name]);
+    const other = await seedOrganization(admin);
+    expect(await store.renameDevice(other.userId, device.id, "Mine")).toBe(false);
+
+    // Removed and paired to that user, the computer does not carry the first user's name for it.
+    expect(await store.renameDevice(userId, device.id, "Work Mac")).toBe(true);
+    expect(await store.removeDevice(userId, device.id)).toBe(true);
+    expect((await pair((await store.pairDevice(other.userId)).code, device.id)).status).toBe(200);
+    expect((await store.devices(other.userId)).map((entry) => entry.name)).toEqual([paired!.name]);
+  });
+
   test("removing the computer ends its connection", async () => {
     const { userId, device, token } = await pairedDevice(() => ({ status: 200, chunks: ["{}"] }));
     expect(await store.removeDevice(userId, device.id)).toBe(true);

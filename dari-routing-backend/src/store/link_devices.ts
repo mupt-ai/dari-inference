@@ -118,6 +118,8 @@ export async function redeemPairing(
       VALUES (${device.id}, ${userId}, ${device.name}, ${device.platform}, ${device.version}, ${sha256(token)})
       ON CONFLICT (id) DO UPDATE SET
         user_id = excluded.user_id, name = excluded.name, platform = excluded.platform, version = excluded.version,
+        -- The last user's name for it is not the next user's.
+        display_name = CASE WHEN link_devices.user_id = excluded.user_id THEN link_devices.display_name END,
         token_hash = excluded.token_hash, revoked_at = NULL, connected = false, connection_id = NULL
     `;
     await tx`UPDATE link_device_pairings SET device_id = ${device.id} WHERE code_hash = ${codeHash}`;
@@ -275,10 +277,23 @@ export async function upsertPlan(sql: SQL, device: { id: string; userId: string 
   return row.id;
 }
 
+/**
+ * Name one of the user's computers; an empty name goes back to what the
+ * computer calls itself. False for a computer that is not theirs.
+ */
+export async function renameDevice(sql: SQL, userId: string, deviceId: string, name: string): Promise<boolean> {
+  const rows = await sql`
+    UPDATE link_devices SET display_name = ${name === "" ? null : name}
+    WHERE id = ${deviceId} AND user_id = ${userId} AND revoked_at IS NULL
+    RETURNING id
+  `;
+  return rows.length > 0;
+}
+
 /** The user's paired computers, the one seen most recently first. */
 export async function userDevices(sql: SQL, userId: string): Promise<LinkDevice[]> {
   return (await sql`
-    SELECT d.id, d.name, ${sql.unsafe(ONLINE)} AS online FROM link_devices d
+    SELECT d.id, ${sql.unsafe(DEVICE_NAME)} AS name, ${sql.unsafe(ONLINE)} AS online FROM link_devices d
     WHERE d.user_id = ${userId} AND d.revoked_at IS NULL
     ORDER BY d.last_seen_at DESC NULLS LAST, d.created_at DESC, d.id
   `).map((row: Record<string, any>) => ({ id: row.id, name: row.name, online: row.online }));
@@ -328,7 +343,7 @@ export async function deletePlan(sql: SQL, planId: string): Promise<void> {
 export async function grantedDevicePlans(sql: SQL, userId: string, ids: readonly string[]): Promise<GrantedDevicePlan[]> {
   if (ids.length === 0) return [];
   const rows: GrantedDevicePlan[] = (await sql`
-    SELECT p.id, p.device_id, p.local_id, p.provider, p.label, p.account_email, d.name AS device_name,
+    SELECT p.id, p.device_id, p.local_id, p.provider, p.label, p.account_email, ${sql.unsafe(DEVICE_NAME)} AS device_name,
       ${sql.unsafe(ONLINE)} AS online,
       CASE WHEN p.unavailable_until > now() THEN p.unavailable_until END AS unavailable_until
     FROM link_device_plans p JOIN link_devices d ON d.id = p.device_id
@@ -348,11 +363,14 @@ export async function grantedDevicePlans(sql: SQL, userId: string, ids: readonly
   return rows.sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id));
 }
 
+// Device `d`'s name: the user's own for it, else what the computer calls itself.
+const DEVICE_NAME = "COALESCE(d.display_name, d.name)";
+
 // Whether device `d` is online.
 const ONLINE = `(d.connected AND d.last_seen_at > now() - interval '${ONLINE_WINDOW_SECONDS} seconds')`;
 
 const PLAN_COLUMNS = `
-  SELECT p.id, p.provider, p.name, p.label, p.account_email, p.usage, d.id AS device_id, d.name AS device_name,
+  SELECT p.id, p.provider, p.name, p.label, p.account_email, p.usage, d.id AS device_id, ${DEVICE_NAME} AS device_name,
     ${ONLINE} AS online,
     CASE WHEN p.unavailable_until > now()
       THEN replace(to_char(p.unavailable_until AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'), '.000000Z', 'Z')

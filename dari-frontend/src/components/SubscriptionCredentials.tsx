@@ -1,20 +1,12 @@
 import { useState } from "react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { useSearchParams } from "react-router-dom";
-import {
-  CreditCard,
-  ExternalLink,
-  MoreHorizontal,
-  Plus,
-  Unplug,
-} from "lucide-react";
+import { CreditCard, ExternalLink, Plus } from "lucide-react";
 
 import { HelpTooltip } from "@/components/EvalFormSections";
 import {
   SUBSCRIPTION_PROVIDERS,
   SubscriptionConnectDialog,
-  localConnectCommand,
-  subscriptionProvider,
   type SubscriptionProviderConfig,
 } from "@/components/SubscriptionConnectDialog";
 import { Button } from "@/components/ui/button";
@@ -22,46 +14,26 @@ import {
   DIALOG_CONTENT_CLASS,
   DIALOG_OVERLAY_CLASS,
 } from "@/components/ui/dialog-classes";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
 import { SubscriptionLogo } from "@/components/SubscriptionLogo";
+import { type SubscriptionOAuthProvider } from "@/lib/auth";
 import {
-  type OrganizationCredential,
-  type SubscriptionOAuthProvider,
-} from "@/lib/auth";
+  accountPlans,
+  windowLabel,
+  type AccountPlan,
+  type LinkDevice,
+  type LinkPlan,
+} from "@/lib/linkPlans";
 import { cn, formatDateTime } from "@/lib/utils";
 
 type SubscriptionCredentialsProps = {
-  credentials: OrganizationCredential[];
+  // The user's plans, on whichever of their computers holds each.
+  plans: LinkPlan[];
   disabled?: boolean;
-  onRequestRemove: (credential: OrganizationCredential) => void;
 };
 
-// The user's name for a subscription, else its account email, else its plan
-// numbered in connection order.
-export function subscriptionTitle(
-  credential: OrganizationCredential,
-  position = 0,
-): string {
-  if (credential.label) return credential.label;
-  if (credential.safe_metadata.account_email) {
-    return credential.safe_metadata.account_email;
-  }
-  const title = credential.oauth_provider
-    ? subscriptionProvider(credential.oauth_provider).title
-    : "Subscription";
-  return position > 0 ? `${title} ${position + 1}` : title;
-}
-
 export function SubscriptionCredentials({
-  credentials,
+  plans,
   disabled = false,
-  onRequestRemove,
 }: SubscriptionCredentialsProps) {
   const [connecting, setConnecting] =
     useState<SubscriptionOAuthProvider | null>(null);
@@ -75,20 +47,17 @@ export function SubscriptionCredentials({
       (params) => {
         if (config) params.set("buy", config.provider);
         else params.delete("buy");
+        // A `?buy=` link opened this tab; it stays open without it.
+        params.set("tab", "personal");
         return params;
       },
       { replace: true },
     );
   }
+  const accounts = accountPlans(plans);
   const groups = SUBSCRIPTION_PROVIDERS.map((config) => ({
     config,
-    subscriptions: credentials
-      .filter(
-        (credential) =>
-          credential.credential_scope === "user" &&
-          credential.oauth_provider === config.provider,
-      )
-      .sort((left, right) => left.created_at.localeCompare(right.created_at)),
+    subscriptions: accounts.filter((plan) => plan.kind === config.provider),
   }));
 
   return (
@@ -96,9 +65,9 @@ export function SubscriptionCredentials({
       <h2 className="inline-flex items-center gap-1.5 text-base font-medium">
         Personal Subscriptions
         <HelpTooltip label="About personal subscriptions">
-          Plans connect on your computer with the Dari CLI, where your sign-in
-          stays; Dari holds none. A plan Dari stored before is listed here until
-          it is deleted.
+          Plans connect on your computer with the Dari CLI or Dari for Mac,
+          where your sign-in stays; Dari holds none. Each serves only while
+          its computer is online. They belong to you, not to an organization.
         </HelpTooltip>
       </h2>
 
@@ -152,14 +121,8 @@ export function SubscriptionCredentials({
               </div>
             </div>
             <ul className="divide-y divide-border">
-              {subscriptions.map((credential, index) => (
-                <SubscriptionRow
-                  key={credential.id}
-                  credential={credential}
-                  displayName={subscriptionTitle(credential, index)}
-                  disabled={disabled}
-                  onRequestRemove={() => onRequestRemove(credential)}
-                />
+              {subscriptions.map((plan) => (
+                <SubscriptionRow key={plan.id} plan={plan} />
               ))}
             </ul>
           </section>
@@ -186,99 +149,98 @@ export function SubscriptionCredentials({
   );
 }
 
-// A plan Dari stored before it stopped holding plans: it serves nothing and
-// awaits deletion, so it says where to connect it instead.
-function SubscriptionRow({
-  credential,
-  displayName,
-  disabled,
-  onRequestRemove,
-}: {
-  credential: OrganizationCredential;
-  displayName: string;
-  disabled: boolean;
-  onRequestRemove: () => void;
-}) {
-  const { account_email: accountEmail } = credential.safe_metadata;
-  const config = credential.oauth_provider
-    ? subscriptionProvider(credential.oauth_provider)
-    : undefined;
-  const billingUrl = config?.billingUrl;
-  const details = [
-    accountEmail && accountEmail !== displayName ? accountEmail : null,
-    credential.last_used_at
-      ? `Used ${formatDateTime(credential.last_used_at)}`
-      : "Never Used",
-  ].filter(Boolean);
-
+// A computer and whether it is online to serve.
+export function DeviceChip({ device }: { device: LinkDevice }) {
   return (
-    <li className="px-3 py-3 transition-colors hover:bg-muted/30">
-      <div className="flex items-center gap-4">
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="truncate text-sm font-medium text-foreground">
-              {displayName}
+    <span
+      className={cn(
+        "inline-flex items-center gap-1.5 rounded-sm border border-border px-1.5 py-px text-xs",
+        device.online ? "text-foreground" : "text-muted-foreground",
+      )}
+    >
+      <span
+        aria-hidden="true"
+        className={cn(
+          "size-1.5 rounded-full",
+          device.online ? "bg-brand" : "bg-muted-foreground/50",
+        )}
+      />
+      {device.name}
+      <span className="sr-only">{device.online ? "Online" : "Offline"}</span>
+    </span>
+  );
+}
+
+// One account's plan: the computers that hold it, and each quota window it
+// last reported.
+function SubscriptionRow({ plan }: { plan: AccountPlan }) {
+  const now = Date.now();
+  const windows = plan.usage.filter(
+    (window) => Date.parse(window.resets_at) > now,
+  );
+  const held =
+    plan.unavailable_until !== null && Date.parse(plan.unavailable_until) > now;
+  return (
+    <li className="flex flex-wrap items-center gap-x-6 gap-y-2 px-3 py-3">
+      <div className="min-w-0 flex-1">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="truncate text-sm font-medium text-foreground">
+            {plan.name}
+          </span>
+          {held ? (
+            <span className="rounded-sm border border-warning/50 px-1.5 py-px text-xs text-warning">
+              Limit Reached
             </span>
-            <span className="rounded-sm border border-destructive/50 px-1.5 py-px text-xs text-destructive">
-              Removed
-            </span>
-          </div>
-          <p className="mt-1 truncate text-xs text-muted-foreground">
-            {details.join(" · ")}
-          </p>
-          {config ? (
-            <p className="mt-2 text-xs leading-5 text-muted-foreground">
-              {config.vendor}'s terms don't allow Dari to store your sign-in, so
-              this plan no longer serves requests and will be deleted. Connect
-              it on your computer instead:{" "}
-              <code className="font-mono text-foreground">
-                {localConnectCommand(config)}
-              </code>
-            </p>
           ) : null}
         </div>
-
-        {/* Non-modal so a dialog opened from an item keeps pointer events. */}
-        <DropdownMenu modal={false}>
-          <DropdownMenuTrigger asChild>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              disabled={disabled}
-              className="size-7"
-              aria-label={`Manage ${displayName}`}
-            >
-              <MoreHorizontal className="size-3.5" aria-hidden="true" />
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="min-w-48 text-xs">
-            {billingUrl ? (
-              <>
-                <DropdownMenuItem asChild>
-                  <a
-                    href={billingUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    title={`Opens ${accountEmail ?? "this account"}'s plan settings. Sign in with that account if another is open.`}
-                  >
-                    <CreditCard className="size-3.5" aria-hidden="true" />
-                    Manage Plan
-                  </a>
-                </DropdownMenuItem>
-                <DropdownMenuSeparator />
-              </>
-            ) : null}
-            <DropdownMenuItem
-              onSelect={onRequestRemove}
-              className="text-destructive focus:text-destructive"
-            >
-              <Unplug className="size-3.5" aria-hidden="true" />
-              Disconnect
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
+        <div className="mt-1.5 flex flex-wrap gap-1.5">
+          {plan.devices.map((device) => (
+            <DeviceChip key={device.id} device={device} />
+          ))}
+        </div>
       </div>
+      {windows.length === 0 ? (
+        <span className="text-xs text-muted-foreground">
+          {held
+            ? `Resets ${formatDateTime(plan.unavailable_until!)}`
+            : "Usage Not Reported"}
+        </span>
+      ) : (
+        <ul className="w-96 shrink-0 space-y-2">
+          {windows.map((window) => {
+            const percent = Math.min(100, Math.round(window.utilization * 100));
+            const label = windowLabel(window);
+            return (
+              <li key={label}>
+                <div className="flex justify-between gap-3 text-xs tabular-nums">
+                  <span className="text-foreground">
+                    {label} · {percent}% Used
+                  </span>
+                  <span className="text-muted-foreground">
+                    Resets {formatDateTime(window.resets_at)}
+                  </span>
+                </div>
+                <span
+                  role="meter"
+                  aria-label={`${plan.name} ${label} Usage`}
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-valuenow={percent}
+                  className="mt-1.5 block h-1 w-full overflow-hidden rounded-full bg-muted"
+                >
+                  <span
+                    className={cn(
+                      "block h-full rounded-full",
+                      percent >= 100 ? "bg-warning" : "bg-brand",
+                    )}
+                    style={{ width: `${percent}%` }}
+                  />
+                </span>
+              </li>
+            );
+          })}
+        </ul>
+      )}
     </li>
   );
 }

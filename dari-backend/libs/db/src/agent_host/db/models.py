@@ -2338,8 +2338,11 @@ class LinkDevice(Base):
         nullable=False,
         index=True,
     )
-    # What the user knows it as, such as "Ada's MacBook".
+    # What the computer calls itself, such as "Ada's MacBook"; it reports this
+    # on every connection.
     name: Mapped[str] = mapped_column(Text, nullable=False)
+    # The user's own name for it, shown instead of ``name`` when set.
+    display_name: Mapped[str | None] = mapped_column(Text, nullable=True)
     platform: Mapped[str | None] = mapped_column(Text, nullable=True)
     version: Mapped[str | None] = mapped_column(Text, nullable=True)
     token_hash: Mapped[str | None] = mapped_column(Text, nullable=True, unique=True)

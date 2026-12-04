@@ -34,6 +34,7 @@ import {
   userDevice,
   userDevicePlan,
   userDevicePlans,
+  renameDevice,
   userDevices,
 } from "./link_devices";
 
@@ -47,6 +48,7 @@ export type LinkUserStore = Required<Pick<
   devices(subject: string): Promise<LinkDevice[]>;
   pairDevice(subject: string): Promise<LinkDevicePairing>;
   removeDevice(subject: string, deviceId: string): Promise<boolean>;
+  renameDevice(subject: string, deviceId: string, name: string): Promise<boolean>;
 };
 
 export type LinkUserDeps = {
@@ -256,6 +258,7 @@ export function linkUserStore(deps: LinkUserDeps): LinkUserStore {
     },
 
     removeDevice: (subject, deviceId) => run((sql) => revokeDevice(sql, subject, deviceId)),
+    renameDevice: (subject, deviceId, name) => run((sql) => renameDevice(sql, subject, deviceId, name)),
 
     // One of the user's provider API keys, stored once its provider does not refuse it.
     async addKey(subject, rawProvider, apiKey) {

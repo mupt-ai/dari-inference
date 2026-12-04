@@ -102,6 +102,7 @@ export const hostedLinkUsers: LinkUsers = {
   devices: hostedLinkUserStore.devices,
   pairDevice: hostedLinkUserStore.pairDevice,
   removeDevice: hostedLinkUserStore.removeDevice,
+  renameDevice: hostedLinkUserStore.renameDevice,
   track: captureLinkEvent,
 };
 

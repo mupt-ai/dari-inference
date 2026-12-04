@@ -6,7 +6,7 @@ import React, {
 import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router-dom";
 
-import type { OrganizationCredential } from "../src/lib/auth";
+import type { LinkPlan } from "../src/lib/linkPlans";
 
 mock.module("@/components/ui/button", () => ({
   Button: (props: ButtonHTMLAttributes<HTMLButtonElement>) => (
@@ -58,52 +58,36 @@ mock.module("@/lib/auth", () => ({
 }));
 const utils = await import("../src/lib/utils");
 mock.module("@/lib/utils", () => utils);
+const linkPlans = await import("../src/lib/linkPlans");
+mock.module("@/lib/linkPlans", () => linkPlans);
 const logo = await import("../src/components/SubscriptionLogo");
 mock.module("@/components/SubscriptionLogo", () => logo);
 const connectDialog =
   await import("../src/components/SubscriptionConnectDialog");
 mock.module("@/components/SubscriptionConnectDialog", () => connectDialog);
 
-const CREDENTIAL: OrganizationCredential = {
+const PLAN: LinkPlan = {
   id: "cred_1",
-  name: "ANTHROPIC_CLAUDE_CODE_OAUTH_TOKEN",
-  label: null,
-  provider: "anthropic",
-  auth_scheme: "oauth",
-  safe_metadata: { account_email: "first@example.test" },
-  payload_version: 1,
-  credential_kind: "oauth",
-  credential_scope: "user",
-  owner_user_id: "usr_1",
-  oauth_provider: "anthropic_claude_code",
-  created_by_user_id: "usr_1",
-  updated_by_user_id: "usr_1",
-  created_at: "2026-09-19T10:00:00Z",
-  updated_at: "2026-09-19T10:00:00Z",
-  last_used_at: null,
+  kind: "anthropic_claude_code",
+  title: "Claude",
+  plan: "Claude Code",
+  label: "first@example.test",
+  account_email: "first@example.test",
+  device: { id: "dev_1", name: "Work Mac", online: true },
   unavailable_until: null,
-  unavailable_reason: null,
-  model_holds: [],
-  subscription_active: true,
-  deleted_at: null,
-  usage: null,
+  usage: [],
 };
 
-const { SubscriptionCredentials, subscriptionTitle } =
+const { SubscriptionCredentials } =
   await import("../src/components/SubscriptionCredentials");
 
-function render(credentials: OrganizationCredential[]) {
+function render(plans: LinkPlan[]) {
   return renderToStaticMarkup(
     <MemoryRouter>
-      <SubscriptionCredentials
-        credentials={credentials}
-        onRequestRemove={() => undefined}
-      />
+      <SubscriptionCredentials plans={plans} />
     </MemoryRouter>,
   );
 }
-
-const shown = (markup: string) => markup.replaceAll("&#x27;", "'");
 
 test("offers one Add button per plan", () => {
   const markup = render([]);
@@ -127,69 +111,62 @@ test("offers one Add button per plan", () => {
   expect(markup).not.toContain("<table");
 });
 
-test("names a subscription by its label, then account email, then numbered plan", () => {
-  expect(subscriptionTitle({ ...CREDENTIAL, label: "Work Max" })).toBe(
-    "Work Max",
-  );
-  expect(subscriptionTitle(CREDENTIAL)).toBe("first@example.test");
-  expect(subscriptionTitle({ ...CREDENTIAL, safe_metadata: {} })).toBe(
-    "Claude Code",
-  );
-  expect(subscriptionTitle({ ...CREDENTIAL, safe_metadata: {} }, 1)).toBe(
-    "Claude Code 2",
-  );
-
-  const markup = render([{ ...CREDENTIAL, label: "Work Max" }]);
-  expect(markup).toContain("Work Max");
-  // The account email moves to the details line under a custom name.
-  expect(markup).toContain("first@example.test · Never Used");
-  expect(markup).toContain('aria-label="Manage Work Max"');
-  expect(markup).toContain("Disconnect");
-  for (const action of ["Rename", "Reconnect", "Mark Available"]) {
-    expect(markup).not.toContain(action);
-  }
-});
-
-// Dari holds no subscription plans: one it stored before serves nothing, is
-// deleted soon, and says how to connect it on the user's computer instead.
-for (const [provider, cliName, vendor] of [
-  ["anthropic_claude_code", "claude-code", "Anthropic"],
-  ["opencode_go", "opencode-go", "OpenCode"],
-  ["vercel_token_pass", "vercel-token-pass", "Vercel"],
-] as const) {
-  test(`a stored ${provider} plan is marked Removed, with how to connect it locally`, () => {
-    const markup = render([{ ...CREDENTIAL, oauth_provider: provider, cloud_removed: true }]);
-    expect(markup).toContain("Removed");
-    expect(shown(markup)).toContain(`${vendor}'s terms don't allow Dari to store your sign-in`);
-    expect(markup).toContain(`dari accounts subscription connect ${cliName} --on local`);
-    expect(markup).not.toContain('role="meter"');
-  });
-}
-
-test("lists a plan's stored rows in connection order", () => {
+test("lists each plan under its kind with its computer and quota windows", () => {
+  const resets = new Date(Date.now() + 3_600_000).toISOString();
   const markup = render([
-    // Listed out of connection order; rows follow connection order.
     {
-      ...CREDENTIAL,
-      id: "cred_3",
-      name: "ANTHROPIC_CLAUDE_CODE_OAUTH_TOKEN_3",
-      safe_metadata: { account_email: "third@example.test" },
-      created_at: "2026-09-21T10:00:00Z",
+      ...PLAN,
+      usage: [
+        { window_minutes: 300, utilization: 0.58, resets_at: resets },
+        // A window that has reset says nothing about the plan now.
+        { window_minutes: 10080, utilization: 0.9, resets_at: "2026-01-01T00:00:00Z" },
+      ],
     },
-    CREDENTIAL,
     {
-      ...CREDENTIAL,
+      ...PLAN,
       id: "cred_2",
-      name: "ANTHROPIC_CLAUDE_CODE_OAUTH_TOKEN_2",
-      safe_metadata: { account_email: "second@example.test" },
-      created_at: "2026-09-20T10:00:00Z",
+      kind: "openai_codex",
+      label: "second@example.test",
+      account_email: "second@example.test",
+      device: { id: "dev_2", name: "Home Mac", online: false },
     },
   ]);
 
-  const first = markup.indexOf("first@example.test");
-  const second = markup.indexOf("second@example.test");
-  const third = markup.indexOf("third@example.test");
-  expect(first).toBeGreaterThan(-1);
-  expect(first).toBeLessThan(second);
-  expect(second).toBeLessThan(third);
+  // Codex is listed before Claude Code.
+  expect(markup.indexOf("second@example.test")).toBeLessThan(
+    markup.indexOf("first@example.test"),
+  );
+  expect(markup).toContain("Work Mac");
+  expect(markup).toContain("Home Mac");
+  expect(markup).toContain("5 Hour · 58% Used");
+  expect(markup).toContain('aria-valuenow="58"');
+  expect(markup).not.toContain("Weekly");
+  expect(markup).toContain("Usage Not Reported");
+});
+
+test("a plan held at its limit says so", () => {
+  const markup = render([
+    { ...PLAN, unavailable_until: new Date(Date.now() + 3_600_000).toISOString() },
+  ]);
+  expect(markup).toContain("Limit Reached");
+  expect(markup).not.toContain("Usage Not Reported");
+});
+
+test("one account on two computers is one row naming both", () => {
+  const resets = new Date(Date.now() + 3_600_000).toISOString();
+  const markup = render([
+    { ...PLAN, usage: [{ window_minutes: 300, utilization: 0.4, resets_at: resets }] },
+    {
+      ...PLAN,
+      id: "cred_2",
+      device: { id: "dev_2", name: "Home Mac", online: false },
+      usage: [{ window_minutes: 300, utilization: 0.58, resets_at: resets }],
+    },
+  ]);
+  expect(markup.split("first@example.test").length - 1).toBe(2); // name and meter label
+  expect(markup).toContain("Work Mac");
+  expect(markup).toContain("Home Mac");
+  // The account has one quota: its highest reading.
+  expect(markup).toContain("5 Hour · 58% Used");
+  expect(markup).not.toContain("40% Used");
 });

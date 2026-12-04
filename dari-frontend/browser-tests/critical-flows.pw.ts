@@ -190,7 +190,7 @@ test("ChatGPT subscription connects only on the user's computer", async ({ page,
   const session = await createSession(request, "codex-local-only");
   await bootstrapUser(request, session.access_token);
   await signIn(page, session);
-  await page.goto("/credentials");
+  await page.goto("/credentials?tab=personal");
   await page.screenshot({ path: "browser-test-results/personal-subscriptions-empty.png" });
   await page.getByRole("button", { name: "Add Codex Subscription", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Add Codex Subscription" });
@@ -201,56 +201,48 @@ test("ChatGPT subscription connects only on the user's computer", async ({ page,
   await expect(dialog).not.toBeVisible();
 });
 
-test("a plan Dari stored before shows as Removed, with how to connect it locally", async ({ page, request }) => {
-  const session = await createSession(request, "subscription-removed");
+test("lists the plans on each computer with their usage, and renames a computer", async ({ page, request }) => {
+  const session = await createSession(request, "personal-credentials");
   await bootstrapUser(request, session.access_token);
   await signIn(page, session);
-  const stored = {
-    id: "cred_claude",
-    name: "ANTHROPIC_CLAUDE_CODE_OAUTH_TOKEN",
-    label: "Personal Max",
-    provider: "anthropic",
-    auth_scheme: "oauth",
-    safe_metadata: { account_email: "max@example.test" },
-    payload_version: 1,
-    credential_kind: "oauth",
-    credential_scope: "user",
-    owner_user_id: "usr_1",
-    oauth_provider: "anthropic_claude_code",
-    created_by_user_id: "usr_1",
-    updated_by_user_id: "usr_1",
-    created_at: "2026-10-01T00:00:00Z",
-    updated_at: "2026-10-01T00:00:00Z",
-    last_used_at: "2026-10-19T12:00:00Z",
+  const resets = new Date(Date.now() + 2 * 3_600_000).toISOString();
+  const mini = { id: "gw_mini", name: "Ada's Mac mini", online: true };
+  const book = { id: "gw_book", name: "Ada's MacBook", online: false };
+  const claude = {
+    id: "ldp_1",
+    kind: "anthropic_claude_code",
+    title: "Claude",
+    plan: "Claude Code",
+    label: "max@example.test",
+    account_email: "max@example.test",
+    device: mini,
     unavailable_until: null,
-    unavailable_reason: null,
-    subscription_active: false,
-    cloud_removed: true,
-    deleted_at: null,
-    usage: null,
+    usage: [{ window_minutes: 300, utilization: 0.58, resets_at: resets }],
   };
-  await page.route(/\/v1\/organizations\/[^/]+\/credentials(\?[^/]*)?$/, (route) =>
-    route.request().method() === "GET"
-      ? route.fulfill({
-        json: { credentials: [stored], personal_subscriptions_allowed: true, aws_assume_role: null },
-      })
-      : route.fallback(),
+  await page.route(/\/v1\/link\/plans$/, (route) =>
+    route.fulfill({ json: { plans: [claude, { ...claude, id: "ldp_2", device: book, usage: [] }] } }),
   );
+  await page.route(/\/v1\/link\/devices$/, (route) => route.fulfill({ json: { devices: [mini, book] } }));
+  let renamed: unknown = null;
+  await page.route(/\/v1\/link\/devices\/gw_mini$/, async (route) => {
+    renamed = route.request().postDataJSON();
+    await route.fulfill({ json: { ...mini, name: "Home Server" } });
+  });
 
-  await page.goto("/credentials");
+  await page.goto("/credentials?tab=personal");
+  // One account on two computers is one row naming both.
   const claudeGroup = page.getByRole("region", { name: "Claude Code Subscriptions" });
-  await expect(claudeGroup).toContainText("Personal Max");
-  await expect(claudeGroup).toContainText("Removed");
-  await expect(claudeGroup).toContainText("dari accounts subscription connect claude-code --on local");
+  await expect(claudeGroup.getByText("max@example.test")).toHaveCount(1);
+  await expect(claudeGroup).toContainText("Ada's Mac mini");
+  await expect(claudeGroup).toContainText("Ada's MacBook");
+  await expect(claudeGroup.getByRole("meter", { name: "max@example.test 5 Hour Usage" })).toHaveAttribute("aria-valuenow", "58");
   await page.screenshot({ path: "browser-test-results/personal-subscriptions.png" });
 
-  await page.getByRole("button", { name: "Manage Personal Max" }).click();
-  await page.screenshot({ path: "browser-test-results/personal-subscription-menu.png" });
-  await expect(page.getByRole("menuitem", { name: "Disconnect" })).toBeVisible();
-  for (const gone of ["Rename", "Reconnect", "Mark Available"]) {
-    await expect(page.getByRole("menuitem", { name: gone })).toHaveCount(0);
-  }
-  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Rename Ada's Mac mini" }).click();
+  await page.getByLabel("Name For Ada's Mac mini").fill("Home Server");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(claudeGroup).toContainText("Home Server");
+  expect(renamed).toEqual({ name: "Home Server" });
 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.screenshot({ path: "browser-test-results/personal-subscriptions-mobile.png", fullPage: true });
@@ -268,6 +260,8 @@ test("creates a personal endpoint with a quota share per plan and a monthly limi
       plan: "Vercel Token Pass",
       label: "plus@example.test",
       account_email: "plus@example.test",
+      unavailable_until: null,
+      usage: [],
     },
     {
       id: "cred_openai",
@@ -277,6 +271,8 @@ test("creates a personal endpoint with a quota share per plan and a monthly limi
       plan: "OpenAI API Key",
       label: "Key ending 4f2a",
       account_email: null,
+      unavailable_until: null,
+      usage: [],
     },
   ];
   const grant = {

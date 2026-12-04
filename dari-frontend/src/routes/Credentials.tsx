@@ -1,30 +1,32 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
+import { ExternalLink } from "lucide-react";
 import { useOutletContext, useSearchParams } from "react-router-dom";
 
+import { LinkComputers } from "@/components/LinkComputers";
 import { PersonalApiKeys } from "@/components/PersonalApiKeys";
 import { PersonalEndpoints } from "@/components/PersonalEndpoints";
 import { ProviderCredentials } from "@/components/ProviderCredentials";
+import { SubscriptionCredentials } from "@/components/SubscriptionCredentials";
 import {
-  SubscriptionCredentials,
-  subscriptionTitle,
-} from "@/components/SubscriptionCredentials";
-import { Button } from "@/components/ui/button";
-import { ConfirmDialog } from "@/components/ui/confirm-dialog";
-import {
-  deleteSubscriptionCredential,
   listCredentials,
   type AwsAssumeRoleTrust,
   type OrganizationCredential,
 } from "@/lib/auth";
 import { useRouterModelCatalog } from "@/hooks/useRouterModelCatalog";
+import { ROUTING_URL } from "@/lib/env";
+import type { LinkDevice, LinkPlan } from "@/lib/linkPlans";
+import { listLinkDevices, listLinkPlans } from "@/lib/personalEndpoint";
 import type { AppContext } from "@/routes/AppLayout";
 import { cn } from "@/lib/utils";
 
-// What is connected, and the endpoints that use it.
+// The organization's provider credentials, the user's own plans and keys, and
+// the endpoints that use those.
 const TABS = [
-  ["credentials", "Credentials"],
+  ["organization", "Organization Credentials"],
+  ["personal", "Personal Credentials"],
   ["endpoints", "Endpoints"],
 ] as const;
+type Tab = (typeof TABS)[number][0];
 
 export default function Credentials() {
   const ctx = useOutletContext<AppContext>();
@@ -35,24 +37,15 @@ export default function Credentials() {
   const [credentials, setCredentials] =
     useState<OrganizationCredential[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [refreshError, setRefreshError] = useState<string | null>(null);
   const [awsAssumeRole, setAwsAssumeRole] = useState<AwsAssumeRoleTrust | null>(
     null,
   );
-  const [info, setInfo] = useState<string | null>(null);
-  const [pendingRemove, setPendingRemove] =
-    useState<OrganizationCredential | null>(null);
-  const [removing, setRemoving] = useState(false);
-  const [removeError, setRemoveError] = useState<string | null>(null);
   const [searchParams, setSearchParams] = useSearchParams();
-  const tab =
-    searchParams.get("tab") === "endpoints" ? "endpoints" : "credentials";
-  const currentOrgIdRef = useRef(ctx.currentOrg.id);
-  const refreshGenerationRef = useRef(0);
-
-  useLayoutEffect(() => {
-    currentOrgIdRef.current = ctx.currentOrg.id;
-  }, [ctx.currentOrg.id]);
+  // A `?buy=<provider>` link, from the usage-limit error, is for a plan.
+  const tab: Tab =
+    TABS.map(([value]) => value).find(
+      (value) => value === searchParams.get("tab"),
+    ) ?? (searchParams.has("buy") ? "personal" : "organization");
 
   useEffect(() => {
     let cancelled = false;
@@ -76,72 +69,15 @@ export default function Credentials() {
     };
   }, [ctx.currentOrg.id]);
 
-  useEffect(() => {
-    setInfo(null);
-    setPendingRemove(null);
-    setRemoveError(null);
-    setRemoving(false);
-    setRefreshError(null);
-  }, [ctx.currentOrg.id]);
-
-  // Saving or removing one subscription can change which of its siblings is
-  // active, so the list is re-read from the server afterwards. Only the
-  // latest refresh applies, so a slow earlier one cannot restore stale rows.
-  function refreshCredentials() {
-    const orgId = ctx.currentOrg.id;
-    const generation = ++refreshGenerationRef.current;
-    const isLatest = () =>
-      currentOrgIdRef.current === orgId && refreshGenerationRef.current === generation;
-    listCredentials(orgId)
-      .then(({ credentials: items }) => {
-        if (isLatest()) {
-          setCredentials(items);
-          setRefreshError(null);
-        }
-      })
-      .catch((error: unknown) => {
-        if (isLatest()) {
-          const message = error instanceof Error ? error.message : String(error);
-          setRefreshError(`Could not refresh credentials after an update: ${message}`);
-        }
-      });
-  }
-
-  async function handleRemove() {
-    if (!pendingRemove) return;
-    const target = pendingRemove;
-    const orgId = ctx.currentOrg.id;
-    setRemoving(true);
-    setRemoveError(null);
-    setInfo(null);
-    try {
-      await deleteSubscriptionCredential(orgId, target.name);
-      if (currentOrgIdRef.current !== orgId) return;
-      setCredentials((current) =>
-        current?.filter((credential) => credential.id !== target.id) ?? current
-      );
-      setPendingRemove(null);
-      setInfo(`Disconnected ${subscriptionTitle(target)}.`);
-      refreshCredentials();
-    } catch (e) {
-      if (currentOrgIdRef.current === orgId) {
-        setRemoveError(e instanceof Error ? e.message : String(e));
-      }
-    } finally {
-      if (currentOrgIdRef.current === orgId) {
-        setRemoving(false);
-      }
-    }
-  }
-
   return (
     <div className="px-6 py-6">
       <h1 className="mb-6 text-xl font-medium">Subscriptions & Keys</h1>
 
+      <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
       <div
-        className="mb-6 inline-flex h-9 overflow-hidden rounded-md border border-input bg-muted/20 text-[13px]"
+        className="inline-flex h-9 overflow-hidden rounded-md border border-input bg-muted/20 text-[13px]"
         role="group"
-        aria-label="Show credentials or endpoints"
+        aria-label="Show organization credentials, personal credentials, or endpoints"
       >
         {TABS.map(([value, label]) => (
           <button
@@ -151,8 +87,8 @@ export default function Credentials() {
             onClick={() =>
               setSearchParams(
                 (params) => {
-                  if (value === "endpoints") params.set("tab", value);
-                  else params.delete("tab");
+                  if (value === "organization") params.delete("tab");
+                  else params.set("tab", value);
                   return params;
                 },
                 { replace: true },
@@ -169,96 +105,120 @@ export default function Credentials() {
           </button>
         ))}
       </div>
+        {/* Apps connected through Dari Link are managed on its own page. */}
+        <a
+          href={`${ROUTING_URL}/v1/link/connections`}
+          target="_blank"
+          rel="noreferrer"
+          className="inline-flex items-center gap-1.5 text-[13px] text-muted-foreground hover:text-foreground"
+        >
+          Connected Apps
+          <ExternalLink className="size-3.5" aria-hidden="true" />
+        </a>
+      </div>
 
       <div className="flex flex-col gap-8">
-        {loadError ? <ErrorBanner message={loadError} /> : null}
-        {info ? (
-          <div className="rounded-md border border-brand/40 bg-brand/10 p-3 text-sm">
-            {info}
-          </div>
-        ) : null}
-        {refreshError ? (
-          <div
-            role="alert"
-            aria-live="polite"
-            className="flex items-center justify-between gap-3 rounded-md border border-destructive/50 bg-destructive/10 p-3 text-sm"
-          >
-            <span>{refreshError}</span>
-            <Button type="button" variant="ghost" size="sm" onClick={refreshCredentials}>
-              Retry Refresh
-            </Button>
-          </div>
-        ) : null}
-
         {tab === "endpoints" ? (
           <section>
             <PersonalEndpoints />
           </section>
+        ) : tab === "personal" ? (
+          <PersonalCredentials />
         ) : (
-          <>
-            <section className="space-y-4">
-              {credentials === null && !loadError ? (
-                <>
-                  <h2 className="text-base font-medium">Personal Subscriptions</h2>
-                  <div className="text-sm text-muted-foreground">Loading…</div>
-                </>
-              ) : (
-                <SubscriptionCredentials
-                  credentials={credentials ?? []}
-                  disabled={removing || Boolean(loadError)}
-                  onRequestRemove={setPendingRemove}
-                />
-              )}
-            </section>
-
-            <section>
-              <PersonalApiKeys />
-            </section>
-
-            <section className="space-y-4">
-              {modelGroupsError ? <ErrorBanner message={modelGroupsError} /> : null}
-              <ProviderCredentials
-                organizationId={ctx.currentOrg.id}
-                credentials={credentials ?? []}
-                modelGroups={modelGroups}
-                awsAssumeRole={awsAssumeRole}
-                disabled={!canManage || removing || Boolean(loadError)}
-                onChanged={(credential, deleted) => {
-                  setCredentials((current) => {
-                    if (deleted) {
-                      return (
-                        current?.filter((item) => item.id !== credential.id) ?? current
-                      );
-                    }
-                    return upsertCredentialInList(current ?? [], credential).sort(
-                      compareCredentialNames,
+          <section className="space-y-4">
+            {loadError ? <ErrorBanner message={loadError} /> : null}
+            {modelGroupsError ? <ErrorBanner message={modelGroupsError} /> : null}
+            <ProviderCredentials
+              organizationId={ctx.currentOrg.id}
+              credentials={credentials ?? []}
+              modelGroups={modelGroups}
+              awsAssumeRole={awsAssumeRole}
+              disabled={!canManage || Boolean(loadError)}
+              onChanged={(credential, deleted) => {
+                setCredentials((current) => {
+                  if (deleted) {
+                    return (
+                      current?.filter((item) => item.id !== credential.id) ?? current
                     );
-                  });
-                }}
-              />
-            </section>
-          </>
+                  }
+                  return upsertCredentialInList(current ?? [], credential).sort(
+                    compareCredentialNames,
+                  );
+                });
+              }}
+            />
+          </section>
         )}
       </div>
-
-      <ConfirmDialog
-        open={pendingRemove !== null}
-        onOpenChange={(open) => {
-          if (!open && !removing) {
-            setPendingRemove(null);
-            setRemoveError(null);
-          }
-        }}
-        title={`Disconnect ${pendingRemove ? subscriptionTitle(pendingRemove) : "Subscription"}?`}
-        description="Routers with fallback enabled will use their configured provider credential; strict routers will fail before dispatch."
-        confirmLabel="Disconnect"
-        cancelLabel="Cancel"
-        variant="destructive"
-        confirming={removing}
-        onConfirm={handleRemove}
-        error={removeError}
-      />
     </div>
+  );
+}
+
+// The user's own plans, on whichever computer holds each, and their API keys.
+// They belong to the user, so every organization lists the same ones.
+function PersonalCredentials() {
+  const [plans, setPlans] = useState<LinkPlan[] | null>(null);
+  const [devices, setDevices] = useState<LinkDevice[]>([]);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    Promise.all([listLinkPlans(), listLinkDevices()])
+      .then(([items, computers]) => {
+        if (cancelled) return;
+        setPlans(items);
+        setDevices(computers);
+      })
+      .catch((e) => {
+        if (!cancelled) setError(e instanceof Error ? e.message : String(e));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  if (plans === null && !error) {
+    return <div className="text-sm text-muted-foreground">Loading…</div>;
+  }
+  // A failed load still offers how to add a plan.
+  const listed = plans ?? [];
+  return (
+    <>
+      {error ? <ErrorBanner message={error} /> : null}
+      <section>
+        <LinkComputers
+          devices={devices}
+          plans={listed}
+          onRenamed={(renamed) => {
+            const rename = (device: LinkDevice) =>
+              device.id === renamed.id ? renamed : device;
+            setDevices((current) => current.map(rename));
+            setPlans(
+              (current) =>
+                current?.map((plan) =>
+                  plan.device ? { ...plan, device: rename(plan.device) } : plan,
+                ) ?? current,
+            );
+          }}
+        />
+      </section>
+      <section>
+        <SubscriptionCredentials
+          plans={listed.filter((plan) => plan.kind !== "api_key")}
+        />
+      </section>
+      <section>
+        <PersonalApiKeys
+          keys={listed.filter((plan) => plan.kind === "api_key")}
+          onRemoved={(removed) =>
+            setPlans(
+              (current) =>
+                current?.filter((plan) => plan.id !== removed.id) ?? current,
+            )
+          }
+        />
+      </section>
+    </>
   );
 }
 
