@@ -30,6 +30,7 @@ The [CLI](/install-cli) reads two variables to talk to a gateway instead of Dari
 The gateway keeps a SQLite database at `DARI_GATEWAY_DB`, created with owner-only permissions. It holds:
 
 - **Connected subscriptions.** Access and refresh tokens. With `DARI_GATEWAY_ENCRYPTION_KEY` set, each is sealed with AES-256-GCM and bound to its row, so a copied database is useless without the key. Without it they are stored in plaintext. Back the file up like a secret either way, and never commit it.
+- **Dari Link users' plans and API keys.** Sealed the same way. With a `credentialStore`, they live in the operator's own storage and this database holds a copy to serve from: see [Run A Gateway](/link/run-a-gateway#keep-credentials-in-your-own-database).
 - **Conversation state.** Prefix hashes, conversation ids, serving models, and token counts, so a conversation keeps its model and provider caches warm. Rows older than about an hour are deleted.
 - **Session pins.** For routers with `sessionPinning: true`.
 - **Saved model lists.** Set with [`dari setup <agent>`](/gateway/configure-routers#change-models-from-the-cli). They are served in place of the config file's.

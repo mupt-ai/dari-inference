@@ -22,6 +22,10 @@ After that, connecting another plan or another app skips steps 2 and 3. Dari for
   If the Mac is asleep or Dari is closed, the popup says **Your Mac Is Offline** and waits. It continues once the user opens Dari.
 </Note>
 
+## A Plan On A Self-Hosted Gateway
+
+A self-hosted gateway's operator can let users connect plans there ([Run A Gateway](/link/run-a-gateway#let-users-connect-plans)). The user needs no app and no computer: they pick the plan in the popup and sign in to the provider on the page itself. Claude shows a code to paste back; ChatGPT, Grok, Meta Muse and OpenCode Go show a code to enter at the provider; Vercel Token Pass takes a pasted key. The popup says the gateway keeps the sign-in and uses it only for the apps the user allows. The plan serves whether or not the user's computer is on, and carries no `device` in the grant.
+
 ## For Developers
 
 A user who works in a terminal can skip the app. The popup shows one command that installs the `dari` CLI and pairs the computer:

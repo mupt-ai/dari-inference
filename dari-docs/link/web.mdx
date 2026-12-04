@@ -26,7 +26,7 @@ const { linkToken } = await createLinkToken({
 
 | Option | Meaning |
 | --- | --- |
-| `plans` | `["api_key"]` or `"supported"`: Link offers only API keys. Default: all. See [What Users Can Connect](/link/what-users-can-connect). |
+| `plans` | `["api_key"]`, plan kinds, or `"supported"`. Default: all. A self-hosted gateway offers only the plans its operator lists. See [What Users Can Connect](/link/what-users-can-connect). |
 | `keyProviders` | API key providers, such as `["openai", "openrouter"]`. Default: all. |
 | `purposes` | Text shown beside the plans: `{ any_app }`. |
 | `allowPooling` | `true` lets the user share several keys of one provider. Default: one per provider. |

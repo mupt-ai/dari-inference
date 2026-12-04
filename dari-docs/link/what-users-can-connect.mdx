@@ -8,7 +8,7 @@ icon: "plug"
 
 Link offers every plan below and any [API key](#api-keys).
 
-| Plan | `kind` | Kept |
+| Plan | `kind` | Kept on hosted Dari |
 | --- | --- | --- |
 | Claude Pro, Max or Ultra | `anthropic_claude_code` | On the user's computer |
 | ChatGPT Plus or Pro | `openai_codex` | On the user's computer |
@@ -17,6 +17,8 @@ Link offers every plan below and any [API key](#api-keys).
 | OpenCode Go | `opencode_go` | On the user's computer |
 | Vercel Token Pass | `vercel_token_pass` | On the user's computer |
 | Any [API key](#api-keys) | `api_key` | By Dari |
+
+Where a plan is kept depends on the gateway. Hosted Dari never holds a plan's sign-in, so the column above is where it lives. A [self-hosted gateway](/link/run-a-gateway#let-users-connect-plans) offers API keys, plus only the plans its operator lists under `link.plans`; it keeps those itself, in its own database or the operator's own store, and has no computer to relay to. Those plans carry no `device`, and serve whenever the gateway is up.
 
 Leaving `plans` out offers all of them, as `plans: "supported"` does. To offer only some, name their kinds:
 

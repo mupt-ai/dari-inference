@@ -13,7 +13,7 @@ Dari Link lets your users connect the AI subscriptions and API keys they already
 ## How It Works
 
 1. **The user clicks Connect With Dari.** A popup opens, and they sign in with Dari.
-2. **They pick what to share.** A Claude, ChatGPT, Grok, Meta Muse, OpenCode Go or Vercel Token Pass subscription, or an API key. They sign in to that provider the way they always do. A subscription that must stay on their own computer [connects from there](/link/how-users-connect), with the Dari app.
+2. **They pick what to share.** A Claude, ChatGPT, Grok, Meta Muse, OpenCode Go or Vercel Token Pass subscription, or an API key. They sign in to that provider the way they always do. On hosted Dari, a subscription stays on their own computer and [connects from there](/link/how-users-connect), with the Dari app. On a [self-hosted gateway](/link/run-a-gateway), the operator can keep the subscriptions users connect instead.
 3. **Your app is connected.** The popup closes with a `code`. Your server exchanges it for a refresh token and uses that for every model request.
 
 ## What You Don't Build
@@ -49,4 +49,4 @@ Hosted Link is free for the first 100 users each month, then $0.25 per user per 
   </Card>
 </CardGroup>
 
-Link runs on hosted Dari (`https://routing.dari.dev`), where conversations are not stored, or on your own [self-hosted gateway](/link/run-a-gateway).
+Link runs on hosted Dari (`https://routing.dari.dev`), where conversations are not stored and users' plans stay on their own computers, or on your own [self-hosted gateway](/link/run-a-gateway), where you choose which plans users may connect and where the gateway stores them. Your app is written the same for both.
