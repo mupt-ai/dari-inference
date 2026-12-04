@@ -7,7 +7,13 @@ import {
 } from "@/routes/observability/activityFilterState";
 import { ACTIVITY_VIEWS } from "@/routes/observability/activityViews";
 
-export function ActivityTabs({ className }: { className?: string }) {
+export function ActivityTabs({
+  className,
+  views = ACTIVITY_VIEWS,
+}: {
+  className?: string;
+  views?: ReadonlyArray<(typeof ACTIVITY_VIEWS)[number]>;
+}) {
   const [searchParams] = useSearchParams();
   const filters = activityFiltersFromSearchParams(searchParams);
 
@@ -19,7 +25,7 @@ export function ActivityTabs({ className }: { className?: string }) {
       )}
       aria-label="Activity Views"
     >
-      {ACTIVITY_VIEWS.map((tab) => {
+      {views.map((tab) => {
         const filterSearch = activityFilterSearchParams(filters).toString();
         return (
           <NavLink

@@ -1,9 +1,11 @@
 import { useMemo } from "react";
 import { Outlet, useLocation, useOutletContext } from "react-router-dom";
 
+import { canViewOrganizationActivity } from "@/lib/organizationRoles";
 import type { AppContext } from "@/routes/AppLayout";
 import { ActivityErrorBanner } from "@/routes/observability/activityComponents";
 import { ActivityHeader } from "@/routes/observability/ActivityHeader";
+import { activityViewsFor } from "@/routes/observability/activityViews";
 import {
   useActivityFilters,
   type ActivityFilterState,
@@ -62,6 +64,7 @@ export function ActivityLayout() {
           isRefreshing={activityFilters.isRefreshing}
           onRefresh={activityFilters.refresh}
           showSourceProtocols
+          views={activityViewsFor(canViewOrganizationActivity(ctx.currentOrg.role))}
           // Pull requests are listed by when sessions were linked, not by these filters.
           showFilters={!location.pathname.startsWith("/activity/pull-requests")}
         />

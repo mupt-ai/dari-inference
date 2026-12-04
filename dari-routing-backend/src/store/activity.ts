@@ -13,12 +13,13 @@ import { newId } from "../db/ids";
 const PLATFORM_ADMIN_EMAILS = new Set(["avyay@mupt.ai", "ben@mupt.ai"]);
 
 /**
- * Port of the control plane's Activity caller check: the route auth of
- * `/organizations/{id}` (a user session JWT for an ID, an org management
- * API key for `current`), then admin membership. 401 for a caller it cannot
- * authenticate, 403 or 404 for one that is not an organization admin, each
- * with the API's own detail. A session is verified before a connection is
- * taken, so a JWKS fetch never holds one inference needs.
+ * The Activity caller check: the route auth of `/organizations/{id}` (a user
+ * session JWT for an ID, an org management API key for `current`), then
+ * membership. An owner or admin reads the organization; a member reads only
+ * the sessions attributed to them (`ownOnly`). 401 for a caller it cannot
+ * authenticate, 403 or 404 for one outside the organization, each with the
+ * API's own detail. A session is verified before a connection is taken, so a
+ * JWKS fetch never holds one inference needs.
  */
 export async function activityCaller(
   db: RoutingDb,
@@ -65,8 +66,7 @@ async function callerMembership(
     userId = user;
   }
   const access = await organizationAccess(sql, organizationId, userId);
-  assertCanManage(access, organizationId, userId);
-  return { organizationId, userId };
+  return { organizationId, userId, ownOnly: !managesOrganization(access, organizationId, userId) };
 }
 
 /** The organization's state for one user: live, their role if any, and their email. */
@@ -77,18 +77,19 @@ export type OrganizationAccess = {
 } | null;
 
 /**
- * Decide whether a user may manage an organization, given what the store
- * loaded. A platform admin who is not a member manages it as an admin.
+ * Whether a user in an organization manages it, given what the store loaded:
+ * true for an owner or admin, false for a member. Throws for a user outside
+ * it. A platform admin who is not a member manages it as an admin.
  */
-export function assertCanManage(access: OrganizationAccess, organizationId: string, userId: string): void {
+export function managesOrganization(access: OrganizationAccess, organizationId: string, userId: string): boolean {
   if (!access?.live) throw activityError(404, `Unknown organization ${pyRepr(organizationId)}.`);
   const role = access.role ?? (PLATFORM_ADMIN_EMAILS.has(access.email ?? "") ? "ADMIN" : null);
   if (role === null) {
     throw activityError(403, `User ${pyRepr(userId)} cannot access organization ${pyRepr(organizationId)}.`);
   }
-  if (role !== "OWNER" && role !== "ADMIN") {
-    throw activityError(403, `User ${pyRepr(userId)} cannot manage organization ${pyRepr(organizationId)}.`);
-  }
+  if (role === "OWNER" || role === "ADMIN") return true;
+  if (role === "MEMBER") return false;
+  throw activityError(403, `User ${pyRepr(userId)} cannot manage organization ${pyRepr(organizationId)}.`);
 }
 
 async function userIdForSubject(sql: SQL, subject: string): Promise<string | null> {

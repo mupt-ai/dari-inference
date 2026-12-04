@@ -58,6 +58,7 @@ import {
 import { CREDIT_REQUIRED_EVENT, type CreditRequiredEventDetail } from "@/lib/api";
 import { identifyPostHogUser } from "@/lib/posthog";
 import { canViewOrganizationActivity } from "@/lib/organizationRoles";
+import { MEMBER_ACTIVITY_PATH } from "@/routes/observability/activityViews";
 import { signOut } from "@/lib/supabase";
 import { cn, errorMessage } from "@/lib/utils";
 
@@ -429,13 +430,15 @@ function AppNav({ ctx: { user, currentOrg } }: { ctx: AppContext }) {
               icon={Lock}
             />
             <SidebarNavItem to="/routers" label="Routers" icon={RouteIcon} />
-            {canViewOrganizationActivity(currentOrg.role) ? (
-              <SidebarNavItem
-                to="/activity"
-                label="Activity"
-                icon={ChartSpline}
-              />
-            ) : null}
+            <SidebarNavItem
+              to={
+                canViewOrganizationActivity(currentOrg.role)
+                  ? "/activity"
+                  : MEMBER_ACTIVITY_PATH
+              }
+              label="Activity"
+              icon={ChartSpline}
+            />
           </SidebarMenu>
         </SidebarGroupContent>
       </SidebarGroup>

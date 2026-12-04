@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ComponentProps } from "react";
 import { RefreshCw } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -24,6 +24,7 @@ export function ActivityHeader({
   onRefresh,
   showSourceProtocols = false,
   showFilters = true,
+  views,
 }: {
   title?: string;
   lastUpdatedAt: number | null;
@@ -34,6 +35,7 @@ export function ActivityHeader({
   onRefresh: () => void;
   showSourceProtocols?: boolean;
   showFilters?: boolean;
+  views?: ComponentProps<typeof ActivityTabs>["views"];
 }) {
   const [showRefreshIndicator, setShowRefreshIndicator] = useState(false);
   const refreshStartedAt = useRef<number | null>(null);
@@ -95,7 +97,7 @@ export function ActivityHeader({
       </div>
 
       <div className="mt-5">
-        <ActivityTabs />
+        <ActivityTabs views={views} />
         {showFilters ? (
           <ActivityFilterScroller>
             <Filters

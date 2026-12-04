@@ -12,6 +12,8 @@ dari traces search "stripe webhook"
 
 Search ignores case and looks back 30 days; pass `--since 2026-11-01` to look further, up to 366 days. Each result shows the session's title, the text around the match, and the command that opens it. Titles and identifiers match too. A session's last reply is not searchable, and requests made in private mode are never stored. Add `--json` for the API response.
 
+Owners and admins search every session in the organization. Members search, list, and read their own: the sessions attributed to them, in the CLI and in **Activity → Agent Sessions**. That makes these commands a way for a coding agent to look up what you and it did before.
+
 Search works the same signed in to Dari and on a gateway of your own, which searches the sessions it keeps. To search sessions an agent ran without Dari, bring them in first with `dari traces import`.
 
 ## List And Sort

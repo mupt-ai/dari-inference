@@ -50,6 +50,16 @@ export const ACTIVITY_VIEWS = [
 
 export type ActivityViewId = (typeof ACTIVITY_VIEWS)[number]["id"];
 
+/** Where a member's Activity lives: their own agent sessions. */
+export const MEMBER_ACTIVITY_PATH = "/activity/conversations";
+
+/** The views a role sees: all of them, or a member's own agent sessions. */
+export function activityViewsFor(canViewOrganization: boolean) {
+  return canViewOrganization
+    ? ACTIVITY_VIEWS
+    : ACTIVITY_VIEWS.filter((view) => view.to === MEMBER_ACTIVITY_PATH);
+}
+
 export function activityViewForPath(pathname: string) {
   const normalizedPath = pathname.replace(/\/+$/, "") || "/";
   const view = ACTIVITY_VIEWS.find((candidate) =>

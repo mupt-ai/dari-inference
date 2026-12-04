@@ -72,7 +72,7 @@ export function hostedActivity(env: Env = process.env, deps: HostedActivityDeps 
     // Bytes the object store just read, so their buffer is a plain ArrayBuffer.
     readBlob: async (bucket, key) => (await store().read(bucket, key)) as Uint8Array<ArrayBuffer> | null,
     async importRequest(caller, report) {
-      // The gateway admits only an organization admin, whose user ID it passes.
+      // The import route admits only an organization admin, whose user ID it passes.
       if (caller.userId === undefined) throw activityError(422, "user_id: Field required");
       try {
         // Stored once per request ID, so a retried import never duplicates.

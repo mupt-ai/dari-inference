@@ -42,7 +42,7 @@ describeWithDatabase("activity store", () => {
 
   test("an owner's session reads their organization", async () => {
     const { organizationId, userId } = await seedOrganization(admin);
-    expect(await activityCaller(writerDb, verifierFor(userId), organizationId, JWT)).toEqual({ organizationId, userId });
+    expect(await activityCaller(writerDb, verifierFor(userId), organizationId, JWT)).toEqual({ organizationId, userId, ownOnly: false });
   });
 
   test("an org management key reads its own organization as current", async () => {
@@ -54,16 +54,25 @@ describeWithDatabase("activity store", () => {
       INSERT INTO organization_api_keys (id, organization_id, label, key_prefix, key_hash, key_kind, key_type, created_by_user_id)
       VALUES (${id}, ${organizationId}, 'Test', ${id}, ${hash}, 'MANUAL', 'management', ${userId})
     `;
-    expect(await activityCaller(writerDb, verifierFor(null), "current", plaintext)).toEqual({ organizationId, userId });
+    expect(await activityCaller(writerDb, verifierFor(null), "current", plaintext)).toEqual({ organizationId, userId, ownOnly: false });
     expect(await refusal(activityCaller(writerDb, verifierFor(null), "current", "dak_unknown"))).toEqual({
       status: 401,
       detail: "Missing or invalid API key",
     });
   });
 
-  test("callers who are not admins are refused with the API's detail", async () => {
+  test("a member is admitted to their own sessions only", async () => {
     const { organizationId } = await seedOrganization(admin);
     const member = await addMember(organizationId, "MEMBER");
+    expect(await activityCaller(writerDb, verifierFor(`sb_${member}`), organizationId, JWT)).toEqual({
+      organizationId,
+      userId: member,
+      ownOnly: true,
+    });
+  });
+
+  test("callers outside the organization are refused with the API's detail", async () => {
+    const { organizationId } = await seedOrganization(admin);
     const stranger = await addMember((await seedOrganization(admin)).organizationId, "OWNER");
 
     expect(await refusal(activityCaller(writerDb, verifierFor(null), organizationId, JWT))).toEqual({
@@ -74,10 +83,6 @@ describeWithDatabase("activity store", () => {
     expect(await refusal(activityCaller(writerDb, verifierFor("sb_nobody"), organizationId, JWT))).toEqual({
       status: 403,
       detail: "User has not been bootstrapped yet. Call POST /v1/me/bootstrap first.",
-    });
-    expect(await refusal(activityCaller(writerDb, verifierFor(`sb_${member}`), organizationId, JWT))).toEqual({
-      status: 403,
-      detail: `User '${member}' cannot manage organization '${organizationId}'.`,
     });
     expect(await refusal(activityCaller(writerDb, verifierFor(`sb_${stranger}`), organizationId, JWT))).toEqual({
       status: 403,

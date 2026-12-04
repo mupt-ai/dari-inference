@@ -32,6 +32,7 @@ import type { AppContext } from "@/routes/AppLayout";
 import { ConversationModelRoute } from "@/routes/observability/ConversationModelRoute";
 import { ConversationContextRuns } from "@/routes/observability/ConversationContextRuns";
 import { ConversationTimeline } from "@/routes/observability/ConversationTimeline";
+import { canViewOrganizationActivity } from "@/lib/organizationRoles";
 import { CommitList, PullRequestList } from "@/routes/observability/PullRequestLinks";
 import { ConversationQueryList, SessionStreamPicker } from "./SessionStreamPicker";
 import { EmptyState } from "@/routes/observability/activityComponents";
@@ -397,6 +398,7 @@ function ConversationHeader({
   commits: ConversationCommit[];
   title: string;
 }) {
+  const { role } = useOutletContext<AppContext>().currentOrg;
   const metrics = [
     {
       label: "Messages",
@@ -464,7 +466,10 @@ function ConversationHeader({
         {conversation.pull_requests.length > 0 ? (
           <div className="flex min-w-0 items-start gap-3 border-t border-border bg-card px-3 py-2">
             <span className="w-24 shrink-0 text-xs leading-6 text-faint">Pull Requests</span>
-            <PullRequestList pullRequests={conversation.pull_requests} />
+            <PullRequestList
+              pullRequests={conversation.pull_requests}
+              showAllSessions={canViewOrganizationActivity(role)}
+            />
           </div>
         ) : null}
         {commits.length > 0 ? (

@@ -66,11 +66,21 @@ test("a session without pull requests shows an empty cell", () => {
 test("a session's pull requests link to GitHub and into Activity", () => {
   const markup = renderToStaticMarkup(
     <MemoryRouter>
-      <PullRequestList pullRequests={[pullRequest(1216)]} />
+      <PullRequestList pullRequests={[pullRequest(1216)]} showAllSessions />
     </MemoryRouter>,
   );
   expect(markup).toContain("https://github.com/mupt-ai/dari-mono/pull/1216");
   expect(markup).toContain('href="/activity/pull-requests/mupt-ai/dari-mono/1216"');
+});
+
+test("a member's session links its pull requests to GitHub only", () => {
+  const markup = renderToStaticMarkup(
+    <MemoryRouter>
+      <PullRequestList pullRequests={[pullRequest(1216)]} showAllSessions={false} />
+    </MemoryRouter>,
+  );
+  expect(markup).toContain("https://github.com/mupt-ai/dari-mono/pull/1216");
+  expect(markup).not.toContain("/activity/pull-requests/");
 });
 
 test("a pull request label falls back to the number when it has no title", () => {

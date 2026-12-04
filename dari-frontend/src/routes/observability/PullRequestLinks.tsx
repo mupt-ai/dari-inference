@@ -56,8 +56,14 @@ export function PullRequestCell({ pullRequests }: { pullRequests: ConversationPu
   );
 }
 
-/** Every pull request of a session, each with a jump to its Activity page. */
-export function PullRequestList({ pullRequests }: { pullRequests: ConversationPullRequest[] }) {
+/** Every pull request of a session, each with a jump to its Activity page for those who have one. */
+export function PullRequestList({
+  pullRequests,
+  showAllSessions,
+}: {
+  pullRequests: ConversationPullRequest[];
+  showAllSessions: boolean;
+}) {
   return (
     <ul className="flex min-w-0 flex-wrap gap-x-3 gap-y-1.5 text-xs">
       {pullRequests.map((pullRequest) => {
@@ -65,13 +71,15 @@ export function PullRequestList({ pullRequests }: { pullRequests: ConversationPu
         return (
           <li key={`${pullRequest.repository}#${pullRequest.number}`} className="flex min-w-0 items-center gap-2.5">
             <PullRequestGithubLink pullRequest={pullRequest} />
-            <Link
-              to={pullRequestPagePath(pullRequest.repository, pullRequest.number)}
-              aria-label={`Open ${label} In Activity`}
-              className="shrink-0 text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-            >
-              All Sessions
-            </Link>
+            {showAllSessions ? (
+              <Link
+                to={pullRequestPagePath(pullRequest.repository, pullRequest.number)}
+                aria-label={`Open ${label} In Activity`}
+                className="shrink-0 text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+              >
+                All Sessions
+              </Link>
+            ) : null}
           </li>
         );
       })}

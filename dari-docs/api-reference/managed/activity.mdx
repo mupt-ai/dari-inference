@@ -11,6 +11,8 @@ Activity is served by the routing service at `https://routing.dari.dev`. A [self
   `Bearer` plus a Management API key, or a gateway key on a self-hosted gateway.
 </ParamField>
 
+An owner's or admin's key reads the whole organization. A member's key reads only the sessions attributed to that member, through [Conversations](/api-reference/managed/activity/conversations), [Filter Options](/api-reference/managed/activity/filter-options), and `series`; every other endpoint answers `403`.
+
 <ParamField query="from" type="string" required>RFC 3339 range start, inclusive.</ParamField>
 <ParamField query="to" type="string" required>RFC 3339 range end, exclusive.</ParamField>
 <ParamField query="router_id" type="string">Limit to one router.</ParamField>

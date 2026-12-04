@@ -30,6 +30,7 @@ export function getOrganizationMemberRole(
   return members.find((member) => member.user_id === userId)?.role ?? null;
 }
 
+/** All of Activity. A member sees only their own agent sessions. */
 export function canViewOrganizationActivity(role: OrganizationRole): boolean {
   return role === "owner" || role === "admin";
 }
