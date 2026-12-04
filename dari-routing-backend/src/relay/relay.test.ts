@@ -1,6 +1,7 @@
 import type { SQL } from "bun";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { HttpError } from "@mupt-ai/dari-gateway/http/errors";
+import { XAI_APPROVAL_PENDING } from "@mupt-ai/dari-gateway/self_host/subscriptions/oauth";
 
 import { credentialCipher } from "../credentials/cipher";
 import type { RoutingDb } from "../db/client";
@@ -229,8 +230,10 @@ describeWithDatabase("Dari Link devices over the relay", () => {
         };
       }
       completions += 1;
-      // The browser on the computer has not come back yet, then it has.
+      // The browser on the computer has not come back yet (as a gateway says
+      // it now, then as an older one did), then it has.
       if (completions === 1) return { status: 202, chunks: [JSON.stringify({ detail: "Waiting." })] };
+      if (completions === 2) return { status: 400, chunks: [JSON.stringify({ detail: XAI_APPROVAL_PENDING })] };
       return {
         status: 200,
         chunks: [JSON.stringify({ id: "local-9", name: "OPENAI_CODEX", label: null, oauth_provider: "openai_codex", safe_metadata: { account_email: "ada@example.test" } })],
@@ -244,14 +247,15 @@ describeWithDatabase("Dari Link devices over the relay", () => {
       onDevice: { device: { id: device.id, name: "Ada's MacBook", online: true } },
     });
     expect(device.requests[0]).toMatchObject({ method: "POST", path: "/v1/subscriptions/oauth/sessions" });
-    expect(JSON.parse(Buffer.from(device.requests[0]!.body!, "base64").toString())).toEqual({ provider: "openai_codex" });
+    expect(JSON.parse(Buffer.from(device.requests[0]!.body!, "base64").toString())).toEqual({ provider: "openai_codex", sign_in: "chatgpt" });
     // The relay's secret is the relay's; the computer never sees it.
     expect(device.requests[0]!.headers.authorization).toBeUndefined();
 
     expect(await store.completeConnect(userId, started.session, "")).toBeNull();
+    expect(await store.completeConnect(userId, started.session, "")).toBeNull();
     const added = await store.completeConnect(userId, started.session, "");
     expect(added).toEqual({ subject: userId, credentialId: expect.stringMatching(/^ldp_/) });
-    expect(JSON.parse(Buffer.from(device.requests[2]!.body!, "base64").toString())).toEqual({
+    expect(JSON.parse(Buffer.from(device.requests[3]!.body!, "base64").toString())).toEqual({
       session_token: "sess-1",
       authorization_response: "",
     });

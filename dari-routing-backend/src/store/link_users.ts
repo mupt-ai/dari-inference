@@ -17,7 +17,7 @@ import type {
 import { checkProviderKey } from "@mupt-ai/dari-gateway/providers/key_check";
 import { isDevicePlanKind } from "@mupt-ai/dari-gateway/models/subscriptions";
 import type { SubscriptionKind } from "@mupt-ai/dari-gateway/types";
-import type { OAuthFetch } from "@mupt-ai/dari-gateway/self_host/subscriptions/oauth";
+import { isApprovalPending, type OAuthFetch } from "@mupt-ai/dari-gateway/self_host/subscriptions/oauth";
 
 import { authenticateApiKey } from "../auth/api_keys";
 import { InvalidSupabaseToken, type SupabaseJwtVerifier } from "../auth/supabase_jwt";
@@ -108,7 +108,12 @@ export function linkUserStore(deps: LinkUserDeps): LinkUserStore {
     if (devices.length === 0) throw deviceRequired();
     const device = devices.find((candidate) => candidate.online);
     if (device === undefined) throw deviceOffline(devices[0]!);
-    const response = await callDevice(deps.relay(), deps.fetch, device.id, "POST", "/v1/subscriptions/oauth/sessions", { provider: kind });
+    // A ChatGPT plan signs in with Sign in with ChatGPT: the computer opens
+    // the browser and finishes there, with no code for the user to carry.
+    const response = await callDevice(deps.relay(), deps.fetch, device.id, "POST", "/v1/subscriptions/oauth/sessions", {
+      provider: kind,
+      ...(kind === "openai_codex" ? { sign_in: "chatgpt" } : {}),
+    });
     if (response.status === 503) throw deviceOffline(device);
     if (!response.ok) throw await deviceRefusal(response);
     const started = await response.json() as { session_token: string; authorization_url: string; user_code: string | null };
@@ -147,7 +152,13 @@ export function linkUserStore(deps: LinkUserDeps): LinkUserStore {
     });
     if (response.status === 202) return null;
     if (response.status === 503) throw deviceOffline(device);
-    if (!response.ok) throw await deviceRefusal(response);
+    if (!response.ok) {
+      const refusal = await deviceRefusal(response);
+      // A gateway from before it answered 202 says so in words while the
+      // user has not approved a code yet.
+      if (isApprovalPending(refusal.message)) return null;
+      throw refusal;
+    }
     const plan = await response.json() as {
       id: string;
       name: string;
