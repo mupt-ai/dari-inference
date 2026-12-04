@@ -16,7 +16,7 @@ description: "List routed conversations and inspect their model steps."
 <ParamField query="status" type="string">`completed`, `provider_error`, `selector_error`, or `aborted`.</ParamField>
 <ParamField query="key_source" type="string">`user`, `managed`, or `subscription`.</ParamField>
 <ParamField query="source_scope" type="string">`openai_chat`, `openai_responses`, `anthropic_messages`, comma-separated, `all`, or `none`.</ParamField>
-<ParamField query="search" type="string">Search conversation identifiers and titles.</ParamField>
+<ParamField query="search" type="string">Case-insensitive text to find in what was said (prompts and replies), titles, identifiers, and router, key, or person names.</ParamField>
 <ParamField query="sort_by" type="string" default="last_active">`last_active`, `messages`, `model_steps`, `model_switches`, `spend`, or `tokens`.</ParamField>
 <ParamField query="sort_direction" type="string" default="desc">`asc` or `desc`.</ParamField>
 <ParamField query="limit" type="integer" default="20">Maximum conversations.</ParamField>
@@ -29,7 +29,7 @@ curl "https://routing.dari.dev/v1/organizations/current/routing/activity/convers
 ```
 </RequestExample>
 
-The response contains `conversations`, `conversation_count`, switch totals, and pagination fields.
+The response contains `conversations`, `conversation_count`, switch totals, and pagination fields. With `search`, each conversation also has `search_match`: its latest step whose text contains the search (`request_id`, `received_at`, and an `excerpt` around it), or `null` when it matched on its title or an identifier.
 
 ## Conversation Detail
 
@@ -42,5 +42,5 @@ GET /v1/organizations/{org}/routing/activity/conversations/{conversation_ref}
 <ParamField query="offset" type="integer" default="0">Steps to skip from the newest end.</ParamField>
 
 ```bash
-dari activity conversations get <conversation_ref>
+dari traces get <conversation_ref>
 ```

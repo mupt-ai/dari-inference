@@ -12,6 +12,14 @@ import { ReportError } from "./routing_report";
 import { ImportRefused, recordImportedRequest, recordPrivateRequest, recordRoutingRequest, type RoutingBlobs } from "./routing_requests";
 
 const hash = (seed: string) => new Bun.CryptoHasher("sha256").update(seed).digest("hex");
+// A retained request whose person asked one thing.
+const CLIENT_REQUEST = JSON.stringify({
+  sourceProtocol: "anthropic_messages",
+  items: [{ type: "message", role: "user", content: [{ type: "text", text: "fix the stripe webhook" }], contentShape: "parts" }],
+  tools: [],
+  generation: {},
+  stream: false,
+});
 
 describeWithDatabase("routing request log", () => {
   let admin: SQL;
@@ -87,7 +95,7 @@ describeWithDatabase("routing request log", () => {
       selected_model: "anthropic/claude",
       selected_provider: "anthropic",
       provider_key_source: "managed",
-      client_request_json: '{"messages":[]}',
+      client_request_json: CLIENT_REQUEST,
       client_request_format: "interaction_request_v1",
       client_response_json: '{"content":[]}',
       selector: {
@@ -127,7 +135,8 @@ describeWithDatabase("routing request log", () => {
     const [{ count: children }] = await admin`
       SELECT (SELECT count(*) FROM routing_tool_skill_events WHERE routing_request_id = ${id})
         + (SELECT count(*) FROM routing_tool_result_observations WHERE routing_request_id = ${id})
-        + (SELECT count(*) FROM routing_git_events WHERE routing_request_id = ${id}) AS count
+        + (SELECT count(*) FROM routing_git_events WHERE routing_request_id = ${id})
+        + (SELECT count(*) FROM routing_request_texts WHERE routing_request_id = ${id}) AS count
     `;
     return { requests, fees, children: Number(children) };
   };
@@ -160,9 +169,12 @@ describeWithDatabase("routing request log", () => {
     });
     expect(fees).toHaveLength(1);
     expect(fees[0]).toMatchObject({ provider: "dari", managed: true, total_cost_usd: "0.0100000000" });
-    expect(children).toBe(3);
+    expect(children).toBe(4);
     const stored = await blobs.store.read(blobs.bucket, requests[0]!.request_blob_key);
-    expect(new TextDecoder().decode(stored!)).toBe('{"messages":[]}');
+    expect(new TextDecoder().decode(stored!)).toBe(CLIENT_REQUEST);
+    // What the person asked is stored for trace search.
+    expect(await admin`SELECT organization_id, text FROM routing_request_texts WHERE routing_request_id = ${id}`)
+      .toEqual([{ organization_id: seed.organizationId, text: "fix the stripe webhook" }]);
     const [entry] = await admin`SELECT conversation_id FROM routing_prefix_entries WHERE prefix_hash = ${payload.prefix_entry.prefix_hash}`;
     expect(entry).toEqual({ conversation_id: "conv-1" });
   });
@@ -178,7 +190,7 @@ describeWithDatabase("routing request log", () => {
     expect(requests).toHaveLength(1);
     expect(requests[0]!.id).toBe(ids[0]);
     expect(fees).toHaveLength(1);
-    expect(children).toBe(3);
+    expect(children).toBe(4);
     expect(await blobs.store.read(blobs.bucket, requests[0]!.request_blob_key)).not.toBeNull();
   });
 

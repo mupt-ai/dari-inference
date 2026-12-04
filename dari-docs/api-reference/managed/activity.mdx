@@ -64,8 +64,9 @@ The CLI maps directly to these HTTP endpoints:
 | `dari activity models` | `GET .../routing/activity/models` |
 | `dari activity people` | `GET .../routing/activity/people-keys` |
 | `dari activity people series` | `GET .../routing/activity/people-series` |
-| `dari activity conversations` | `GET .../routing/activity/conversations` |
-| `dari activity conversations get <ref>` | `GET .../routing/activity/conversations/{ref}` |
+| `dari traces search <text>` / `dari traces list` | `GET .../routing/activity/conversations` |
+| `dari traces get <ref>` | `GET .../routing/activity/conversations/{ref}` |
+| `dari traces request <id>` | `GET .../routing/activity/requests/{id}/{part}` |
 | `dari activity pull-requests list` / `show` | `GET .../routing/activity/pull-requests[/{owner}/{repo}/{number}]` |
 | `dari activity tools` / `skills` | `GET .../routing/activity/tools-skills` |
 | `dari activity tools list` / `skills list` | `GET .../routing/activity/tools-skills/inventory` |

@@ -1,5 +1,7 @@
 import type { SQL } from "bun";
 
+import { stepSearchText } from "@mupt-ai/dari-gateway/activity/search_text";
+
 import type { RoutingDb } from "../db/client";
 import { newId } from "../db/ids";
 import type { ObjectStore } from "../storage/object_store";
@@ -262,6 +264,14 @@ async function storeRoutingRequest(
         // report can never charge it twice.
         const fee = routerFeeRow(report);
         if (fee !== null) await tx`INSERT INTO cost_events ${tx(fee)}`;
+        const searchText = zdr ? null : stepSearchText(report.clientRequestJson, report.clientRequestFormat);
+        if (searchText !== null) {
+          await tx`INSERT INTO routing_request_texts ${tx({
+            routing_request_id: requestPk,
+            organization_id: report.organizationId,
+            text: searchText,
+          })}`;
+        }
         if (report.toolSkillEvents.length > 0) {
           await tx`INSERT INTO routing_tool_skill_events ${tx(
             report.toolSkillEvents.map((event) => ({

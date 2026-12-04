@@ -2007,6 +2007,45 @@ class RoutingGitEvent(Base):
     commit_sha: Mapped[str | None] = mapped_column(Text, nullable=True)
 
 
+class RoutingRequestText(Base):
+    """The text a retained step adds to its conversation, for trace search.
+
+    The routing service writes the model's previous reply and the person's
+    new message, read from the step's retained request; Activity's
+    conversation search matches substrings of it through the trigram index.
+    """
+
+    __tablename__ = "routing_request_texts"
+    __table_args__ = (
+        Index(
+            "ix_routing_request_texts_text",
+            "text",
+            postgresql_using="gin",
+            postgresql_ops={"text": "gin_trgm_ops"},
+        ),
+    )
+
+    routing_request_id: Mapped[str] = mapped_column(
+        Text,
+        ForeignKey(
+            "routing_requests.id",
+            name="fk_routing_request_texts_routing_request_id_routing_requests",
+            ondelete="CASCADE",
+        ),
+        primary_key=True,
+    )
+    organization_id: Mapped[str] = mapped_column(
+        Text,
+        ForeignKey(
+            "organizations.id",
+            name="fk_routing_request_texts_organization_id_organizations",
+            ondelete="CASCADE",
+        ),
+        nullable=False,
+    )
+    text: Mapped[str] = mapped_column(Text, nullable=False)
+
+
 class LinkApp(Base):
     """One app registered for Dari Link: an OAuth client.
 
