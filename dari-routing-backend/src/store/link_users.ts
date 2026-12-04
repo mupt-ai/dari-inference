@@ -5,8 +5,18 @@ import { HttpError } from "@mupt-ai/dari-gateway/http/errors";
 import type { LinkAppRecord } from "@mupt-ai/dari-gateway/link/grants";
 import { linkKeyProviderName } from "@mupt-ai/dari-gateway/link/key_providers";
 import type { LinkUsers } from "@mupt-ai/dari-gateway/link/service";
-import type { LinkSignIn, LinkSubscription, LinkUsageWindow } from "@mupt-ai/dari-gateway/platform/platform";
+import type {
+  LinkConnect,
+  LinkDevice,
+  LinkDevicePairing,
+  LinkPlanAdded,
+  LinkSignIn,
+  LinkSubscription,
+  LinkUsageWindow,
+} from "@mupt-ai/dari-gateway/platform/platform";
 import { checkProviderKey } from "@mupt-ai/dari-gateway/providers/key_check";
+import { isDevicePlanKind } from "@mupt-ai/dari-gateway/models/subscriptions";
+import type { SubscriptionKind } from "@mupt-ai/dari-gateway/types";
 import type { OAuthFetch } from "@mupt-ai/dari-gateway/self_host/subscriptions/oauth";
 
 import { authenticateApiKey } from "../auth/api_keys";
@@ -14,12 +24,30 @@ import { InvalidSupabaseToken, type SupabaseJwtVerifier } from "../auth/supabase
 import type { CredentialCipher } from "../credentials/cipher";
 import type { RoutingDb } from "../db/client";
 import { newId } from "../db/ids";
+import { callDevice, type LinkRelay } from "../relay/client";
+import {
+  createPairing,
+  deletePlan,
+  devicePlansWithIds,
+  revokeDevice,
+  upsertPlan,
+  userDevice,
+  userDevicePlan,
+  userDevicePlans,
+  userDevices,
+} from "./link_devices";
 
 /** What a user's Link pages and management keys need from the control plane's rows. */
-export type LinkUserStore = Pick<
+export type LinkUserStore = Required<Pick<
   LinkUsers,
-  | "registerApp" | "manager" | "plans" | "plansWithIds" | "addKey" | "removePlan"
-> & { redeemSignIn: LinkSignIn["redeem"] };
+  | "registerApp" | "manager" | "plans" | "plansWithIds" | "addKey" | "startConnect" | "completeConnect"
+  | "removePlan"
+>> & {
+  redeemSignIn: LinkSignIn["redeem"];
+  devices(subject: string): Promise<LinkDevice[]>;
+  pairDevice(subject: string): Promise<LinkDevicePairing>;
+  removeDevice(subject: string, deviceId: string): Promise<boolean>;
+};
 
 export type LinkUserDeps = {
   db: () => RoutingDb;
@@ -27,7 +55,22 @@ export type LinkUserDeps = {
   cipher: () => CredentialCipher & { keyName: string };
   verifyJwt: () => SupabaseJwtVerifier;
   fetch: OAuthFetch;
+  /** Where users' computers are reached; throws 503 when unconfigured. */
+  relay: () => LinkRelay;
+  /** The device kinds Link offers and serves (`DARI_LINK_DEVICE_KINDS`). */
+  deviceKinds: () => readonly SubscriptionKind[];
+  /** The routing service's public base URL, which a computer pairs with; throws 503 when unconfigured. */
+  publicUrl: () => string;
 };
+
+// Where a Mac gets the Dari app, and the install that pairs as it installs.
+const MAC_DOWNLOAD_URL = "https://dari.dev/download/mac";
+const INSTALL_SCRIPT_URL = "https://dari.dev/install.sh";
+const PROD_ROUTING_URL = "https://routing.dari.dev";
+// A sign-in running on one of the user's computers: `device.<base64url JSON {device, token}>`.
+const DEVICE_SESSION_PREFIX = "device.";
+const DEVICE_PLAN_PREFIX = "ldp_";
+const INVALID_SESSION = "Invalid subscription authorization session.";
 
 // Platform admins act as an admin of any organization (`ADMIN_EMAILS`).
 const PLATFORM_ADMIN_EMAILS = new Set(["avyay@mupt.ai", "ben@mupt.ai"]);
@@ -52,6 +95,76 @@ export function linkUserStore(deps: LinkUserDeps): LinkUserStore {
     } catch {
       return null;
     }
+  };
+
+  // A device plan's sign-in, started on the user's computer seen most
+  // recently: the computer opens the provider's page itself where it can.
+  const startDeviceConnect = async (kind: SubscriptionKind, subject: string | null): Promise<LinkConnect> => {
+    if (!isDevicePlanKind(kind) || !deps.deviceKinds().includes(kind)) {
+      throw invalidRequest("Dari Link does not connect that kind of plan now.");
+    }
+    const userId = requireSubject(subject);
+    const devices = await run((sql) => userDevices(sql, userId));
+    if (devices.length === 0) throw deviceRequired();
+    const device = devices.find((candidate) => candidate.online);
+    if (device === undefined) throw deviceOffline(devices[0]!);
+    const response = await callDevice(deps.relay(), deps.fetch, device.id, "POST", "/v1/subscriptions/oauth/sessions", { provider: kind });
+    if (response.status === 503) throw deviceOffline(device);
+    if (!response.ok) throw await deviceRefusal(response);
+    const started = await response.json() as { session_token: string; authorization_url: string; user_code: string | null };
+    return {
+      session: `${DEVICE_SESSION_PREFIX}${Buffer.from(JSON.stringify({ device: device.id, token: started.session_token })).toString("base64url")}`,
+      authorizationUrl: started.authorization_url,
+      userCode: started.user_code ?? null,
+      onDevice: { device },
+    };
+  };
+
+  // Finish a sign-in on the user's computer: null while it still waits on
+  // the user, then the plan it added.
+  const completeDeviceConnect = async (
+    subject: string | null,
+    session: string,
+    authorizationResponse: string,
+  ): Promise<LinkPlanAdded | null> => {
+    const userId = requireSubject(subject);
+    let started: { device?: unknown; token?: unknown };
+    try {
+      started = JSON.parse(Buffer.from(session.slice(DEVICE_SESSION_PREFIX.length), "base64url").toString("utf8"));
+    } catch {
+      throw invalidRequest(INVALID_SESSION);
+    }
+    if (!isRecord(started) || typeof started.device !== "string" || typeof started.token !== "string") {
+      throw invalidRequest(INVALID_SESSION);
+    }
+    const deviceId = started.device;
+    // Only the computer's own user finishes a sign-in on it.
+    const device = await run((sql) => userDevice(sql, userId, deviceId));
+    if (device === null) throw invalidRequest(INVALID_SESSION);
+    const response = await callDevice(deps.relay(), deps.fetch, device.id, "POST", "/v1/subscriptions/oauth/sessions/complete", {
+      session_token: started.token,
+      authorization_response: authorizationResponse,
+    });
+    if (response.status === 202) return null;
+    if (response.status === 503) throw deviceOffline(device);
+    if (!response.ok) throw await deviceRefusal(response);
+    const plan = await response.json() as {
+      id: string;
+      name: string;
+      label: string | null;
+      oauth_provider: string;
+      safe_metadata?: { account_email?: string };
+    };
+    const credentialId = await run((sql) => upsertPlan(sql, { id: device.id, userId }, {
+      id: plan.id,
+      provider: plan.oauth_provider,
+      name: plan.name,
+      label: plan.label,
+      account_email: plan.safe_metadata?.account_email ?? null,
+      unavailable_until: null,
+      usage: [],
+    }));
+    return { subject: userId, credentialId };
   };
 
   return {
@@ -88,15 +201,50 @@ export function linkUserStore(deps: LinkUserDeps): LinkUserStore {
       });
     },
 
-    plans: (subject) => run((sql) => userPlans(sql, subject)),
+    // Plans held here and API keys, then the plans on the user's computers.
+    plans: (subject) => run(async (sql) => [...await userPlans(sql, subject), ...await userDevicePlans(sql, subject)]),
 
     async plansWithIds(ids) {
       if (ids.length === 0) return [];
-      return await run((sql) => plansWithIds(sql, ids));
+      return await run(async (sql) => [...await plansWithIds(sql, ids), ...await devicePlansWithIds(sql, ids)]);
     },
 
     // Forget one of the user's plans or keys; their grants are untouched.
-    removePlan: (subject, credentialId) => run((sql) => removeUserPlan(sql, subject, credentialId)),
+    async removePlan(subject, credentialId) {
+      if (!credentialId.startsWith(DEVICE_PLAN_PREFIX)) return await run((sql) => removeUserPlan(sql, subject, credentialId));
+      const plan = await run((sql) => userDevicePlan(sql, subject, credentialId));
+      if (plan === null) return false;
+      // The computer signs the plan out. One that is offline would report the
+      // plan again when it reconnects, so it has to be online for this.
+      const response = await callDevice(
+        deps.relay(), deps.fetch, plan.deviceId, "DELETE", `/v1/subscriptions/${encodeURIComponent(plan.localId)}?scope=user`,
+      );
+      if (response.status === 503) {
+        const device = (await run((sql) => userDevices(sql, subject))).find((candidate) => candidate.id === plan.deviceId);
+        throw deviceOffline(device ?? { id: plan.deviceId, name: "Your computer", online: false });
+      }
+      if (!response.ok && response.status !== 404) throw await deviceRefusal(response);
+      await run((sql) => deletePlan(sql, credentialId));
+      return true;
+    },
+
+    devices: (subject) => run((sql) => userDevices(sql, subject)),
+
+    async pairDevice(subject) {
+      const publicUrl = deps.publicUrl();
+      const { code, expiresAt } = await run((sql) => createPairing(sql, subject));
+      return {
+        code,
+        expiresAt: expiresAt.toISOString(),
+        appUrl: `dari://pair?code=${encodeURIComponent(code)}&url=${encodeURIComponent(publicUrl)}`,
+        downloadUrl: MAC_DOWNLOAD_URL,
+        // Prod is the CLI's default; any other Dari is named, so the computer pairs with it.
+        command: `curl -fsSL ${INSTALL_SCRIPT_URL} | bash -s -- --pair ${code}`
+          + (publicUrl === PROD_ROUTING_URL ? "" : ` --url ${publicUrl}`),
+      };
+    },
+
+    removeDevice: (subject, deviceId) => run((sql) => revokeDevice(sql, subject, deviceId)),
 
     // One of the user's provider API keys, stored once its provider does not refuse it.
     async addKey(subject, rawProvider, apiKey) {
@@ -117,6 +265,14 @@ export function linkUserStore(deps: LinkUserDeps): LinkUserStore {
       const credentialId = newId("cred");
       await run((sql) => insertApiKey(sql, { credentialId, userId, provider, value, ciphertext, keyName }));
       return { subject: userId, credentialId };
+    },
+
+    // Every plan signs in on the user's own computer.
+    startConnect: (kind, subject) => startDeviceConnect(kind, subject),
+
+    async completeConnect(subject, session, authorizationResponse) {
+      if (!session.startsWith(DEVICE_SESSION_PREFIX)) throw invalidRequest(INVALID_SESSION);
+      return await completeDeviceConnect(subject, session, authorizationResponse);
     },
 
     // Who a sign-in ticket the Dari app sealed names, for which state; null for anything else.
@@ -333,6 +489,24 @@ function sha256(value: string): string {
 function requireSubject(subject: string | null): string {
   if (subject === null) throw new Error("A hosted Dari Link plan needs a signed-in user.");
   return subject;
+}
+
+function deviceRequired(): HttpError {
+  return new HttpError(409, "Pair a computer with Dari to connect this plan.", "link_device_required");
+}
+
+function deviceOffline(device: LinkDevice): HttpError {
+  return new HttpError(409, `Open Dari on ${device.name} to continue.`, "link_device_offline");
+}
+
+// What a computer answered when it refused a call: its own words and status.
+async function deviceRefusal(response: Response): Promise<HttpError> {
+  const body: unknown = await response.json().catch(() => null);
+  const detail = isRecord(body) ? body.detail ?? (isRecord(body.error) ? body.error.message : undefined) : undefined;
+  const message = typeof detail === "string" && detail.trim() ? detail : "The computer could not do that.";
+  if (response.status === 400 || response.status === 404) return invalidRequest(message);
+  if (response.status === 409) return new HttpError(409, message, "conflict_error");
+  return new HttpError(502, message, "provider_error");
 }
 
 function unauthenticated(): HttpError {

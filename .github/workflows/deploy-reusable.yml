@@ -308,7 +308,7 @@ jobs:
       TF_VAR_stripe_secret_key: ${{ secrets.STRIPE_SECRET_KEY }}
       TF_VAR_stripe_webhook_secret: ${{ secrets.STRIPE_WEBHOOK_SECRET }}
       TF_WORKING_DIR: ${{ inputs.tf_working_dir }}
-      CLOUD_RUN_SERVICE_NAMES: agent-host-api,dari-routing
+      CLOUD_RUN_SERVICE_NAMES: agent-host-api,dari-routing,dari-link-relay
 
     steps:
       - name: Check out repository
@@ -427,6 +427,13 @@ jobs:
             routing_image="${bootstrap_routing_image}"
             echo "Dari routing service does not exist yet; Terraform will bootstrap it with ${bootstrap_routing_image}."
           fi
+          # The Link relay runs the routing image; until its service exists, the
+          # image this commit builds (an older one has no relay role).
+          if ! link_relay_image="$(ready_revision_image dari-link-relay 2>/dev/null)"; then
+            bootstrap_routing_image="${GCP_REGION}-docker.pkg.dev/${GCP_PROJECT_ID}/agent-host/dari-routing:${GITHUB_SHA}"
+            link_relay_image="${bootstrap_routing_image}"
+            echo "Dari Link relay service does not exist yet; Terraform will bootstrap it with ${bootstrap_routing_image}."
+          fi
 
           # The sync job's image is replaced on every sync run and Terraform
           # ignores image drift, so a first deploy only needs any image that exists.
@@ -439,6 +446,7 @@ jobs:
           {
             echo "TF_VAR_cloud_run_image=${api_image}"
             echo "TF_VAR_routing_cloud_run_image=${routing_image}"
+            echo "TF_VAR_link_relay_cloud_run_image=${link_relay_image}"
             echo "TF_VAR_db_migration_image=${migration_image}"
             echo "TF_VAR_public_eval_sync_image=${sync_job_image:-${migration_image}}"
             echo "BOOTSTRAP_ROUTING_IMAGE=${bootstrap_routing_image}"
@@ -448,7 +456,7 @@ jobs:
         run: |
           set -euo pipefail
           if [ -z "${BOOTSTRAP_ROUTING_IMAGE:-}" ]; then
-            echo "Dari routing service already exists; no bootstrap image build needed."
+            echo "Dari routing and Link relay services already exist; no bootstrap image build needed."
             exit 0
           fi
           docker buildx build \
@@ -538,6 +546,7 @@ jobs:
       GCP_REGION: ${{ vars.GCP_REGION }}
       CLOUD_RUN_SERVICE_NAME: agent-host-api
       CLOUD_RUN_ROUTING_SERVICE_NAME: dari-routing
+      CLOUD_RUN_LINK_RELAY_SERVICE_NAME: dari-link-relay
 
     steps:
       - name: Check out repository
@@ -616,6 +625,14 @@ jobs:
             --project "${GCP_PROJECT_ID}" \
             --quiet
           gcloud run deploy "${CLOUD_RUN_ROUTING_SERVICE_NAME}" \
+            --image "${{ steps.routing-image.outputs.routing_image }}" \
+            --region "${GCP_REGION}" \
+            --project "${GCP_PROJECT_ID}" \
+            --quiet
+          # The Dari Link relay runs the routing image as its own always-on
+          # service (DARI_ROUTING_ROLE=link-relay). A new revision closes the
+          # computers' connections; each reconnects within seconds.
+          gcloud run deploy "${CLOUD_RUN_LINK_RELAY_SERVICE_NAME}" \
             --image "${{ steps.routing-image.outputs.routing_image }}" \
             --region "${GCP_REGION}" \
             --project "${GCP_PROJECT_ID}" \
@@ -907,6 +924,14 @@ jobs:
           gcloud storage cp dari-landing-page/dist/install.sh "gs://${BUCKET}/install.sh" \
             --content-type="text/plain; charset=utf-8" \
             --cache-control="public, max-age=300"
+
+          # dari.dev/download/mac, linked from the Dari Link page: the Mac app in the latest release.
+          # The bucket cannot redirect, so this page does.
+          mac='https://github.com/mupt-ai/dari/releases/latest/download/Dari-macos.zip'
+          printf '<!doctype html><meta http-equiv="refresh" content="0;url=%s"><a href="%s">Download Dari for Mac</a>\n' "$mac" "$mac" \
+            | gcloud storage cp - "gs://${BUCKET}/download/mac" \
+              --content-type="text/html" \
+              --cache-control="public, max-age=300"
 
           # The site's other pages answer 200 at their own paths instead of falling through to
           # the bucket's not-found page: each is the same index.html, which draws the page for

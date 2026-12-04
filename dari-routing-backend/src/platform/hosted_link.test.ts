@@ -343,6 +343,7 @@ describeWithDatabase("hosted Dari Link over the control plane's database", () =>
         link_granted: [{ kind: "vercel_token_pass", unavailable_until: null }],
         link_unserved: ["vercel-token-pass"],
         link_held: { "zai-org/GLM-5.3": "vercel_token_pass" },
+        link_offline: { anthropic: ["Ada's MacBook"] },
       },
     });
     const router = await resolveRouter({ routerId: "default", apiKey: child, clientHarness: "codex" });
@@ -359,11 +360,15 @@ describeWithDatabase("hosted Dari Link over the control plane's database", () =>
         message: "The Vercel Token Pass subscriptions this Dari Link grant may use are at their usage limits.",
         resets_at: null,
       },
+      // Its Claude plan lives on a computer that is offline.
+      anthropic: { code: "link_device_offline", message: expect.stringContaining("Ada's MacBook") },
     });
     expect(calls).toEqual([{
       url: RESOLVE,
       body: {
         link_grant: { id: grantId, pins: [{ model: "openai/gpt-5.5", thinking: "high" }], tags: { run: "r1" }, credential_ids: ["cred_a"] },
+        // The client, for a plan on the user's computer that serves only its own.
+        client_headers: { "x-dari-client-harness": "codex" },
       },
     }]);
     // A link token serves only the default router.

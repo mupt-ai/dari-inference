@@ -15,6 +15,7 @@ variables {
   db_deletion_protection             = true
   cloud_run_image                    = "example.test/api:test"
   routing_cloud_run_image            = "example.test/routing:test"
+  link_relay_cloud_run_image         = "example.test/routing:test"
   routing_grpo_policy_endpoint       = "https://policy.example.test"
   routing_grpo_policy_model          = "test"
   db_migration_image                 = "example.test/migrate:test"
@@ -53,6 +54,19 @@ run "bounded_production_capacity" {
   assert {
     condition     = length([for env in google_cloud_run_v2_service.api.template[0].containers[0].env : env if env.name == "DATABASE_MAX_OVERFLOW" && env.value == "0"]) == 1
     error_message = "API pools must disable overflow."
+  }
+  assert {
+    condition     = local.api_rollout_connection_ceiling + local.routing_rollout_connection_ceiling + local.link_relay_rollout_connection_ceiling <= var.database_connection_budget
+    error_message = "The Link relay's pool must fit the shared budget too."
+  }
+  assert {
+    condition = (
+      google_cloud_run_v2_service.link_relay.template[0].scaling[0].min_instance_count == 1 &&
+      google_cloud_run_v2_service.link_relay.template[0].scaling[0].max_instance_count == 1 &&
+      google_cloud_run_v2_service.link_relay.template[0].containers[0].resources[0].cpu_idle == false &&
+      google_cloud_run_v2_service.link_relay.template[0].timeout == "3600s"
+    )
+    error_message = "The Link relay holds every computer's connection: exactly one always-on instance with hour-long connections."
   }
 }
 

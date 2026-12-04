@@ -26,7 +26,7 @@ const dari = {
 };
 
 app.post("/api/dari/link-token", async (req, res) => {
-  // Any API key the user adds.
+  // Every subscription Link offers, and any API key.
   const { linkToken } = await createLinkToken({ ...dari, plans: "supported" });
   res.json({ linkToken });
 });

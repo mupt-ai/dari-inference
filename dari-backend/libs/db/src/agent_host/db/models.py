@@ -48,8 +48,12 @@ class User(Base):
 
     id: Mapped[str] = mapped_column(Text, primary_key=True)
     supabase_user_id: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
-    email: Mapped[str | None] = mapped_column(Text, nullable=True, unique=True, index=True)
-    phone: Mapped[str | None] = mapped_column(Text, nullable=True, unique=True, index=True)
+    email: Mapped[str | None] = mapped_column(
+        Text, nullable=True, unique=True, index=True
+    )
+    phone: Mapped[str | None] = mapped_column(
+        Text, nullable=True, unique=True, index=True
+    )
     display_name: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
@@ -2309,3 +2313,155 @@ class LinkUsage(Base):
     # plan or key that served it, which the grant's monthly limits count.
     cost_usd: Mapped[Any | None] = mapped_column(COST_DECIMAL, nullable=True)
     credential_id: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
+class LinkDevice(Base):
+    """A computer a user paired to Dari Link: their own local Dari gateway.
+
+    Its id is the gateway's id. The computer keeps a WebSocket open to the
+    Link relay, which serves Link requests for the plans on it; the plans'
+    tokens never leave it. ``token_hash`` is the SHA-256 of the device token
+    pairing issued; a gateway signed in with the user's Dari key has none.
+    Online means ``connected`` and seen within the last 75 seconds.
+    """
+
+    __tablename__ = "link_devices"
+
+    id: Mapped[str] = mapped_column(Text, primary_key=True)
+    user_id: Mapped[str] = mapped_column(
+        Text,
+        ForeignKey(
+            "users.id",
+            name="fk_link_devices_user_id_users",
+            ondelete="CASCADE",
+        ),
+        nullable=False,
+        index=True,
+    )
+    # What the user knows it as, such as "Ada's MacBook".
+    name: Mapped[str] = mapped_column(Text, nullable=False)
+    platform: Mapped[str | None] = mapped_column(Text, nullable=True)
+    version: Mapped[str | None] = mapped_column(Text, nullable=True)
+    token_hash: Mapped[str | None] = mapped_column(Text, nullable=True, unique=True)
+    connected: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=false()
+    )
+    # The relay connection that holds the computer now, so one that closes
+    # after the computer reconnected elsewhere does not mark it disconnected.
+    connection_id: Mapped[str | None] = mapped_column(Text, nullable=True)
+    last_seen_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+    # Unpaired: its token and connection are refused, and its plans serve nothing.
+    revoked_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+
+
+class LinkDevicePlan(Base):
+    """One plan on a paired computer, as the computer last reported it.
+
+    Grants name it by ``id`` among their ``credential_ids``, and its usage
+    rows by ``credential_id``; the id stays the same for the same plan
+    (``local_id``) on the same computer. A plan the computer stops reporting
+    is marked deleted.
+    """
+
+    __tablename__ = "link_device_plans"
+    __table_args__ = (
+        UniqueConstraint(
+            "device_id", "local_id", name="uq_link_device_plans_device_local_id"
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(Text, primary_key=True)
+    device_id: Mapped[str] = mapped_column(
+        Text,
+        ForeignKey(
+            "link_devices.id",
+            name="fk_link_device_plans_device_id_link_devices",
+            ondelete="CASCADE",
+        ),
+        nullable=False,
+    )
+    user_id: Mapped[str] = mapped_column(
+        Text,
+        ForeignKey(
+            "users.id",
+            name="fk_link_device_plans_user_id_users",
+            ondelete="CASCADE",
+        ),
+        nullable=False,
+        index=True,
+    )
+    # The plan's id on the computer.
+    local_id: Mapped[str] = mapped_column(Text, nullable=False)
+    # The kind of plan, such as ``openai_codex``.
+    provider: Mapped[str] = mapped_column(Text, nullable=False)
+    name: Mapped[str] = mapped_column(Text, nullable=False)
+    label: Mapped[str | None] = mapped_column(Text, nullable=True)
+    account_email: Mapped[str | None] = mapped_column(Text, nullable=True)
+    unavailable_until: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    # The quota windows it last reported:
+    # ``[{"model_family"?, "minutes", "utilization", "resets_at"}]``.
+    usage: Mapped[list[dict[str, Any]]] = mapped_column(
+        JSON_TYPE, nullable=False, server_default=text("'[]'")
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+    deleted_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+
+
+class LinkDevicePairing(Base):
+    """A one-time code that pairs a computer to a user, stored as its SHA-256.
+
+    The Link pages make one for a signed-in user; the computer redeems it
+    once, before ``expires_at``, for its device token.
+    """
+
+    __tablename__ = "link_device_pairings"
+
+    code_hash: Mapped[str] = mapped_column(Text, primary_key=True)
+    user_id: Mapped[str] = mapped_column(
+        Text,
+        ForeignKey(
+            "users.id",
+            name="fk_link_device_pairings_user_id_users",
+            ondelete="CASCADE",
+        ),
+        nullable=False,
+        index=True,
+    )
+    expires_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False
+    )
+    redeemed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    # The computer that redeemed it.
+    device_id: Mapped[str | None] = mapped_column(
+        Text,
+        ForeignKey(
+            "link_devices.id",
+            name="fk_link_device_pairings_device_id_link_devices",
+            ondelete="SET NULL",
+        ),
+        nullable=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )

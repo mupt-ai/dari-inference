@@ -93,7 +93,7 @@ docker compose port web 5173
 docker compose port routing 8080
 ```
 
-The frontend uses same-origin proxies when API/routing URLs are unset. Add `routing` when router endpoints are needed. Public eval data is opt-in: `docker compose --profile public-evals run --rm public-evals` (image built from `dari-benchmark-sync/Dockerfile`).
+The frontend uses same-origin proxies when API/routing URLs are unset. Add `routing` when router endpoints are needed, and `link-relay` for Dari Link computers (set `DARI_ROUTING_PUBLIC_URL`, and `DARI_LINK_RELAY_PUBLIC_URL` to an address the computer can reach). Public eval data is opt-in: `docker compose --profile public-evals run --rm public-evals` (image built from `dari-benchmark-sync/Dockerfile`).
 
 For managed-router examples, follow `dari/packages/router/examples/managed/README.md`. Router creation has no dry-run; validate against a test organization.
 

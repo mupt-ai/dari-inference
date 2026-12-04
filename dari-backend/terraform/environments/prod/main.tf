@@ -40,7 +40,9 @@ module "agent_host_stack" {
   database_connection_budget                = var.database_connection_budget
   routing_request_concurrency               = var.routing_request_concurrency
   routing_hostname                          = var.routing_hostname
+  link_relay_hostname                       = var.link_relay_hostname
   routing_cloud_run_image                   = var.routing_cloud_run_image
+  link_relay_cloud_run_image                = var.link_relay_cloud_run_image
   routing_cloud_run_max_instances           = var.routing_cloud_run_max_instances
   routing_cloud_run_min_instances           = var.routing_cloud_run_min_instances
   routing_memory_limit                      = var.routing_memory_limit

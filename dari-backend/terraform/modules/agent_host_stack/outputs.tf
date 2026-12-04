@@ -28,6 +28,11 @@ output "routing_service_url" {
   value       = google_cloud_run_v2_service.routing.uri
 }
 
+output "link_relay_url" {
+  description = "Public base URL users' computers connect to the Dari Link relay at."
+  value       = local.link_relay_public_url
+}
+
 output "api_base_url" {
   description = "Preferred public base URL for the API."
   value = (

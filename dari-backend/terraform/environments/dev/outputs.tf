@@ -170,3 +170,7 @@ output "landing_page_load_balancer_ip_address" {
 output "landing_page_url_map_name" {
   value = module.agent_host_stack.landing_page_url_map_name
 }
+
+output "link_relay_url" {
+  value = module.agent_host_stack.link_relay_url
+}

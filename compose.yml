@@ -155,6 +155,14 @@ services:
       SUPABASE_PUBLISHABLE_KEY: ${SUPABASE_PUBLISHABLE_KEY:-}
       DARI_API_URL: http://api:8080
       DARI_LINK_TURNSTILE_SITE_KEY: ${DARI_LINK_TURNSTILE_SITE_KEY:-}
+      # Dari Link's plans on users' computers: the relay this service tunnels
+      # through, the address computers connect to (set it to one they can
+      # reach, such as the relay's tunnel URL), and this service's own public
+      # URL, which a computer pairs with.
+      DARI_LINK_RELAY_URL: http://link-relay:8080
+      DARI_LINK_RELAY_PUBLIC_URL: ${DARI_LINK_RELAY_PUBLIC_URL:-}
+      DARI_LINK_RELAY_SECRET: ${DARI_LINK_RELAY_SECRET:-local-link-relay-secret}
+      DARI_ROUTING_PUBLIC_URL: ${DARI_ROUTING_PUBLIC_URL:-}
     ports:
       - "127.0.0.1:${ROUTING_HOST_PORT:-}:8080"
     volumes:
@@ -162,6 +170,29 @@ services:
       - routing-backend-node-modules:/app/dari-routing-backend/node_modules
       - ./dari/packages/gateway/src:/app/dari/packages/gateway/src
       - agent-host-object-store:/tmp/agent-host-object-store
+    restart: unless-stopped
+
+  # The Dari Link relay: the routing image in its relay role, which users'
+  # computers keep a WebSocket open to.
+  link-relay:
+    build:
+      context: .
+      dockerfile: dari-routing-backend/Dockerfile.dev
+    depends_on:
+      db-migrate:
+        condition: service_completed_successfully
+    environment:
+      PORT: 8080
+      DARI_ROUTING_ROLE: link-relay
+      DARI_ROUTING_DATABASE_URL: postgres://routing_service:routing_service_dev@postgres:5432/agent_host
+      DARI_LINK_RELAY_SECRET: ${DARI_LINK_RELAY_SECRET:-local-link-relay-secret}
+      DARI_ENV: ${DARI_ENV:-local}
+    ports:
+      - "127.0.0.1:${LINK_RELAY_HOST_PORT:-}:8080"
+    volumes:
+      - ./dari-routing-backend:/app/dari-routing-backend
+      - routing-backend-node-modules:/app/dari-routing-backend/node_modules
+      - ./dari/packages/gateway/src:/app/dari/packages/gateway/src
     restart: unless-stopped
 
   web:

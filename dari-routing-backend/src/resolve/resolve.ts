@@ -1,10 +1,18 @@
 import type { SQL } from "bun";
 import type { SubscriptionOAuthProvider } from "@mupt-ai/dari-gateway/providers/subscription_limits";
+import { modelSubscriptions, subscriptionClient, subscriptionModelProvider as kindProvider } from "@mupt-ai/dari-gateway/models/subscriptions";
+import { CLIENT_HARNESS_HEADER } from "@mupt-ai/dari-gateway/ingress/client_harness";
+import { HOSTED_DARI_PROVIDER } from "@mupt-ai/dari-gateway/platform/routing_contract";
+import { explicitModelSlug } from "@mupt-ai/dari-gateway/protocol/input/router_model";
+import { providerForModel } from "@mupt-ai/dari-router/policy-engine";
+import type { SubscriptionKind } from "@mupt-ai/dari-gateway/types";
 
 import { authenticateApiKey } from "../auth/api_keys";
 import type { CredentialCipher } from "../credentials/cipher";
 import { candidatesFor, DEFAULT_RESET_MIN_HOURS, type Source } from "@mupt-ai/dari-gateway/models/sources";
 import type { RoutingDb } from "../db/client";
+import { deviceBaseUrl, linkDeviceKinds, linkRelay, type LinkRelay } from "../relay/client";
+import { grantedDevicePlans, type GrantedDevicePlan } from "../store/link_devices";
 import { autoroutingAllowed, creditExhausted } from "../store/billing";
 import {
   activeModelHolds,
@@ -85,6 +93,8 @@ import {
 
 export const DEFAULT_ROUTER_ALIAS = "default";
 const ROUTER_PRIMARY_RETRIES_DEFAULT = 1;
+// Names the plan on the user's computer a relayed call is served on.
+const DEVICE_PLAN_HEADER = "X-Dari-Device-Plan";
 const PREFIX_HASHES_MAX = 200;
 
 /** The resolve request, as the hosted platform builds it. */
@@ -96,6 +106,9 @@ export type ResolvePayload = {
     tags: Record<string, string> | null;
     credential_ids: string[] | null;
   };
+  // The client's identifying headers, which a plan on the user's computer
+  // that serves only its own client checks.
+  client_headers?: Record<string, string>;
   prefix_hashes?: string[];
   conversation_id?: string;
   include_public_eval_catalog?: boolean;
@@ -179,6 +192,7 @@ type LinkGrant = {
 
 async function resolvePrincipal(routerId: string, payload: ResolvePayload, deps: ResolveDeps): Promise<Resolved | null> {
   const common = {
+    clientHeaders: payload.client_headers ?? {},
     prefixHashes: payload.prefix_hashes ?? null,
     conversationId: payload.conversation_id ?? null,
   };
@@ -253,6 +267,7 @@ type RouteReads = {
   bindings: BindingRow[];
   settings: ModelSettingRow[];
   linkPlans: LinkPlanRow[];
+  devicePlans: GrantedDevicePlan[];
 };
 
 async function routeReads(sql: SQL, router: RouterRow, grant: LinkGrant | null): Promise<RouteReads> {
@@ -261,6 +276,7 @@ async function routeReads(sql: SQL, router: RouterRow, grant: LinkGrant | null):
     bindings: grant === null ? await routerBindings(sql, router.id) : [],
     settings: await modelSettings(sql, router.id),
     linkPlans: grant === null ? [] : await userLinkPlans(sql, grant.user_id),
+    devicePlans: grant === null ? [] : await grantedDevicePlans(sql, grant.user_id, [...grant.credential_ids]),
   };
 }
 
@@ -291,6 +307,7 @@ function linkRoute(grant: LinkGrant): RouterRow {
 }
 
 type Principal = {
+  clientHeaders: Record<string, string>;
   prefixHashes: string[] | null;
   conversationId: string | null;
   apiKeyId: string | null;
@@ -318,7 +335,20 @@ async function resolvedRouter(
   // A grant's plans serve nothing here: only its API keys do.
   const granted: LinkPlanRow[] = [];
   let grantedKeys: LinkPlanRow[] = [];
+  // The grant's plans on the user's computers, of the kinds served from them,
+  // that serve this client: a Claude Code or Muse Code plan serves only its
+  // own, and to any other is no plan of the grant's at all.
+  let devicePlans: GrantedDevicePlan[] = [];
+  const deviceServes = (model: string, plan: GrantedDevicePlan) =>
+    modelSubscriptions(model).includes(plan.provider as SubscriptionKind);
+  const client = principal.clientHeaders[CLIENT_HARNESS_HEADER];
+  const servesClient = (plan: GrantedDevicePlan) => {
+    const only = subscriptionClient(plan.provider as SubscriptionKind);
+    return only === undefined || only === client;
+  };
   if (grant !== null) {
+    const deviceKinds = new Set<string>(linkDeviceKinds(deps.env));
+    devicePlans = reads.devicePlans.filter((plan) => deviceKinds.has(plan.provider) && servesClient(plan));
     const plans = reads.linkPlans.filter((record) => grant.credential_ids.has(record.id));
     grantedKeys = plans.filter((record) => record.credential_kind !== "oauth");
     const planProviders = new Set(granted.map(subscriptionModelProvider));
@@ -333,7 +363,9 @@ async function resolvedRouter(
     }
     const catalogProviders = new Map<string, string>();
     for (const entry of builtInCatalogEntries()) {
-      if (served.has(entry.provider) || planModels.has(entry.id)) catalogProviders.set(entry.id, entry.provider);
+      if (served.has(entry.provider) || planModels.has(entry.id) || devicePlans.some((plan) => deviceServes(entry.id, plan))) {
+        catalogProviders.set(entry.id, entry.provider);
+      }
     }
     enabledModels = [...new Set([...enabledModels, ...catalogProviders.keys(), ...gatewayProviders.keys()])];
     if (grant.pins !== null) {
@@ -361,6 +393,11 @@ async function resolvedRouter(
   const resets = new Map<string, number>();
   const heldBy = new Map<string, string>();
   const grantCredentialIds = grant?.credential_ids ?? null;
+  // The relay, read only when a computer serves.
+  let relay: LinkRelay | undefined;
+  // The first granted plan on an online computer that serves the model now.
+  const deviceFor = (model: string) =>
+    devicePlans.find((plan) => plan.online && plan.unavailableUntil === null && deviceServes(model, plan));
 
   const planFor = async (planProvider: string, model: string): Promise<StoredCredential | null> => {
     const oauth = OAUTH_BY_PROVIDER.get(planProvider)!;
@@ -404,6 +441,16 @@ async function resolvedRouter(
         return [planConfig, credential];
       },
     }));
+    // A plan on the user's computer serves first: the computer serves it
+    // through the relay with its own token.
+    const devicePlan = deviceFor(model);
+    if (devicePlan !== undefined) {
+      relay ??= linkRelay(deps.env);
+      planOptions.unshift({
+        servesClient: true,
+        candidate: async () => deviceCandidate(relay!, model, config, devicePlan, principal.clientHeaders),
+      });
+    }
     const modelCandidates = await candidatesFor(sources, planOptions, {
       // The router's saved key: its credential travels per provider.
       key: async (): Promise<Candidate | null> => {
@@ -424,11 +471,25 @@ async function resolvedRouter(
   if (grant !== null) {
     // What the grant cannot serve now, for the gateway to word.
     const wantedProviders = new Set(routableModels.flatMap((model) => [...(planOfferings.get(model)?.keys() ?? [])]));
+    // A provider whose granted computer plans serve a model nothing could serve.
+    const deviceUnserved = new Set(devicePlans.flatMap((plan) =>
+      routableModels.some((model) => !candidates.has(model) && deviceServes(model, plan)) ? [kindProvider(plan.provider as SubscriptionKind)] : []));
+    const online = devicePlans.filter((plan) => plan.online);
     linkFacts = {
-      link_granted: granted.map((record) => ({ kind: record.oauth_provider, unavailable_until: record.unavailable_until })),
-      link_unserved: [...new Set(granted.map(subscriptionModelProvider))]
-        .filter((provider) => wantedProviders.has(provider) && (plans.get(provider)?.credential ?? null) === null)
-        .sort(),
+      link_granted: [
+        ...granted.map((record) => ({ kind: record.oauth_provider, unavailable_until: record.unavailable_until })),
+        ...online.map((plan) => ({ kind: plan.provider, unavailable_until: plan.unavailableUntil })),
+      ],
+      link_unserved: [...new Set([
+        ...[...new Set(granted.map(subscriptionModelProvider))]
+          .filter((provider) => wantedProviders.has(provider) && (plans.get(provider)?.credential ?? null) === null),
+        ...deviceUnserved,
+      ])].sort(),
+      // Providers whose granted plans are all on computers that are offline, with those computers.
+      link_offline: Object.fromEntries([...deviceUnserved].flatMap((provider) => {
+        const ofProvider = devicePlans.filter((plan) => kindProvider(plan.provider as SubscriptionKind) === provider);
+        return ofProvider.some((plan) => plan.online) ? [] : [[provider, [...new Set(ofProvider.map((plan) => plan.deviceName))]]];
+      })),
       link_held: Object.fromEntries(
         [...heldBy.keys()].sort().filter((model) => !candidates.has(model)).map((model) => [model, heldBy.get(model)!]),
       ),
@@ -548,6 +609,7 @@ async function resolvedRouter(
     link_granted: linkFacts.link_granted ?? null,
     link_unserved: linkFacts.link_unserved ?? null,
     link_held: linkFacts.link_held ?? null,
+    link_offline: linkFacts.link_offline ?? null,
     link_pins: grant?.pins ? grant.pins.map(([model, thinking]) => ({ model, thinking })) : null,
     link_tags: grant !== null ? grant.tags : null,
     // A grant that does not save history keeps no request content.
@@ -582,6 +644,43 @@ async function resolvedRouter(
     autorouting_enabled: autorouting,
     ownConfigs: modelConfigs,
   };
+}
+
+/**
+ * A plan on the user's computer, served by the computer's own gateway through
+ * the relay: the model asked for by its Dari id, on the protocol hosted Dari
+ * itself is reached on, as a connected gateway reaches it.
+ */
+function deviceCandidate(
+  relay: LinkRelay,
+  model: string,
+  config: ExecutionConfig,
+  plan: GrantedDevicePlan,
+  clientHeaders: Record<string, string>,
+): Candidate {
+  const base = deviceBaseUrl(relay, plan.deviceId);
+  // Anthropic's client adds /v1 itself.
+  const anthropic = providerForModel(model) === "anthropic";
+  return [
+    {
+      ...config,
+      provider: HOSTED_DARI_PROVIDER,
+      native_model_id: explicitModelSlug(model),
+      api: anthropic ? "anthropic-messages" : "openai-responses",
+      base_url: anthropic ? base : `${base}/v1`,
+      headers: { ...clientHeaders, [DEVICE_PLAN_HEADER]: plan.localId },
+      credential_id: null,
+      supports_managed_key: false,
+      supports_fast_mode: false,
+      fast_mode_cost: null,
+    },
+    stored("subscription", {
+      key: relay.secret,
+      oauth_provider: plan.provider,
+      subscription_credential_id: plan.id,
+      subscription_account: plan.label ?? plan.accountEmail ?? plan.deviceName,
+    }),
+  ];
 }
 
 function subscriptionModelProvider(record: { oauth_provider: string | null }): string {
@@ -946,6 +1045,7 @@ function modelConfigBody(config: ExecutionConfig): Record<string, unknown> {
     supports_managed_key: config.supports_managed_key,
     fast_mode: config.fast_mode,
     fast_mode_cost: config.fast_mode_cost === null ? null : costBody(config.fast_mode_cost),
+    ...(config.headers === undefined ? {} : { headers: config.headers }),
   };
 }
 

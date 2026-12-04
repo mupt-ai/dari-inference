@@ -61,6 +61,20 @@ DARI_ROUTING_GRPO_POLICY_MODEL=router-grpo-fullctx150-nf4
 # unavailable. Endpoint, model, and timeout are package constants.
 DARI_ROUTING_JEV_API_KEY=...
 
+# Dari Link's plans on users' computers. The relay is this image run as its
+# own always-on, single-instance service (DARI_ROUTING_ROLE=link-relay, with
+# DARI_ROUTING_DATABASE_URL and DARI_LINK_RELAY_SECRET): each paired computer
+# keeps a WebSocket open to it at /v1/device/connect, and this service tunnels
+# Link requests to a computer through /internal/devices/<gateway id>/...
+DARI_LINK_RELAY_URL=https://relay.dari.dev
+DARI_LINK_RELAY_SECRET=...
+# Where computers connect, when not DARI_LINK_RELAY_URL.
+DARI_LINK_RELAY_PUBLIC_URL=
+# This service's public URL, which a computer pairs with.
+DARI_ROUTING_PUBLIC_URL=https://routing.dari.dev
+# The plan kinds Link serves from computers (comma list); unset means all.
+DARI_LINK_DEVICE_KINDS=
+
 # Optional observability. Blank/unset values keep each integration disabled.
 SENTRY_DSN=
 SENTRY_RELEASE=

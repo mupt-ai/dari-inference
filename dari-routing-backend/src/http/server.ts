@@ -14,6 +14,8 @@ import {
 } from "../ingress/auto_router";
 import { handleGatewayAccounts, handleGatewayRequests, handleGatewayRouter, handleGatewaySubscriptions } from "../ingress/gateway";
 import { handleLinkAppCheck, handleLinkAppNew, handleLinkClientSecretNew } from "../ingress/link_apps";
+import { handleDevicePair, handleDeviceRelay, handleDeviceUnpair } from "../ingress/link_devices";
+import { relaySecret, startRelay } from "../relay/relay";
 import { handleProviderKeyCheck } from "../ingress/provider_key_check";
 import { initPostHog, shutdownPostHog } from "../observability/posthog";
 import { initSentry, shutdownSentry } from "../observability/sentry";
@@ -52,6 +54,15 @@ export function createRequestHandler(
     if (url.pathname === "/internal/link/client-secrets/new" && request.method === "POST") {
       return await handleLinkClientSecretNew(request);
     }
+    if (url.pathname === "/v1/link/devices/pair" && request.method === "POST") {
+      return await handleDevicePair(request, sharedRoutingDb);
+    }
+    if (url.pathname === "/v1/link/devices/unpair" && request.method === "POST") {
+      return await handleDeviceUnpair(request, sharedRoutingDb);
+    }
+    if (url.pathname === "/v1/link/devices/relay" && request.method === "GET") {
+      return await handleDeviceRelay(request, sharedRoutingDb);
+    }
     if (url.pathname === "/v1/gateway/subscriptions" && request.method === "PUT") {
       return await handleGatewaySubscriptions(request);
     }
@@ -89,12 +100,23 @@ export function startServer(
 }
 
 if (import.meta.main) {
+  // The same image serves the routing service and, as its own always-on
+  // service, the Dari Link relay (`DARI_ROUTING_ROLE=link-relay`).
+  const role = process.env.DARI_ROUTING_ROLE ?? "routing";
   initSentry();
-  initPostHog();
-  // Activity reads the control plane's database over its own connection.
-  const server = startServer(port, undefined, { ...hostedPlatform, activity: hostedActivity() });
-  // Cloud Run sends SIGKILL 10 seconds after SIGTERM; the shutdown budget
-  // leaves time to close PostHog and Sentry.
-  installShutdownHandlers(server, () => Promise.all([shutdownPostHog(), shutdownSentry()]));
-  console.log(`dari-routing-backend listening on ${port}`);
+  if (role === "link-relay") {
+    const server = startRelay(port, { db: sharedRoutingDb, secret: relaySecret() });
+    installShutdownHandlers(server, () => shutdownSentry());
+    console.log(`dari link relay listening on ${port}`);
+  } else if (role === "routing") {
+    initPostHog();
+    // Activity reads the control plane's database over its own connection.
+    const server = startServer(port, undefined, { ...hostedPlatform, activity: hostedActivity() });
+    // Cloud Run sends SIGKILL 10 seconds after SIGTERM; the shutdown budget
+    // leaves time to close PostHog and Sentry.
+    installShutdownHandlers(server, () => Promise.all([shutdownPostHog(), shutdownSentry()]));
+    console.log(`dari-routing-backend listening on ${port}`);
+  } else {
+    throw new Error(`DARI_ROUTING_ROLE must be routing or link-relay, not ${JSON.stringify(role)}.`);
+  }
 }

@@ -21,6 +21,8 @@ const ENV = {
   DARI_MANAGED_OPENAI_API_KEY: MANAGED.openai,
   DARI_MANAGED_ANTHROPIC_API_KEY: MANAGED.anthropic,
   DARI_MANAGED_FIREWORKS_API_KEY: MANAGED.fireworks,
+  DARI_LINK_RELAY_URL: "https://relay.test",
+  DARI_LINK_RELAY_SECRET: "relay-secret",
 };
 const cipher = credentialCipher({ CREDENTIALS_CIPHER_BACKEND: "insecure" });
 const encrypt = (plaintext: string) => Buffer.from(plaintext, "utf8").toString("base64");
@@ -57,8 +59,8 @@ describeWithDatabase("resolve composed from Postgres", () => {
     checkouts = 0;
   });
 
-  const resolve = (routerId: string, payload: ResolvePayload): Promise<ResolveOutcome> =>
-    composeResolve(routerId, payload, { db, cipher, fetch, env: ENV });
+  const resolve = (routerId: string, payload: ResolvePayload, env: Record<string, string> = ENV): Promise<ResolveOutcome> =>
+    composeResolve(routerId, payload, { db, cipher, fetch, env });
 
   const ok = (outcome: ResolveOutcome): Record<string, any> => {
     if (outcome.status !== 200) throw new Error(`resolve answered ${outcome.status}: ${JSON.stringify(outcome.body)}`);
@@ -443,6 +445,79 @@ describeWithDatabase("resolve composed from Postgres", () => {
     expect(unserved).toMatchObject({ status: 424, body: { detail: { code: "link_grant_unserved", link_unserved: [] } } });
     await admin`UPDATE link_grants SET revoked_at = now() WHERE id = ${grantId}`;
     expect((await resolve("default", { link_grant: { id: grantId, pins: null, tags: null, credential_ids: null } })).status).toBe(401);
+  });
+
+  // A computer the user paired, seen `seenSecondsAgo` ago, with one plan on it.
+  const devicePlan = async (userId: string, kind: string, options: { seenSecondsAgo?: number; label?: string } = {}) => {
+    const deviceId = newId("gw");
+    await admin`
+      INSERT INTO link_devices (id, user_id, name, connected, last_seen_at)
+      VALUES (${deviceId}, ${userId}, 'Ada''s MacBook', true, now() - make_interval(secs => ${options.seenSecondsAgo ?? 5}))
+    `;
+    const id = newId("ldp");
+    const localId = newId("local");
+    await admin`
+      INSERT INTO link_device_plans (id, device_id, user_id, local_id, provider, name, label)
+      VALUES (${id}, ${deviceId}, ${userId}, ${localId}, ${kind}, 'PLAN', ${options.label ?? null})
+    `;
+    return { id, deviceId, localId };
+  };
+
+  test("a Link grant's plans on the user's computers serve through the relay first, and only while it is online", async () => {
+    const { organizationId, userId } = await seedOrganization(admin);
+    const claude = await devicePlan(userId, "anthropic_claude_code", { label: "Work" });
+    const chatgpt = await devicePlan(userId, "openai_codex");
+    const openaiKey = await userKey(userId, "openai", "sk-user");
+    const grantId = await linkGrant(organizationId, userId, [claude.id, chatgpt.id, openaiKey]);
+    const grant = { id: grantId, pins: null, tags: null, credential_ids: null };
+    const body = ok(await resolve("default", { link_grant: grant, client_headers: { "user-agent": "claude-cli/2.0", "x-dari-client-harness": "claude_code" } }));
+    expect(body.provider_credentials[OPUS]).toEqual({
+      apiKey: "relay-secret",
+      subscription: "anthropic_claude_code",
+      credentialId: claude.id,
+      account: "Work",
+    });
+    // Anthropic's client adds /v1 itself; the computer is asked for the model by its Dari id.
+    expect(body.model_configs[OPUS]).toMatchObject({
+      provider: "dari",
+      api: "anthropic-messages",
+      base_url: `https://relay.test/internal/devices/${claude.deviceId}`,
+      native_model_id: `dari/model/${OPUS}`,
+      headers: { "user-agent": "claude-cli/2.0", "X-Dari-Device-Plan": claude.localId },
+    });
+    expect(body.model_configs[GPT]).toMatchObject({
+      provider: "dari",
+      api: "openai-responses",
+      base_url: `https://relay.test/internal/devices/${chatgpt.deviceId}/v1`,
+      headers: { "X-Dari-Device-Plan": chatgpt.localId },
+    });
+    expect(body.provider_credentials[GPT]).toMatchObject({ subscription: "openai_codex", credentialId: chatgpt.id });
+    // The user's own key serves when the computer cannot.
+    expect(body.model_fallbacks[GPT]).toEqual([expect.objectContaining({ subscription: null, config: expect.objectContaining({ provider: "openai" }) })]);
+
+    // Not seen for longer than a ping allows: offline, and the key serves.
+    await admin`UPDATE link_devices SET last_seen_at = now() - interval '2 minutes' WHERE id = ${chatgpt.deviceId}`;
+    const offline = ok(await resolve("default", { link_grant: grant }));
+    expect(offline.provider_credentials[GPT]).toBeUndefined();
+    expect(offline.model_configs[GPT]).toMatchObject({ provider: "openai" });
+    // With only the computer granted, the grant waits on it.
+    const unserved = await resolve("default", { link_grant: { ...grant, credential_ids: [chatgpt.id] } });
+    expect(unserved).toMatchObject({
+      status: 424,
+      body: { detail: { code: "link_grant_unserved", link_unserved: ["openai"], link_offline: { openai: ["Ada's MacBook"] } } },
+    });
+
+    // A Claude plan serves only Claude Code: to another client the grant has
+    // no plan for Anthropic at all, not one at its limit or offline.
+    const otherClient = await resolve("default", { link_grant: { ...grant, credential_ids: [claude.id] } });
+    expect(otherClient).toMatchObject({
+      status: 424,
+      body: { detail: { code: "link_grant_unserved", link_granted: [], link_unserved: [], link_offline: {} } },
+    });
+
+    // A kind switched off for Link serves nothing from computers.
+    const switchedOff = ok(await resolve("default", { link_grant: grant }, { ...ENV, DARI_LINK_DEVICE_KINDS: "openai_codex" }));
+    expect(switchedOff.enabled_models).not.toContain(OPUS);
   });
 
   test("a custom model on its own credential, and prefix hits for the router", async () => {

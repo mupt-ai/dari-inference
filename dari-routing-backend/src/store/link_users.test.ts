@@ -63,6 +63,11 @@ describeWithDatabase("hosted Dari Link users", () => {
         return subject!;
       },
       fetch: (url, init) => provider(url, init),
+      relay: () => {
+        throw new Error("No relay in these tests.");
+      },
+      deviceKinds: () => [],
+      publicUrl: () => "https://routing.example.test",
     });
   });
   afterAll(async () => {

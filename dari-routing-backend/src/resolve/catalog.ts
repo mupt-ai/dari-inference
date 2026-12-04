@@ -77,6 +77,8 @@ export type ExecutionConfig = {
   fast_mode: boolean;
   supports_fast_mode: boolean;
   fast_mode_cost: ModelCost | null;
+  // Sent with every call: a plan on the user's computer is named this way.
+  headers?: Record<string, string>;
 };
 
 export type CanonicalModel = {

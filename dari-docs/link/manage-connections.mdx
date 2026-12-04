@@ -26,6 +26,8 @@ Show `connection.plans` in your app's connections list. Link your user to `manag
 
 Each plan's `plans[].state` is `ready` (it can serve now), `plan_limit` (at its own usage limit), or `user_limit` (at the [limit the user set for your app](/link/usage-and-budgets#plan-and-key-limits)). A limit lasts until `plans[].available_at`. The connection's `state` is `ready` (the budget lets your app serve) or `budget_limit` (the user's budget is used up until `available_at`).
 
+A plan kept on the user's computer also carries `plans[].device`. While `device.online` is false the plan serves nothing, whatever its `state`. A request only such plans could serve answers `424 link_device_offline`; ask the user to open Dari on that computer.
+
 Check `plans[].state` before a long run. While every plan is at its limit, `models` is empty and `routes` is false. The grant's own `state` stays `ready` for a plan limit.
 
 You needn't check before each request. Dari refuses one it can't serve, with a code and, when known, `resets_at` and `Retry-After`. See [Errors](/link/reference/errors).
@@ -49,7 +51,7 @@ Open Link with it as usual. The user sees what they shared and can add or remove
 
 ## Where Users Manage It
 
-Users see every app they connected at `/v1/link/connections` on your gateway, in the browser they connected from: what each app shares and used, its limits, and **Disconnect**.
+Users see every app they connected at `/v1/link/connections` on your gateway, in the browser they connected from: what each app shares and used, its limits, and **Disconnect**. On hosted Dari the same page lists the computers they paired, each **Online** or **Offline**, and removes one.
 
 A user can also disconnect from Dari. Your next call fails as below, and your app shows Reconnect.
 

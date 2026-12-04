@@ -35,6 +35,7 @@
             "group": "Guides",
             "pages": [
               "link/what-users-can-connect",
+              "link/how-users-connect",
               "link/call-models",
               "link/manage-connections",
               "link/sandboxes",

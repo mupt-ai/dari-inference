@@ -1,6 +1,7 @@
 import { isRecord } from "@mupt-ai/dari-router/policy-engine";
 import { HttpError } from "@mupt-ai/dari-gateway/http/errors";
 import {
+  devicesOffline,
   type LinkGrantedPlan,
   linkNothingServed,
   plansExhausted,
@@ -15,6 +16,7 @@ import type {
   SubscriptionUsageReport,
 } from "@mupt-ai/dari-gateway/platform/platform";
 import { DEFAULT_ROUTER_ALIAS, ROUTING_PREFIX_HASHES_MAX_COUNT } from "@mupt-ai/dari-gateway/platform/routing_contract";
+import { CLIENT_HARNESS_HEADER } from "@mupt-ai/dari-gateway/ingress/client_harness";
 import type { ActiveLinkGrant } from "@mupt-ai/dari-gateway/link/grants";
 import { linkTokenGrant } from "@mupt-ai/dari-gateway/link/service";
 import { trackBackgroundTelemetry } from "@mupt-ai/dari-gateway/telemetry/background";
@@ -83,6 +85,12 @@ async function resolveWith(compose: ComposeResolve, args: ResolveRouterRequest):
             // The grant's plans and keys under their monthly limits.
             credential_ids: [...grant.credentialIds],
           },
+          // A plan on the user's computer that serves only its own client
+          // sees the same client.
+          client_headers: {
+            ...args.clientHeaders,
+            ...(args.clientHarness === undefined ? {} : { [CLIENT_HARNESS_HEADER]: args.clientHarness }),
+          },
         }),
     ...(args.prefixHashes?.length
       ? { prefix_hashes: args.prefixHashes.slice(-ROUTING_PREFIX_HASHES_MAX_COUNT) }
@@ -120,7 +128,7 @@ async function resolveWith(compose: ComposeResolve, args: ResolveRouterRequest):
     throw new HttpError(502, "Router resolution failed.", "routing_key_resolution_failed");
   }
   if (grant === null) return resolved as ResolvedRouter;
-  const { link_granted: _, link_unserved: __, link_held: ___, ...router } = resolved;
+  const { link_granted: _, link_unserved: __, link_held: ___, link_offline: ____, ...router } = resolved;
   return { ...router, link_app_id: grant.clientId, link_unavailable: linkUnavailableFrom(resolved, args, grant) } as ResolvedRouter;
 }
 
@@ -149,10 +157,12 @@ function linkUnavailableFrom(
   const granted = facts.link_granted;
   const unserved = facts.link_unserved;
   const held = facts.link_held;
+  const offline = facts.link_offline ?? {};
   if (
     !Array.isArray(granted) || !granted.every((plan) => isRecord(plan) && typeof plan.kind === "string")
     || !Array.isArray(unserved) || !unserved.every((provider) => typeof provider === "string")
     || !isRecord(held) || !Object.values(held).every((kind) => typeof kind === "string")
+    || !isRecord(offline) || !Object.values(offline).every((names) => Array.isArray(names) && names.every((name) => typeof name === "string"))
   ) {
     throw new HttpError(502, "Router resolution failed.", "routing_key_resolution_failed");
   }
@@ -160,7 +170,11 @@ function linkUnavailableFrom(
     kind: plan.kind as SubscriptionKind,
     unavailableUntil: typeof plan.unavailable_until === "string" ? new Date(plan.unavailable_until) : null,
   }));
-  const unavailable = withUserLimits(providersUnavailable(plans, unserved as string[], new Date()), grant.limited);
+  // A provider whose granted plans are all on offline computers waits on them.
+  const unavailable = withUserLimits({
+    ...Object.fromEntries(Object.entries(offline).map(([provider, names]) => [provider, devicesOffline(names as string[])])),
+    ...providersUnavailable(plans, unserved as string[], new Date()),
+  }, grant.limited);
   for (const [model, kind] of Object.entries(held)) unavailable[model] = plansExhausted([kind as SubscriptionKind], null);
   return unavailable;
 }

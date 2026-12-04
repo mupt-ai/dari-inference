@@ -8,6 +8,7 @@ import { sharedRoutingDb } from "../db/client";
 import { captureLinkEvent } from "../observability/posthog";
 import { linkStore } from "../store/link";
 import { linkUserStore } from "../store/link_users";
+import { linkDeviceKinds, linkRelay } from "../relay/client";
 import { hostedLinkPhone } from "./hosted_link_phone";
 
 /**
@@ -28,6 +29,9 @@ const hostedLinkUserStore = storageFailuresAreLinkFailures(linkUserStore({
   cipher,
   verifyJwt,
   fetch: (url, init) => fetch(url, init),
+  relay: () => linkRelay(),
+  deviceKinds: () => linkDeviceKinds(),
+  publicUrl: routingPublicUrl,
 }));
 
 function storageFailuresAreLinkFailures<T extends object>(store: T): T {
@@ -45,6 +49,13 @@ function storageFailuresAreLinkFailures<T extends object>(store: T): T {
       },
     ]),
   ) as T;
+}
+
+// The routing service's public base URL, which a paired computer calls.
+function routingPublicUrl(): string {
+  const url = process.env.DARI_ROUTING_PUBLIC_URL?.trim().replace(/\/+$/, "");
+  if (!url) throw new HttpError(503, "Dari Link devices are not configured on this deployment.", "link_not_configured");
+  return url;
 }
 
 // The Dari web app, where Link users sign in and out.
@@ -83,7 +94,14 @@ export const hostedLinkUsers: LinkUsers = {
   plans: hostedLinkUserStore.plans,
   plansWithIds: hostedLinkUserStore.plansWithIds,
   addKey: hostedLinkUserStore.addKey,
+  // Plans connect on users' own computers; Dari holds none.
+  connectable: linkDeviceKinds(),
+  startConnect: hostedLinkUserStore.startConnect,
+  completeConnect: hostedLinkUserStore.completeConnect,
   removePlan: hostedLinkUserStore.removePlan,
+  devices: hostedLinkUserStore.devices,
+  pairDevice: hostedLinkUserStore.pairDevice,
+  removeDevice: hostedLinkUserStore.removeDevice,
   track: captureLinkEvent,
 };
 

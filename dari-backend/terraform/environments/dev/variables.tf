@@ -34,6 +34,12 @@ variable "routing_cloud_run_image" {
   default     = "us-docker.pkg.dev/cloudrun/container/hello"
 }
 
+variable "link_relay_cloud_run_image" {
+  description = "Dari Link relay Cloud Run image for dev: a routing image."
+  type        = string
+  default     = "us-docker.pkg.dev/cloudrun/container/hello"
+}
+
 variable "routing_grpo_policy_endpoint" {
   description = "HTTPS endpoint for the dev GRPO routing policy service."
   type        = string
@@ -150,6 +156,12 @@ variable "routing_hostname" {
   description = "Public hostname for the dev Dari routing load balancer."
   type        = string
   default     = "dev-routing.dari.dev"
+}
+
+variable "link_relay_hostname" {
+  description = "Public hostname users' computers connect to the dev Dari Link relay at."
+  type        = string
+  default     = "dev-relay.dari.dev"
 }
 
 variable "web_hostname" {

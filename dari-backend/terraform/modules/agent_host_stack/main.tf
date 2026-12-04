@@ -591,8 +591,8 @@ resource "google_cloud_run_v2_service" "api" {
       error_message = "API request concurrency must not exceed its bounded DB pool."
     }
     precondition {
-      condition     = local.api_rollout_connection_ceiling + local.routing_rollout_connection_ceiling <= var.database_connection_budget
-      error_message = "Two API and two routing revisions plus an overshoot instance of each exceed the database connection budget. Reduce max instances or pool sizes."
+      condition     = local.api_rollout_connection_ceiling + local.routing_rollout_connection_ceiling + local.link_relay_rollout_connection_ceiling <= var.database_connection_budget
+      error_message = "Two API and two routing revisions plus an overshoot instance of each, and two Link relay revisions, exceed the database connection budget. Reduce max instances or pool sizes."
     }
     precondition {
       condition     = var.cloud_run_min_instances >= 0 && var.cloud_run_max_instances >= max(1, var.cloud_run_min_instances) && floor(var.cloud_run_max_instances) == var.cloud_run_max_instances
@@ -1367,6 +1367,22 @@ resource "google_compute_url_map" "api_lb" {
     }
   }
 
+  dynamic "host_rule" {
+    for_each = local.link_relay_lb_configured ? [1] : []
+    content {
+      hosts        = [var.link_relay_hostname]
+      path_matcher = "link-relay"
+    }
+  }
+
+  dynamic "path_matcher" {
+    for_each = local.link_relay_lb_configured ? [1] : []
+    content {
+      name            = "link-relay"
+      default_service = google_compute_backend_service.link_relay_lb[0].id
+    }
+  }
+
 }
 
 resource "google_compute_url_map" "api_lb_http_redirect" {
@@ -1398,6 +1414,7 @@ resource "google_compute_target_https_proxy" "api_lb" {
     var.landing_page_ssl_certificate_ids,
     var.business_landing_page_ssl_certificate_ids,
     local.routing_lb_configured ? [google_compute_managed_ssl_certificate.routing_lb[0].id] : [],
+    local.link_relay_lb_configured ? [google_compute_managed_ssl_certificate.link_relay_lb[0].id] : [],
   ))
 }
 

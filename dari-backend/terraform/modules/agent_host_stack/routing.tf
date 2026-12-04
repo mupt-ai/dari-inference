@@ -326,6 +326,33 @@ resource "google_cloud_run_v2_service" "routing" {
         value = random_password.link_session_secret.result
       }
 
+      # Dari Link's plans on users' computers: the relay the routing service
+      # tunnels through (directly, by its Cloud Run URL), the address the
+      # computers connect to, and where they pair.
+      env {
+        name  = "DARI_LINK_RELAY_URL"
+        value = google_cloud_run_v2_service.link_relay.uri
+      }
+
+      env {
+        name  = "DARI_LINK_RELAY_PUBLIC_URL"
+        value = local.link_relay_public_url
+      }
+
+      env {
+        name  = "DARI_LINK_RELAY_SECRET"
+        value = random_password.link_relay_secret.result
+      }
+
+      dynamic "env" {
+        for_each = local.public_routing_base_url == null ? [] : [local.public_routing_base_url]
+
+        content {
+          name  = "DARI_ROUTING_PUBLIC_URL"
+          value = env.value
+        }
+      }
+
       # Where the Dari Link pages send a user to sign in with Dari.
       dynamic "env" {
         for_each = local.web_origin == null ? [] : [local.web_origin]

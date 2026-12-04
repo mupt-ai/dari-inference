@@ -226,6 +226,7 @@ Each `plans[]` entry:
 | `kind` | `api_key`. |
 | `title`, `plan`, `label` | Screen names, such as `OpenAI`, `OpenAI API Key`, and `Key ending 4f2a`. |
 | `account_email` | The account. `null` for an API key. |
+| `device` | Only on a plan kept on the user's computer: `{id, name, online}`. The plan serves while `online` is true. |
 | `provider` | For an API key, its provider, such as `openrouter`. |
 | `model_prefix` | For an OpenRouter or Vercel AI Gateway key: serves any model with this prefix, such as `openrouter/`. `models` is empty. |
 | `state` | `ready`; `plan_limit`: at its own usage limit; or `user_limit`: at the [limit the user set for your app](/link/usage-and-budgets#plan-and-key-limits). A limit lasts until `available_at`. |

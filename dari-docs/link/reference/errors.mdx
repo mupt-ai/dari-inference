@@ -55,6 +55,7 @@ The Node client throws all of these as a `LinkError`: `code` is `error.code` (or
 | 404 | `not_found` | Unknown route, grant, or request id. A usage lookup answers 404 until the request is recorded. | Check the id. Retry a usage lookup shortly after. |
 | 424 | `model_not_granted` | No plan or key the connection holds serves that model, or the name isn't a catalog model. | Pick from [`GET /v1/models`](/link/call-models#model-names). |
 | 424 | `subscription_exhausted` | Every plan that could serve the request is at its usage limit. `error.resets_at` and `Retry-After` say when the first is back, when known. | Wait, or try another model. Check `plans[].state` and `available_at`. |
+| 424 | `link_device_offline` | The plans that could serve the request are kept on the user's computers, and none of those is online. `error.message` names the computer. | Ask the user to open Dari on that computer, then retry. See `plans[].device` in [Get Grant](/link/reference/http#get-grant). |
 | 424 | `grant_budget_exhausted` | The user's token budget for your app is used up, or the plans and keys serving the request are at the limits the user set for your app. `error.resets_at` and `Retry-After` say when it serves again. | Wait. The user can change it at `manage_url`. |
 | 500 | `internal_error` | A model request failed inside the gateway. | Retry. Report `X-Request-Id` if it persists. |
 | 5xx | `link_request_failed` | A Link request failed on the gateway. `error.request_id` names it in the gateway's logs. | Retry with backoff. Report `request_id` if it persists. |

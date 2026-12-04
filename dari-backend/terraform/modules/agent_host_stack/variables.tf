@@ -58,6 +58,11 @@ variable "routing_cloud_run_image" {
   type        = string
 }
 
+variable "link_relay_cloud_run_image" {
+  description = "Container image for the Dari Link relay Cloud Run service: a routing image."
+  type        = string
+}
+
 variable "routing_grpo_policy_endpoint" {
   description = "HTTPS endpoint for the GRPO routing policy service."
   type        = string
@@ -276,6 +281,12 @@ variable "api_hostname" {
 
 variable "routing_hostname" {
   description = "Optional public hostname served through the shared global HTTPS load balancer for the Dari routing service."
+  type        = string
+  default     = null
+}
+
+variable "link_relay_hostname" {
+  description = "Optional public hostname served through the shared global HTTPS load balancer for the Dari Link relay, which users' computers connect to."
   type        = string
   default     = null
 }
