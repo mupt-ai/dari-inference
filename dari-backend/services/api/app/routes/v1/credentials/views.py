@@ -3,19 +3,17 @@
 from __future__ import annotations
 
 import json
-from typing import Annotated, Literal
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent_host.application import (
     OrganizationAccessError,
-    OrganizationCredentialOAuthService,
     OrganizationCredentialNotFoundError,
     OrganizationCredentialService,
     OrganizationNotFoundError,
     OrganizationPermissionError,
-    SubscriptionAccountConnectedError,
     autorouting_allowed,
 )
 from agent_host.contracts import (
@@ -23,31 +21,21 @@ from agent_host.contracts import (
     AwsAssumeRoleProviderCredentialBody,
     AwsAssumeRoleTrustBody,
     AzureApiKeyProviderCredentialBody,
-    CompleteSubscriptionOAuthPayload,
     CreateProviderCredentialPayload,
     CreateProviderCredentialRequest,
     CredentialAuthScheme,
     OrganizationCredentialResponseBody,
     OrganizationCredentialsResponseBody,
     ProviderCredentialBody,
-    RenameSubscriptionPayload,
-    StartSubscriptionOAuthPayload,
-    StartSubscriptionOAuthResponseBody,
     UpdateProviderCredentialPayload,
     UpdateProviderCredentialRequest,
-)
-from agent_host.execution import (
-    SubscriptionOAuthProviderError,
-    SubscriptionUsageReader,
 )
 from app.dependencies import (
     OrganizationRouteAuthContext,
     get_app_settings,
     get_db_session,
     get_organization_credential_service,
-    get_organization_credential_oauth_service,
     get_organization_route_auth_context,
-    get_subscription_usage_reader,
 )
 from app.settings import Settings
 
@@ -64,22 +52,10 @@ async def list_credentials(
     credential_service: OrganizationCredentialService = Depends(
         get_organization_credential_service
     ),
-    usage_reader: SubscriptionUsageReader = Depends(get_subscription_usage_reader),
     settings: Settings = Depends(get_app_settings),
-    refresh_usage: Annotated[
-        bool,
-        Query(
-            description=(
-                "Read the caller's Vercel Token Pass plan usage again "
-                "when the last reading is stale."
-            ),
-        ),
-    ] = False,
 ) -> OrganizationCredentialsResponseBody:
     """List credentials for one accessible organization."""
     try:
-        if refresh_usage:
-            await usage_reader.refresh_stale(user_id=org.user_id)
         credentials = await credential_service.list_credentials(
             session,
             org.organization_id,
@@ -101,79 +77,6 @@ async def list_credentials(
             session, organization_id=org.organization_id
         ),
         aws_assume_role=_aws_assume_role_trust(settings, org.organization_id),
-    )
-
-
-@router.post(
-    "/oauth/sessions",
-    response_model=StartSubscriptionOAuthResponseBody,
-    status_code=status.HTTP_201_CREATED,
-)
-async def start_subscription_oauth(
-    payload: StartSubscriptionOAuthPayload,
-    session: AsyncSession = Depends(get_db_session),
-    org: OrganizationRouteAuthContext = Depends(get_organization_route_auth_context),
-    oauth_service: OrganizationCredentialOAuthService = Depends(
-        get_organization_credential_oauth_service
-    ),
-) -> StartSubscriptionOAuthResponseBody:
-    """Start a user-owned provider subscription OAuth flow."""
-    try:
-        started = await oauth_service.start(
-            session,
-            org.organization_id,
-            payload.provider,
-            user_id=org.user_id,
-            credential_name=payload.credential_name,
-        )
-    except OrganizationNotFoundError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
-    except (OrganizationAccessError, OrganizationPermissionError) as exc:
-        raise HTTPException(status_code=403, detail=str(exc)) from exc
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    except SubscriptionOAuthProviderError as exc:
-        raise HTTPException(status_code=502, detail=str(exc)) from exc
-    return StartSubscriptionOAuthResponseBody.model_validate(
-        started,
-        from_attributes=True,
-    )
-
-
-@router.post(
-    "/oauth/sessions/complete",
-    response_model=OrganizationCredentialResponseBody,
-)
-async def complete_subscription_oauth(
-    payload: CompleteSubscriptionOAuthPayload,
-    session: AsyncSession = Depends(get_db_session),
-    org: OrganizationRouteAuthContext = Depends(get_organization_route_auth_context),
-    oauth_service: OrganizationCredentialOAuthService = Depends(
-        get_organization_credential_oauth_service
-    ),
-) -> OrganizationCredentialResponseBody:
-    """Finish a provider subscription OAuth flow."""
-    try:
-        completed = await oauth_service.complete(
-            session,
-            org.organization_id,
-            session_token=payload.session_token,
-            authorization_response=payload.authorization_response,
-            user_id=org.user_id,
-        )
-    except (OrganizationNotFoundError, OrganizationCredentialNotFoundError) as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
-    except (OrganizationAccessError, OrganizationPermissionError) as exc:
-        raise HTTPException(status_code=403, detail=str(exc)) from exc
-    except SubscriptionAccountConnectedError as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    except SubscriptionOAuthProviderError as exc:
-        raise HTTPException(status_code=502, detail=str(exc)) from exc
-    return OrganizationCredentialResponseBody.model_validate(
-        completed,
-        from_attributes=True,
     )
 
 
@@ -414,70 +317,4 @@ def _provider_credential_material(
             sort_keys=True,
             separators=(",", ":"),
         ),
-    )
-
-
-@router.put(
-    "/{name}/label",
-    response_model=OrganizationCredentialResponseBody,
-)
-async def rename_subscription(
-    name: str,
-    payload: RenameSubscriptionPayload,
-    session: AsyncSession = Depends(get_db_session),
-    org: OrganizationRouteAuthContext = Depends(get_organization_route_auth_context),
-    credential_service: OrganizationCredentialService = Depends(
-        get_organization_credential_service
-    ),
-) -> OrganizationCredentialResponseBody:
-    """Name one of the caller's subscriptions."""
-    try:
-        credential = await credential_service.rename_user_subscription(
-            session,
-            org.organization_id,
-            name,
-            user_id=org.user_id,
-            label=payload.label,
-        )
-    except (OrganizationCredentialNotFoundError, OrganizationNotFoundError) as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
-    except (OrganizationAccessError, OrganizationPermissionError) as exc:
-        raise HTTPException(status_code=403, detail=str(exc)) from exc
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    return OrganizationCredentialResponseBody.model_validate(
-        credential,
-        from_attributes=True,
-    )
-
-
-@router.post(
-    "/{name}/mark-available",
-    response_model=OrganizationCredentialResponseBody,
-)
-async def mark_credential_available(
-    name: str,
-    session: AsyncSession = Depends(get_db_session),
-    org: OrganizationRouteAuthContext = Depends(get_organization_route_auth_context),
-    credential_service: OrganizationCredentialService = Depends(
-        get_organization_credential_service
-    ),
-) -> OrganizationCredentialResponseBody:
-    """Clear a usage-limit hold on the caller's own subscription credential."""
-    try:
-        credential = await credential_service.mark_credential_available(
-            session,
-            org.organization_id,
-            name,
-            user_id=org.user_id,
-        )
-    except OrganizationCredentialNotFoundError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
-    except OrganizationNotFoundError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
-    except (OrganizationAccessError, OrganizationPermissionError) as exc:
-        raise HTTPException(status_code=403, detail=str(exc)) from exc
-    return OrganizationCredentialResponseBody.model_validate(
-        credential,
-        from_attributes=True,
     )

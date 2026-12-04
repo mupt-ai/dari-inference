@@ -6,14 +6,13 @@ icon: "plug"
 
 ## Plans
 
-Link offers one plan and any [API key](#api-keys). Link serves only plans that Dari holds for the user on its cloud, so it offers only Vercel Token Pass. Claude, ChatGPT, Grok, Meta Muse and OpenCode Go plans connect only on the user's own computer, and Link does not offer them.
+Link offers [API keys](#api-keys) only. Dari holds no subscription plans: Claude, ChatGPT, Grok, Meta Muse, OpenCode Go and Vercel Token Pass plans connect only on the user's own computer, and Link does not offer them.
 
-| Plan | `kind` | Serves |
+| What | `kind` | Serves |
 | --- | --- | --- |
-| Vercel Token Pass | `vercel_token_pass` | Any app (such as `moonshotai/Kimi-K3`) |
 | Any [API key](#api-keys) | `api_key` | Any app |
 
-Leaving `plans` out offers all of them, as `plans: "supported"` does. To offer only some, name their kinds:
+Leaving `plans` out offers every API key, as `plans: "supported"` and `plans: ["api_key"]` do. Any other kind is refused:
 
 ```ts Node
 import { createLinkToken } from "@mupt-ai/dari-gateway/link/client";
@@ -22,7 +21,7 @@ const { linkToken } = await createLinkToken({
   gatewayUrl: "https://routing.dari.dev",
   clientId: process.env.DARI_CLIENT_ID,
   clientSecret: process.env.DARI_CLIENT_SECRET,
-  plans: ["vercel_token_pass", "api_key"],
+  plans: ["api_key"],
 });
 ```
 
@@ -61,7 +60,7 @@ The provider bills the user for key usage. On hosted Dari, an OpenRouter or Verc
 
 ## Many Connections
 
-Users can connect as many plans and keys as they like, including several of one kind. By default an app gets at most one account per provider. To let users pool several, such as two Vercel Token Pass plans, pass `allowPooling: true`; when one hits its limit, Dari moves the request to another on the same model.
+Users can add as many keys as they like. By default an app gets at most one key per provider. To let users share several of one provider, pass `allowPooling: true`.
 
 ```ts Node
 const { linkToken } = await createLinkToken({

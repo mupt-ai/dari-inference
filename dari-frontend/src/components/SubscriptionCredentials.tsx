@@ -1,15 +1,11 @@
-import { useState, type FormEvent } from "react";
+import { useState } from "react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { useSearchParams } from "react-router-dom";
 import {
-  CircleCheck,
   CreditCard,
   ExternalLink,
-  Loader2,
   MoreHorizontal,
-  Pencil,
   Plus,
-  RefreshCw,
   Unplug,
 } from "lucide-react";
 
@@ -17,8 +13,8 @@ import { HelpTooltip } from "@/components/EvalFormSections";
 import {
   SUBSCRIPTION_PROVIDERS,
   SubscriptionConnectDialog,
+  localConnectCommand,
   subscriptionProvider,
-  type SubscriptionConnectTarget,
   type SubscriptionProviderConfig,
 } from "@/components/SubscriptionConnectDialog";
 import { Button } from "@/components/ui/button";
@@ -33,25 +29,17 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { Input } from "@/components/ui/input";
 import { SubscriptionLogo } from "@/components/SubscriptionLogo";
 import {
-  markCredentialAvailable,
-  renameSubscription,
   type OrganizationCredential,
-  type SubscriptionModelHold,
-  type SubscriptionUsage,
-  type SubscriptionUsageWindow,
+  type SubscriptionOAuthProvider,
 } from "@/lib/auth";
-import { cn, errorMessage, formatDate, formatDateTime } from "@/lib/utils";
+import { cn, formatDateTime } from "@/lib/utils";
 
 type SubscriptionCredentialsProps = {
-  organizationId: string;
   credentials: OrganizationCredential[];
   disabled?: boolean;
-  onSaved: (credential: OrganizationCredential) => void;
   onRequestRemove: (credential: OrganizationCredential) => void;
-  onInfo: (message: string) => void;
 };
 
 // The user's name for a subscription, else its account email, else its plan
@@ -71,16 +59,12 @@ export function subscriptionTitle(
 }
 
 export function SubscriptionCredentials({
-  organizationId,
   credentials,
   disabled = false,
-  onSaved,
   onRequestRemove,
-  onInfo,
 }: SubscriptionCredentialsProps) {
   const [connecting, setConnecting] =
-    useState<SubscriptionConnectTarget | null>(null);
-  const [renaming, setRenaming] = useState<OrganizationCredential | null>(null);
+    useState<SubscriptionOAuthProvider | null>(null);
   // `?buy=<provider>` links here from the usage-limit error.
   const [searchParams, setSearchParams] = useSearchParams();
   const buying = SUBSCRIPTION_PROVIDERS.find(
@@ -98,7 +82,6 @@ export function SubscriptionCredentials({
   }
   const groups = SUBSCRIPTION_PROVIDERS.map((config) => ({
     config,
-    // Connection order is the order routing switches through.
     subscriptions: credentials
       .filter(
         (credential) =>
@@ -113,9 +96,9 @@ export function SubscriptionCredentials({
       <h2 className="inline-flex items-center gap-1.5 text-base font-medium">
         Personal Subscriptions
         <HelpTooltip label="About personal subscriptions">
-          A model tries its maker's plan first, then your other plans that
-          serve it. Of each kind, Dari uses one plan at a time and switches to
-          the next when it hits a usage limit.
+          Plans connect on your computer with the Dari CLI, where your sign-in
+          stays; Dari holds none. A plan Dari stored before is listed here until
+          it is deleted.
         </HelpTooltip>
       </h2>
 
@@ -129,8 +112,7 @@ export function SubscriptionCredentials({
             <div
               className={cn(
                 "flex items-center justify-between gap-3 px-3 py-2",
-                subscriptions.length > 0 &&
-                  "border-b border-border",
+                subscriptions.length > 0 && "border-b border-border",
               )}
             >
               <div className="flex min-w-0 items-center gap-2">
@@ -138,14 +120,7 @@ export function SubscriptionCredentials({
                   provider={config.provider}
                   className="text-muted-foreground"
                 />
-                <h3 className="text-sm text-foreground">
-                  {config.title}
-                </h3>
-                {subscriptions.length === 0 ? (
-                  <span className="text-xs text-muted-foreground">
-                    Not Connected
-                  </span>
-                ) : null}
+                <h3 className="text-sm text-foreground">{config.title}</h3>
               </div>
               <div className="flex shrink-0 items-center gap-2">
                 {config.buyUrl ? (
@@ -167,9 +142,7 @@ export function SubscriptionCredentials({
                   variant="outline"
                   size="sm"
                   disabled={disabled}
-                  onClick={() =>
-                    setConnecting({ mode: "add", provider: config.provider })
-                  }
+                  onClick={() => setConnecting(config.provider)}
                   aria-label={`Add ${config.title} Subscription`}
                   className="h-6 px-2 text-xs"
                 >
@@ -182,20 +155,9 @@ export function SubscriptionCredentials({
               {subscriptions.map((credential, index) => (
                 <SubscriptionRow
                   key={credential.id}
-                  organizationId={organizationId}
                   credential={credential}
                   displayName={subscriptionTitle(credential, index)}
                   disabled={disabled}
-                  onSaved={onSaved}
-                  onInfo={onInfo}
-                  onRename={() => setRenaming(credential)}
-                  onReconnect={(displayName) =>
-                    setConnecting({
-                      mode: "reconnect",
-                      credential,
-                      displayName,
-                    })
-                  }
                   onRequestRemove={() => onRequestRemove(credential)}
                 />
               ))}
@@ -210,101 +172,44 @@ export function SubscriptionCredentials({
           onClose={() => setBuying(null)}
           onConnect={() => {
             setBuying(null);
-            setConnecting({ mode: "add", provider: buying.provider });
+            setConnecting(buying.provider);
           }}
         />
       ) : null}
       {connecting ? (
         <SubscriptionConnectDialog
-          organizationId={organizationId}
-          target={connecting}
+          provider={connecting}
           onClose={() => setConnecting(null)}
-          onSaved={onSaved}
-          onInfo={onInfo}
-        />
-      ) : null}
-      {renaming ? (
-        <RenameSubscriptionDialog
-          key={renaming.id}
-          organizationId={organizationId}
-          credential={renaming}
-          onClose={() => setRenaming(null)}
-          onSaved={onSaved}
         />
       ) : null}
     </div>
   );
 }
 
-type SubscriptionRowProps = {
-  organizationId: string;
-  credential: OrganizationCredential;
-  displayName: string;
-  // Another subscription for the same plan is connected, so the row says
-  // whether routing uses this one now.
-  disabled: boolean;
-  onSaved: (credential: OrganizationCredential) => void;
-  onInfo: (message: string) => void;
-  onRename: () => void;
-  onReconnect: (displayName: string) => void;
-  onRequestRemove: () => void;
-};
-
+// A plan Dari stored before it stopped holding plans: it serves nothing and
+// awaits deletion, so it says where to connect it instead.
 function SubscriptionRow({
-  organizationId,
   credential,
   displayName,
   disabled,
-  onSaved,
-  onInfo,
-  onRename,
-  onReconnect,
   onRequestRemove,
-}: SubscriptionRowProps) {
-  const [saving, setSaving] = useState(false);
-  const heldUntil = activeUnavailableUntil(credential);
-  const modelHolds = activeModelHolds(credential.model_holds);
-  const {
-    account_email: accountEmail,
-    plan,
-    renews_at: renewsAt,
-    workspace_name: workspaceName,
-  } = credential.safe_metadata;
+}: {
+  credential: OrganizationCredential;
+  displayName: string;
+  disabled: boolean;
+  onRequestRemove: () => void;
+}) {
+  const { account_email: accountEmail } = credential.safe_metadata;
   const config = credential.oauth_provider
     ? subscriptionProvider(credential.oauth_provider)
     : undefined;
   const billingUrl = config?.billingUrl;
-  const removed = credential.cloud_removed === true;
   const details = [
     accountEmail && accountEmail !== displayName ? accountEmail : null,
-    renewsAt && Date.parse(renewsAt) > Date.now()
-      ? `Renews ${formatDate(renewsAt)}`
-      : null,
     credential.last_used_at
       ? `Used ${formatDateTime(credential.last_used_at)}`
       : "Never Used",
   ].filter(Boolean);
-
-  async function update(
-    action: () => Promise<OrganizationCredential>,
-    message: string,
-  ) {
-    setSaving(true);
-    try {
-      onSaved(await action());
-      onInfo(message);
-    } catch (error) {
-      onInfo(errorMessage(error));
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  const limits = usageLimits(
-    activeWindows(credential.usage),
-    heldUntil ? credential.unavailable_reason : null,
-    modelHolds,
-  );
 
   return (
     <li className="px-3 py-3 transition-colors hover:bg-muted/30">
@@ -314,32 +219,20 @@ function SubscriptionRow({
             <span className="truncate text-sm font-medium text-foreground">
               {displayName}
             </span>
-            {removed ? (
-              <span className="rounded-sm border border-destructive/50 px-1.5 py-px text-xs text-destructive">
-                Removed
-              </span>
-            ) : null}
-            {plan || workspaceName ? (
-              <span
-                className="max-w-56 truncate rounded-sm border border-border px-1.5 py-px text-xs text-faint"
-                title={workspaceName}
-              >
-                {[plan ? `${plan} Plan` : null, workspaceName]
-                  .filter(Boolean)
-                  .join(" · ")}
-              </span>
-            ) : null}
+            <span className="rounded-sm border border-destructive/50 px-1.5 py-px text-xs text-destructive">
+              Removed
+            </span>
           </div>
           <p className="mt-1 truncate text-xs text-muted-foreground">
             {details.join(" · ")}
           </p>
-          {removed && config ? (
+          {config ? (
             <p className="mt-2 text-xs leading-5 text-muted-foreground">
               {config.vendor}'s terms don't allow Dari to store your sign-in, so
               this plan no longer serves requests and will be deleted. Connect
               it on your computer instead:{" "}
               <code className="font-mono text-foreground">
-                dari accounts subscription connect {config.cliName} --on local
+                {localConnectCommand(config)}
               </code>
             </p>
           ) : null}
@@ -352,56 +245,30 @@ function SubscriptionRow({
               type="button"
               variant="ghost"
               size="icon"
-              disabled={disabled || saving}
+              disabled={disabled}
               className="size-7"
               aria-label={`Manage ${displayName}`}
             >
-              {saving ? (
-                <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
-              ) : (
-                <MoreHorizontal className="size-3.5" aria-hidden="true" />
-              )}
+              <MoreHorizontal className="size-3.5" aria-hidden="true" />
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="min-w-48 text-xs">
-            <DropdownMenuItem onSelect={onRename}>
-              <Pencil className="size-3.5" aria-hidden="true" />
-              Rename
-            </DropdownMenuItem>
             {billingUrl ? (
-              <DropdownMenuItem asChild>
-                <a
-                  href={billingUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  title={`Opens ${accountEmail ?? "this account"}'s plan settings. Sign in with that account if another is open.`}
-                >
-                  <CreditCard className="size-3.5" aria-hidden="true" />
-                  Manage Plan
-                </a>
-              </DropdownMenuItem>
+              <>
+                <DropdownMenuItem asChild>
+                  <a
+                    href={billingUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    title={`Opens ${accountEmail ?? "this account"}'s plan settings. Sign in with that account if another is open.`}
+                  >
+                    <CreditCard className="size-3.5" aria-hidden="true" />
+                    Manage Plan
+                  </a>
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+              </>
             ) : null}
-            {removed ? null : (
-              <DropdownMenuItem onSelect={() => onReconnect(displayName)}>
-                <RefreshCw className="size-3.5" aria-hidden="true" />
-                Reconnect
-              </DropdownMenuItem>
-            )}
-            {!removed && (heldUntil || modelHolds.length > 0) ? (
-              <DropdownMenuItem
-                onSelect={() =>
-                  update(
-                    () =>
-                      markCredentialAvailable(organizationId, credential.name),
-                    `${displayName} marked available.`,
-                  )
-                }
-              >
-                <CircleCheck className="size-3.5" aria-hidden="true" />
-                Mark Available
-              </DropdownMenuItem>
-            ) : null}
-            <DropdownMenuSeparator />
             <DropdownMenuItem
               onSelect={onRequestRemove}
               className="text-destructive focus:text-destructive"
@@ -412,7 +279,6 @@ function SubscriptionRow({
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
-      <UsageLimits limits={limits} />
     </li>
   );
 }
@@ -492,233 +358,5 @@ function BuySubscriptionDialog({
         </DialogPrimitive.Content>
       </DialogPrimitive.Portal>
     </DialogPrimitive.Root>
-  );
-}
-
-function RenameSubscriptionDialog({
-  organizationId,
-  credential,
-  onClose,
-  onSaved,
-}: {
-  organizationId: string;
-  credential: OrganizationCredential;
-  onClose: () => void;
-  onSaved: (credential: OrganizationCredential) => void;
-}) {
-  const [label, setLabel] = useState(credential.label ?? "");
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  async function save(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setSaving(true);
-    setError(null);
-    try {
-      onSaved(
-        await renameSubscription(organizationId, credential.name, label.trim()),
-      );
-      onClose();
-    } catch (saveError) {
-      setError(errorMessage(saveError));
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  return (
-    <DialogPrimitive.Root
-      open
-      onOpenChange={(open) => {
-        if (!open && !saving) onClose();
-      }}
-    >
-      <DialogPrimitive.Portal>
-        <DialogPrimitive.Overlay className={DIALOG_OVERLAY_CLASS} />
-        <DialogPrimitive.Content
-          aria-describedby={undefined}
-          className={cn(DIALOG_CONTENT_CLASS, "max-w-sm overflow-hidden p-0")}
-        >
-          <form onSubmit={save}>
-            <div className="border-b border-border px-4 py-3">
-              <div className="inline-flex items-center gap-1.5">
-                <DialogPrimitive.Title className="text-sm font-medium">
-                  Rename Subscription
-                </DialogPrimitive.Title>
-                <HelpTooltip label="About Rename Subscription">
-                  Leave empty to show the account email instead.
-                </HelpTooltip>
-              </div>
-            </div>
-            <div className="space-y-3 px-4 py-4">
-              <Input
-                aria-label="Subscription Name"
-                value={label}
-                maxLength={120}
-                disabled={saving}
-                onChange={(event) => setLabel(event.target.value)}
-                placeholder={credential.safe_metadata.account_email ?? "Name"}
-                autoFocus
-              />
-              {error ? (
-                <div
-                  role="alert"
-                  className="rounded-md border border-destructive/50 bg-destructive/10 p-3 text-xs text-destructive"
-                >
-                  {error}
-                </div>
-              ) : null}
-            </div>
-            <div className="flex justify-end gap-2 border-t border-border px-4 py-3">
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                disabled={saving}
-                onClick={onClose}
-              >
-                Cancel
-              </Button>
-              <Button type="submit" size="sm" disabled={saving}>
-                {saving ? (
-                  <Loader2 className="mr-2 size-3.5 animate-spin" />
-                ) : null}
-                Save
-              </Button>
-            </div>
-          </form>
-        </DialogPrimitive.Content>
-      </DialogPrimitive.Portal>
-    </DialogPrimitive.Root>
-  );
-}
-
-type UsageLimit = {
-  key: string;
-  label: string;
-  utilization: number;
-  resetsAt: string;
-  // Why the provider refused, shown on hover of a limit that was reached.
-  reason: string | null;
-};
-
-// Every limit the subscription runs against: each quota window, then each
-// model at its own limit (always full), shortest window first.
-function usageLimits(
-  windows: SubscriptionUsageWindow[],
-  heldReason: string | null,
-  modelHolds: SubscriptionModelHold[],
-): UsageLimit[] {
-  return [
-    ...windows.map((window) => ({
-      key: `window-${window.model_family ?? "shared"}-${window.minutes}`,
-      label: window.label,
-      utilization: window.utilization,
-      resetsAt: window.resets_at,
-      reason: window.utilization >= 1
-        ? window.model_family != null ? `${window.label} usage limit reached.` : heldReason
-        : null,
-    })),
-    ...modelHolds.filter((hold) => !windows.some((window) =>
-      window.model_family === "fable" && window.utilization >= 1 && hold.model.startsWith("anthropic/claude-fable-"),
-    )).map((hold) => ({
-      key: `model-${hold.model}`,
-      label: hold.display_name,
-      utilization: 1,
-      resetsAt: hold.unavailable_until,
-      reason: hold.reason,
-    })),
-  ];
-}
-
-// One row per limit: its name, a meter that turns red at the limit, how much
-// is used, and when it resets.
-function UsageLimits({ limits }: { limits: UsageLimit[] }) {
-  if (limits.length === 0) return null;
-  return (
-    <dl className="mt-3 grid max-w-2xl grid-cols-[minmax(0,1fr)_5.5rem_7rem] items-center gap-x-4 gap-y-2 text-xs sm:grid-cols-[8rem_minmax(3rem,1fr)_6rem_8rem]">
-      {limits.map((limit) => {
-        const percent = Math.round(limit.utilization * 100);
-        const reached = percent >= 100;
-        return (
-          <div key={limit.key} className="contents">
-            <dt
-              className="truncate text-faint"
-              title={limit.reason ?? undefined}
-            >
-              {limit.label}
-            </dt>
-            {/* Phones keep the numbers and drop the bar. */}
-            <dd className="hidden sm:block">
-              <span
-                role="meter"
-                aria-label={`${limit.label} Usage`}
-                aria-valuenow={percent}
-                aria-valuemin={0}
-                aria-valuemax={100}
-                className="block h-1 w-full overflow-hidden rounded-full bg-muted"
-              >
-                <span
-                  className={cn(
-                    "block h-full rounded-full",
-                    reached ? "bg-destructive" : "bg-brand",
-                  )}
-                  style={{ width: `${Math.max(percent, 1)}%` }}
-                />
-              </span>
-            </dd>
-            <dd
-              className={cn(
-                "whitespace-nowrap text-right tabular-nums",
-                reached ? "text-destructive" : "text-foreground",
-              )}
-            >
-              {reached ? "Limit Reached" : `${percent}%`}
-            </dd>
-            <dd className="whitespace-nowrap text-muted-foreground">
-              Resets {formatResetTime(limit.resetsAt)}
-            </dd>
-          </div>
-        );
-      })}
-    </dl>
-  );
-}
-
-const WEEK_MINUTES = 7 * 24 * 60;
-
-// The windows that have not reset, as the API names and shows them: a held
-// plan's window is already full.
-function activeWindows(usage: SubscriptionUsage | null | undefined): SubscriptionUsageWindow[] {
-  const now = Date.now();
-  return (usage?.windows ?? []).filter((window) => Date.parse(window.resets_at) > now);
-}
-
-// Today's resets show the time, this week's the weekday, later ones the date:
-// a weekday alone does not say which week a monthly window resets in.
-function formatResetTime(value: string): string {
-  const date = new Date(value);
-  if (date.toDateString() === new Date().toDateString()) {
-    return date.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
-  }
-  return date.getTime() - Date.now() < WEEK_MINUTES * 60_000
-    ? date.toLocaleDateString(undefined, { weekday: "short", hour: "numeric" })
-    : date.toLocaleDateString(undefined, { month: "short", day: "numeric" });
-}
-
-function activeUnavailableUntil(
-  credential: OrganizationCredential,
-): string | null {
-  const until = credential.unavailable_until;
-  if (!until) return null;
-  return Date.parse(until) > Date.now() ? until : null;
-}
-
-function activeModelHolds(
-  holds: SubscriptionModelHold[] | undefined,
-): SubscriptionModelHold[] {
-  const now = Date.now();
-  return (holds ?? []).filter(
-    (hold) => Date.parse(hold.unavailable_until) > now,
   );
 }

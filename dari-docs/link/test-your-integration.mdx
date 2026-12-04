@@ -23,7 +23,7 @@ import { expect, test } from "bun:test";
 import { startStubGateway } from "@mupt-ai/dari-gateway/self_host/stub_gateway";
 
 test("a user connects, and your app calls a model", async () => {
-  const dari = await startStubGateway({ plans: ["vercel_token_pass"] }); // one Vercel Token Pass plan
+  const dari = await startStubGateway(); // one stand-in OpenAI API key
   try {
     const app = "http://localhost:3000"; // your app, started with dari.app's settings
 
@@ -49,7 +49,7 @@ test("a user connects, and your app calls a model", async () => {
 
     // 5. Check what reached the provider.
     //    With `dari/routing` the router picks `call.model`, so check the plan.
-    expect(dari.calls.map((call) => call.kind)).toEqual(["vercel_token_pass"]);
+    expect(dari.calls.map((call) => call.kind)).toEqual(["api_key"]);
   } finally {
     await dari.stop(); // always stop, even when the test fails
   }
@@ -67,7 +67,7 @@ Usage is recorded just after the reply, so poll `GET /v1/link/usage/requests/<X-
 From any other runner, the stub prints one JSON line, then serves until stopped:
 
 ```bash
-npx dari-gateway-stub --plans vercel_token_pass --port 8787 --redirect-uri http://localhost:3000/dari/callback
+npx dari-gateway-stub --keys openai --port 8787 --redirect-uri http://localhost:3000/dari/callback
 ```
 
 ```json startup line
@@ -110,8 +110,8 @@ Control endpoints on `controlUrl`, JSON in and out:
 
 | Flag | Does |
 | --- | --- |
-| `--plans` | `vercel_token_pass` (Vercel Token Pass). Default: one Vercel Token Pass plan. |
-| `--keys` | API keys for the same user: `anthropic`, `openai`, `openrouter`. Default: none. |
+| `--plans` | `vercel_token_pass`, `openai_codex`, `anthropic_claude_code`: plans of the gateway owner's, which Link never offers. Default: none. |
+| `--keys` | API keys of the approval page's user: `anthropic`, `openai`, `openrouter`. Default: `openai`. |
 | `--models` | Default router models, canonical ids such as `zai-org/GLM-5.3`. |
 | `--key` | The gateway key. Default: `k`. |
 | `--port` | Gateway port. `0` or omitted picks a free port; `baseUrl` shows it. `controlUrl` always takes a free port of its own. |
@@ -122,7 +122,7 @@ An unknown plan or key, or a non-numeric port, makes the stub exit with a messag
 
 ## Options
 
-Node `startStubGateway` takes the same settings in camelCase: `plans`, `keys`, `models` (a non-catalog name fails the start), `redirectUri`, `gatewayKey`, `port`, `allowHttpRedirectHosts`, and `owner` (`"gateway"` connects plans as the gateway owner's; default `"link_user"`). `upstream` is a Node-only function that answers each provider call. It takes a `StubUpstreamCall` (`kind`, `provider`, `path`, `model`, `effort`, `thinking`, `headers`) and returns a `Response` in that provider's own format. Each start uses a fresh database.
+Node `startStubGateway` takes the same settings in camelCase: `plans`, `keys`, `models` (a non-catalog name fails the start), `redirectUri`, `gatewayKey`, `port`, and `allowHttpRedirectHosts`. `upstream` is a Node-only function that answers each provider call. It takes a `StubUpstreamCall` (`kind`, `provider`, `path`, `model`, `effort`, `thinking`, `headers`) and returns a `Response` in that provider's own format. Each start uses a fresh database.
 
 ## Test Approvals
 
@@ -147,9 +147,9 @@ Run the stub on a fixed port with a `localhost` redirect URI, then:
 
 | Call | Then |
 | --- | --- |
-| `dari.setState({ limited: true })` | Every plan is at its limit for an hour. `plans[].state` is `plan_limit`. Link requests get `424 subscription_exhausted` with `error.resets_at` and `Retry-After`. |
+| `dari.setState({ limited: true })` | Every plan of the gateway owner's is at its limit for an hour. Link grants hold only API keys, so they are unaffected. |
 | `dari.setState({ limited: false })` | Clears the limit. |
-| `dari.setState({ weekly: 0.9 })` | Replies report 90% of the week used, which fills `plans[].usage`. `five_hour` works the same way. |
+| `dari.setState({ weekly: 0.9 })` | Plan replies report 90% of the week used. `five_hour` works the same way. |
 
 ### Force A Budget Hit
 

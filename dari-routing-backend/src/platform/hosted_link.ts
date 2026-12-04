@@ -83,8 +83,6 @@ export const hostedLinkUsers: LinkUsers = {
   plans: hostedLinkUserStore.plans,
   plansWithIds: hostedLinkUserStore.plansWithIds,
   addKey: hostedLinkUserStore.addKey,
-  startConnect: hostedLinkUserStore.startConnect,
-  completeConnect: hostedLinkUserStore.completeConnect,
   removePlan: hostedLinkUserStore.removePlan,
   track: captureLinkEvent,
 };

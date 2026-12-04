@@ -44,19 +44,10 @@ from .credentials import (
     CredentialCipher,
     OrganizationCredentialService,
     ProviderKeyChecker,
-    activate_user_subscription,
     active_model_holds,
-    active_user_subscription,
-    live_user_subscriptions,
     normalize_environment_variable_name,
 )
-from .subscription_oauth import (
-    OrganizationCredentialOAuthService,
-    SubscriptionAccountConnectedError,
-    SubscriptionOAuthClient,
-    deserialize_subscription_oauth_credential,
-    serialize_subscription_oauth_credential,
-)
+from .link_sign_in import LinkSignInTickets
 from .invitation_emails import (
     OrganizationInvitationEmail,
     OrganizationInvitationEmailSender,
@@ -130,16 +121,11 @@ __all__ = [
     "OrganizationAccessError",
     "OrganizationApiKeyNotFoundError",
     "OrganizationCredentialNotFoundError",
-    "SubscriptionAccountConnectedError",
     "OrganizationCredentialService",
     "ProviderKeyChecker",
     "RoutingInternalClient",
     "RoutingProviderKeyChecker",
-    "activate_user_subscription",
     "active_model_holds",
-    "active_user_subscription",
-    "live_user_subscriptions",
-    "OrganizationCredentialOAuthService",
     "OrganizationInvitationEmail",
     "OrganizationInvitationEmailError",
     "OrganizationInvitationEmailSender",
@@ -171,8 +157,6 @@ __all__ = [
     "StripeCheckoutClient",
     "StripeSdkCheckoutClient",
     "StripeSubscription",
-    "SubscriptionOAuthClient",
     "normalize_environment_variable_name",
-    "deserialize_subscription_oauth_credential",
-    "serialize_subscription_oauth_credential",
+    "LinkSignInTickets",
 ]

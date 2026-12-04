@@ -278,7 +278,7 @@ describeWithDatabase("hosted Dari Link over the control plane's database", () =>
     });
   });
 
-  test("a grant reads its budget from its requests and its plans from their rows", async () => {
+  test("a grant reads its budget from its requests and its keys from their rows, never a stored plan", async () => {
     const access = `dlk_at_${newId("t")}`;
     const budget = [{ windowMinutes: 10080, maxTokens: 500_000 }];
     const { grantId, clientId, userId } = await grantWith({ [access]: { kind: "access" } }, { budget });
@@ -298,11 +298,9 @@ describeWithDatabase("hosted Dari Link over the control plane's database", () =>
       id: grantId,
       clientId,
       appName: "Notes",
-      subscriptions: [
-        { id: go, provider: "vercel_token_pass", accountEmail: "a@example.com", usage: [{ utilization: 0.4, resetsAt: "2099-01-01T05:00:00.250000Z" }] },
-        // An API key: the gateway's `api_key` provider, named for its provider.
-        { id: key, provider: "api_key", apiKeyProvider: "openrouter", name: "OpenRouter" },
-      ],
+      // An API key: the gateway's `api_key` provider, named for its provider.
+      // The plan the grant names serves nothing: Dari holds no plans.
+      subscriptions: [{ id: key, provider: "api_key", apiKeyProvider: "openrouter", name: "OpenRouter" }],
       budget: [{ windowMinutes: 10080, maxTokens: 500_000, usedTokens: 512_000, resetsAt: new Date(now - 2 * HOUR + 10080 * 60_000).toISOString() }],
       endpoint: false,
     });
@@ -586,35 +584,32 @@ describeWithDatabase("hosted Dari Link over the control plane's database", () =>
     expect(await hostedLinkStore.grant(grantId)).not.toBeNull();
   });
 
-  test("a personal endpoint is stored with its key, and its spend read back per plan and key", async () => {
+  test("a personal endpoint is stored with its key, and its spend read back per key", async () => {
     const { userId, organizationId } = await seed();
-    const resetsAt = new Date(Math.ceil((Date.now() + HOUR) / 1000) * 1000).toISOString();
-    const go = await plan(userId, {
-      oauthProvider: "vercel_token_pass",
-      safeMetadata: {
-        usage_utilization: "0.8500",
-        usage_resets_at: resetsAt,
-        usage_windows: JSON.stringify([{ minutes: 300, utilization: 0.85, resets_at: resetsAt }]),
-      },
-    });
+    const stored = await plan(userId, { oauthProvider: "vercel_token_pass" });
     const openai = await plan(userId, { provider: "openai" });
+    const anthropic = await plan(userId, { provider: "anthropic" });
+    const apiKey = await managementKey(organizationId, userId);
+    // A plan Dari stored before is no longer one to share.
+    expect(await hostedLink.createEndpoint({ apiKey, name: "Cursor", credentialIds: [stored], limits: [] }).catch((error: unknown) => error))
+      .toMatchObject({ status: 400 });
     const { grant, key } = await hostedLink.createEndpoint({
-      apiKey: await managementKey(organizationId, userId),
+      apiKey,
       name: "Cursor",
-      credentialIds: [openai, go],
-      limits: [{ credentialId: go, maxPercent: 80 }, { credentialId: openai, monthlyUsd: 50 }],
+      credentialIds: [openai, anthropic],
+      limits: [{ credentialId: anthropic, monthlyUsd: 1 }, { credentialId: openai, monthlyUsd: 50 }],
     });
     // Only the key's hash is stored.
     expect(await hostedLinkStore.tokenRecord(linkHash(key))).toMatchObject({ kind: "key", grantId: grant.id, expiresAt: null });
-    await usage(grant.id, Date.now() - 1000, { cost: 1.5, credentialId: go });
+    await usage(grant.id, Date.now() - 1000, { cost: 1.5, credentialId: anthropic });
 
     expect(await hostedLink.grant(key)).toMatchObject({
       id: grant.id,
       appName: "Cursor",
       endpoint: true,
-      // Per plan and key, by id.
+      // Per key, by id.
       spend: [
-        { credentialId: go, spentUsd: 1.5, maxPercent: 80, usedPercent: 85, reached: true, resetsAt },
+        { credentialId: anthropic, spentUsd: 1.5, monthlyUsd: 1, reached: true },
         { credentialId: openai, spentUsd: 0, monthlyUsd: 50, reached: false },
       ].sort((a, b) => a.credentialId.localeCompare(b.credentialId)),
     });

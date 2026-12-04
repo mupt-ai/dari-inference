@@ -34,13 +34,9 @@ mock.module("@/components/ui/checkbox", () => ({
 
 const utils = await import("../src/lib/utils");
 mock.module("@/lib/auth", () => ({
-  completeSubscriptionOAuth: () => undefined,
   createProviderCredential: () => undefined,
   deleteProviderCredential: () => undefined,
   listCredentials: () => undefined,
-  markCredentialAvailable: () => undefined,
-  renameSubscription: () => undefined,
-  startSubscriptionOAuth: () => undefined,
   updateProviderCredential: () => undefined,
 }));
 mock.module("@/lib/utils", () => utils);

@@ -139,61 +139,6 @@ const sonnetCalls = () => testState.providerCalls
   .filter((call) => call.model === "anthropic/claude-sonnet-4-6")
   .map(({ provider, apiKey, baseUrl }) => ({ provider, apiKey, baseUrl }));
 
-test("a usage limit with no other plan of its kind fails over to the user's next plan in the request", async () => {
-  const kimi = "moonshotai/Kimi-K3";
-  testState.providerHttpErrorOnceByModel[kimi] = () => Response.json(
-    { type: "error", error: { type: "GoUsageLimitError", message: "Go usage limit exceeded" }, metadata: { limitName: "5 hour" } },
-    { status: 429, headers: { "retry-after": "120" } },
-  );
-  const lookups: Array<Record<string, unknown>> = [];
-  testState.nextSubscription = (payload) => {
-    lookups.push(payload);
-    return { credential_id: "cred_pass", api_key: "vck_pass" };
-  };
-  testState.selectorResponse = {
-    stopReason: "stop",
-    content: [{ type: "text", text: JSON.stringify({ selected_model: kimi, reasoning_effort: "medium", reason: "best fit" }) }],
-  };
-  const cost = { input: 0.6, output: 2.5 };
-  globalThis.fetch = routerFetchMock({
-    resolveResponse: subscriptionRouter({
-      enabled_models: [kimi, "openai/gpt-4.1-mini"],
-      provider_credentials: { [kimi]: planFor("go-key", "opencode_go", "cred_go") },
-      model_configs: {
-        [kimi]: { provider: "opencode-go", native_model_id: "kimi-k3", api: "openai-completions", base_url: "https://opencode.ai/inference/go/openai/v1", cost },
-      },
-      model_fallbacks: {
-        [kimi]: [{
-          config: { provider: "vercel-token-pass", native_model_id: "moonshotai/kimi-k3", api: "anthropic-messages", base_url: "https://ai-gateway.vercel.sh", cost },
-          subscription: "vercel_token_pass",
-        }],
-      },
-    }),
-  });
-
-  const response = await postChat({ model: "dari/routing", messages: [{ role: "user", content: "hello" }] });
-
-  expect(response.status).toBe(200);
-  await response.text();
-  expect(testState.providerCalls.filter((call) => call.model === kimi).map(({ provider, apiKey }) => ({ provider, apiKey })))
-    .toEqual([
-      { provider: "opencode-go", apiKey: "go-key" },
-      { provider: "vercel-token-pass", apiKey: "vck_pass" },
-    ]);
-  expect(lookups).toEqual([{ user_id: "usr_attributed", oauth_provider: "vercel_token_pass", model: kimi }]);
-  expect(testState.subscriptionUnavailableCalls).toEqual([expect.objectContaining({
-    oauth_provider: "opencode_go",
-    credential_id: "cred_go",
-  })]);
-  expect(testState.ingestPayloads[0]).toMatchObject({
-    status: "completed",
-    billing_provider_attempts: [
-      { provider: "opencode-go", provider_key_source: "subscription", outcome: "provider_failed" },
-      { provider: "vercel-token-pass", provider_key_source: "subscription", outcome: "completed" },
-    ],
-  });
-});
-
 test("a refused plan token fails over without holding the plan, then to the API key", async () => {
   testState.providerHttpErrorOnceByModel["anthropic/claude-sonnet-4-6"] = () => Response.json(
     { type: "error", error: { type: "authentication_error", message: "OAuth token has been revoked." } },

@@ -191,7 +191,6 @@ test("ChatGPT subscription connects only on the user's computer", async ({ page,
   await bootstrapUser(request, session.access_token);
   await signIn(page, session);
   await page.goto("/credentials");
-  await expect(page.getByRole("region", { name: "Codex Subscriptions" })).toContainText("Not Connected");
   await page.screenshot({ path: "browser-test-results/personal-subscriptions-empty.png" });
   await page.getByRole("button", { name: "Add Codex Subscription", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Add Codex Subscription" });
@@ -202,22 +201,22 @@ test("ChatGPT subscription connects only on the user's computer", async ({ page,
   await expect(dialog).not.toBeVisible();
 });
 
-test("manages each personal subscription from its menu", async ({ page, request }) => {
-  const session = await createSession(request, "subscription-menu");
+test("a plan Dari stored before shows as Removed, with how to connect it locally", async ({ page, request }) => {
+  const session = await createSession(request, "subscription-removed");
   await bootstrapUser(request, session.access_token);
   await signIn(page, session);
-  const subscription = {
-    id: "cred_codex",
-    name: "OPENAI_CODEX_OAUTH_TOKEN",
-    label: null,
-    provider: "openai",
+  const stored = {
+    id: "cred_claude",
+    name: "ANTHROPIC_CLAUDE_CODE_OAUTH_TOKEN",
+    label: "Personal Max",
+    provider: "anthropic",
     auth_scheme: "oauth",
-    safe_metadata: { account_email: "plus@example.test" },
+    safe_metadata: { account_email: "max@example.test" },
     payload_version: 1,
     credential_kind: "oauth",
     credential_scope: "user",
     owner_user_id: "usr_1",
-    oauth_provider: "openai_codex",
+    oauth_provider: "anthropic_claude_code",
     created_by_user_id: "usr_1",
     updated_by_user_id: "usr_1",
     created_at: "2026-10-01T00:00:00Z",
@@ -225,79 +224,33 @@ test("manages each personal subscription from its menu", async ({ page, request 
     last_used_at: "2026-10-19T12:00:00Z",
     unavailable_until: null,
     unavailable_reason: null,
-    subscription_active: true,
-    deleted_at: null,
-  };
-  const heldUntil = new Date(Date.now() + 3 * 3600_000).toISOString();
-  const held = {
-    ...subscription,
-    id: "cred_claude_2",
-    name: "ANTHROPIC_CLAUDE_CODE_OAUTH_TOKEN_2",
-    safe_metadata: { account_email: "max@example.test" },
-    oauth_provider: "anthropic_claude_code",
-    provider: "anthropic",
-    created_at: "2026-10-02T00:00:00Z",
-    unavailable_until: heldUntil,
-    unavailable_reason: "Claude Code five hour usage limit reached.",
     subscription_active: false,
-    // The API shows a held plan's window full.
-    usage: {
-      utilization: 1,
-      resets_at: heldUntil,
-      windows: [{ label: "5 Hour", minutes: 300, utilization: 1, resets_at: heldUntil }],
-    },
-  };
-  const claude = {
-    ...held,
-    id: "cred_claude",
-    name: "ANTHROPIC_CLAUDE_CODE_OAUTH_TOKEN",
-    label: "Personal Max",
-    safe_metadata: {},
-    created_at: "2026-10-01T00:00:00Z",
-    unavailable_until: null,
-    unavailable_reason: null,
-    subscription_active: true,
+    cloud_removed: true,
+    deleted_at: null,
     usage: null,
   };
-  let listed = [subscription, held, claude];
   await page.route(/\/v1\/organizations\/[^/]+\/credentials(\?[^/]*)?$/, (route) =>
     route.request().method() === "GET"
       ? route.fulfill({
-        json: { credentials: listed, personal_subscriptions_allowed: true, aws_assume_role: null },
+        json: { credentials: [stored], personal_subscriptions_allowed: true, aws_assume_role: null },
       })
       : route.fallback(),
   );
-  await page.route("**/credentials/OPENAI_CODEX_OAUTH_TOKEN/label", async (route) => {
-    expect(route.request().postDataJSON()).toEqual({ label: "Work Plus" });
-    listed = [{ ...subscription, label: "Work Plus" }, held, claude];
-    await route.fulfill({ json: listed[0] });
-  });
 
   await page.goto("/credentials");
   const claudeGroup = page.getByRole("region", { name: "Claude Code Subscriptions" });
   await expect(claudeGroup).toContainText("Personal Max");
-  await expect(claudeGroup.getByRole("meter", { name: "5 Hour Usage" })).toHaveAttribute("aria-valuenow", "100");
+  await expect(claudeGroup).toContainText("Removed");
+  await expect(claudeGroup).toContainText("dari accounts subscription connect claude-code --on local");
   await page.screenshot({ path: "browser-test-results/personal-subscriptions.png" });
 
-  // Each plan band adds a subscription for that plan.
-  await claudeGroup.getByRole("button", { name: "Add Claude Code Subscription" }).click();
-  const addDialog = page.getByRole("dialog", { name: "Add Claude Code Subscription" });
-  await addDialog.getByRole("button", { name: "Close Subscription Dialog" }).click();
-  await expect(addDialog).not.toBeVisible();
-
-  await page.getByRole("button", { name: "Manage max@example.test" }).click();
-  await expect(page.getByRole("menuitem", { name: "Mark Available" })).toBeVisible();
-  await page.keyboard.press("Escape");
-
-  await page.getByRole("button", { name: "Manage plus@example.test" }).click();
+  await page.getByRole("button", { name: "Manage Personal Max" }).click();
   await page.screenshot({ path: "browser-test-results/personal-subscription-menu.png" });
-  await page.getByRole("menuitem", { name: "Rename" }).click();
-  const rename = page.getByRole("dialog", { name: "Rename Subscription" });
-  await rename.getByRole("textbox", { name: "Subscription Name" }).fill("Work Plus");
-  await rename.getByRole("button", { name: "Save" }).click();
-  await expect(rename).not.toBeVisible();
-  await expect(page.getByRole("region", { name: "Codex Subscriptions" })).toContainText("Work Plus");
-  await expect(page.getByRole("region", { name: "Codex Subscriptions" })).toContainText("plus@example.test");
+  await expect(page.getByRole("menuitem", { name: "Disconnect" })).toBeVisible();
+  for (const gone of ["Rename", "Reconnect", "Mark Available"]) {
+    await expect(page.getByRole("menuitem", { name: gone })).toHaveCount(0);
+  }
+  await page.keyboard.press("Escape");
 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.screenshot({ path: "browser-test-results/personal-subscriptions-mobile.png", fullPage: true });

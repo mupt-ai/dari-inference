@@ -7,15 +7,7 @@ import { linkKeyProviderName } from "@mupt-ai/dari-gateway/link/key_providers";
 import type { LinkUsers } from "@mupt-ai/dari-gateway/link/service";
 import type { LinkSignIn, LinkSubscription, LinkUsageWindow } from "@mupt-ai/dari-gateway/platform/platform";
 import { checkProviderKey } from "@mupt-ai/dari-gateway/providers/key_check";
-import { isCloudPlanKind, type CloudPlanKind } from "@mupt-ai/dari-gateway/models/subscriptions";
-import {
-  SubscriptionOAuthInputError,
-  SubscriptionOAuthProviderError,
-  completeOAuth,
-  startOAuth,
-  type OAuthFetch,
-  type OAuthTokens,
-} from "@mupt-ai/dari-gateway/self_host/subscriptions/oauth";
+import type { OAuthFetch } from "@mupt-ai/dari-gateway/self_host/subscriptions/oauth";
 
 import { authenticateApiKey } from "../auth/api_keys";
 import { InvalidSupabaseToken, type SupabaseJwtVerifier } from "../auth/supabase_jwt";
@@ -26,8 +18,7 @@ import { newId } from "../db/ids";
 /** What a user's Link pages and management keys need from the control plane's rows. */
 export type LinkUserStore = Pick<
   LinkUsers,
-  | "registerApp" | "manager" | "plans" | "plansWithIds" | "addKey" | "startConnect" | "completeConnect"
-  | "removePlan"
+  | "registerApp" | "manager" | "plans" | "plansWithIds" | "addKey" | "removePlan"
 > & { redeemSignIn: LinkSignIn["redeem"] };
 
 export type LinkUserDeps = {
@@ -38,17 +29,10 @@ export type LinkUserDeps = {
   fetch: OAuthFetch;
 };
 
-// Each subscription's credential name; a second connection of a kind is `_2`, and so on.
-const SUBSCRIPTION_CREDENTIAL_NAMES: Record<CloudPlanKind, string> = {
-  vercel_token_pass: "VERCEL_TOKEN_PASS_API_KEY",
-};
-
 // Platform admins act as an admin of any organization (`ADMIN_EMAILS`).
 const PLATFORM_ADMIN_EMAILS = new Set(["avyay@mupt.ai", "ben@mupt.ai"]);
 const PROVIDER_PATTERN = /^[a-z][a-z0-9_.-]{0,119}$/;
-const LINK_FLOW_KEYS = ["expires_at", "flow_payload", "link", "provider", "version"];
 const SIGN_IN_KEYS = ["issued_at", "sign_in", "state", "user_id", "version"];
-const INVALID_SESSION = "Invalid subscription authorization session.";
 
 /**
  * Link's users on hosted Dari: who a Dari key
@@ -132,74 +116,6 @@ export function linkUserStore(deps: LinkUserDeps): LinkUserStore {
       const { ciphertext, keyName } = await deps.cipher().encrypt(value);
       const credentialId = newId("cred");
       await run((sql) => insertApiKey(sql, { credentialId, userId, provider, value, ciphertext, keyName }));
-      return { subject: userId, credentialId };
-    },
-
-    // A subscription's provider sign-in, bound to no user yet: its state travels sealed.
-    async startConnect(kind) {
-      let authorization;
-      try {
-        authorization = await startOAuth(kind, { fetch: deps.fetch });
-      } catch (error) {
-        if (error instanceof SubscriptionOAuthProviderError) throw new HttpError(502, error.message, "provider_error");
-        throw error;
-      }
-      const flow = `{${Object.keys(authorization.flow).sort()
-        .map((key) => `${pythonString(key)}:${pythonString(authorization.flow[key]!)}`).join(",")}}`;
-      const { ciphertext } = await deps.cipher().encrypt(
-        `{"expires_at":${pythonFloat(authorization.expiresAt.getTime() / 1000)},"flow_payload":${flow},`
-          + `"link":true,"provider":${pythonString(kind)},"version":1}`,
-      );
-      return { session: ciphertext, authorizationUrl: authorization.authorizationUrl, userCode: authorization.userCode };
-    },
-
-    // The subscription a sign-in returned, stored as the user's.
-    async completeConnect(subject, session, authorizationResponse) {
-      const userId = requireSubject(subject);
-      const state = await unseal(session);
-      if (
-        state === null
-        || Object.keys(state).sort().join() !== LINK_FLOW_KEYS.join()
-        || state.link !== true
-        || typeof state.expires_at !== "number"
-        || !isRecord(state.flow_payload)
-        || typeof state.provider !== "string"
-        || !isCloudPlanKind(state.provider)
-      ) {
-        throw invalidRequest(INVALID_SESSION);
-      }
-      if (state.expires_at <= Date.now() / 1000) {
-        throw invalidRequest("Subscription authorization session has expired. Start again.");
-      }
-      const provider = state.provider;
-      let tokens: OAuthTokens;
-      try {
-        tokens = await completeOAuth(provider, state.flow_payload as Record<string, string>, authorizationResponse, { fetch: deps.fetch });
-      } catch (error) {
-        if (error instanceof SubscriptionOAuthInputError) {
-          throw invalidRequest(error.message);
-        }
-        if (error instanceof SubscriptionOAuthProviderError) throw new HttpError(502, error.message, "provider_error");
-        throw error;
-      }
-      if (tokens.provider !== provider) throw new Error("Subscription OAuth provider returned an invalid credential.");
-      const organizationId = await run((sql) => personalOrganizationId(sql, userId));
-      if (organizationId === null) throw invalidRequest("This user has no personal organization.");
-      const metadata: Record<string, string> = tokens.accountEmail ? { account_email: tokens.accountEmail } : {};
-      const { ciphertext, keyName } = await deps.cipher().encrypt(serializeCredential(tokens));
-      const credentialId = await run(async (sql) => {
-        if (membershipRole(await membership(sql, organizationId, userId)) === null) {
-          throw new Error(`User ${userId} cannot access organization ${organizationId}.`);
-        }
-        return await sql.begin((tx) => storeSubscription(tx, {
-          userId,
-          provider,
-          tokens,
-          metadata,
-          ciphertext,
-          keyName,
-        }));
-      });
       return { subject: userId, credentialId };
     },
 
@@ -314,138 +230,6 @@ async function insertApiKey(
   `;
 }
 
-async function personalOrganizationId(sql: SQL, userId: string): Promise<string | null> {
-  const [row] = await sql`
-    SELECT id FROM organizations WHERE personal_owner_user_id = ${userId} AND deleted_at IS NULL
-  `;
-  return row ? row.id : null;
-}
-
-/**
- * `upsert_oauth_credential` for a new Link connection: a live subscription of
- * the same kind for the same account email is replaced; anything else is a new
- * connection under the first free name (`NAME`, `NAME_2`, ...), reviving a
- * removed row of that name, and joins the end of the order.
- */
-async function storeSubscription(
-  sql: SQL,
-  stored: {
-    userId: string;
-    provider: CloudPlanKind;
-    tokens: OAuthTokens;
-    metadata: Record<string, string>;
-    ciphertext: string;
-    keyName: string;
-  },
-): Promise<string> {
-  const { userId, tokens } = stored;
-  const records = await userCredentials(sql, userId);
-  const place = subscriptionPlace(records, stored.provider, stored.metadata);
-  const metadata = JSON.stringify(stored.metadata);
-  const fingerprint = sha256(tokens.accessToken);
-  if (place.replace !== undefined) {
-    await sql`
-      UPDATE organization_credentials
-      SET credential_kind = 'oauth', oauth_provider = ${tokens.provider}, ciphertext = ${stored.ciphertext},
-        kms_key_name = ${stored.keyName}, value_fingerprint = ${fingerprint}, safe_metadata = ${metadata}::jsonb,
-        updated_by_user_id = ${userId}, updated_at = now(), deleted_at = NULL
-      WHERE id = ${place.replace}
-    `;
-    return place.replace;
-  }
-  const name = place.name;
-  // A revived name is a new connection: none of the removed one's state carries over.
-  const id = place.revive ?? newId("cred");
-  await sql`
-    INSERT INTO organization_credentials (
-      id, organization_id, owner_user_id, scope, name, created_by_user_id,
-      credential_kind, oauth_provider, ciphertext, kms_key_name, value_fingerprint, safe_metadata, updated_by_user_id,
-      created_at, updated_at, last_used_at, unavailable_until, unavailable_reason, model_holds,
-      subscription_activated_at, label, deleted_at
-    ) VALUES (
-      ${id}, NULL, ${userId}, 'user', ${name}, ${userId},
-      'oauth', ${tokens.provider}, ${stored.ciphertext}, ${stored.keyName}, ${fingerprint}, ${metadata}::jsonb, ${userId},
-      now(), now(), NULL, NULL, NULL, '{}'::jsonb,
-      NULL, NULL, NULL
-    )
-    ON CONFLICT (id) DO UPDATE SET
-      credential_kind = excluded.credential_kind, oauth_provider = excluded.oauth_provider,
-      ciphertext = excluded.ciphertext, kms_key_name = excluded.kms_key_name,
-      value_fingerprint = excluded.value_fingerprint, safe_metadata = excluded.safe_metadata,
-      updated_by_user_id = excluded.updated_by_user_id, created_at = excluded.created_at,
-      updated_at = excluded.updated_at, last_used_at = NULL, unavailable_until = NULL, unavailable_reason = NULL,
-      model_holds = excluded.model_holds, subscription_activated_at = NULL,
-      label = NULL, deleted_at = NULL
-  `;
-  return id;
-}
-
-type CredentialRecord = {
-  id: string;
-  name: string;
-  live: boolean;
-  credential_kind: string;
-  oauth_provider: string | null;
-  account_email: string | null;
-  workspace_id: string | null;
-  workspace_name: string | null;
-  plan: string | null;
-};
-
-// Every credential row the user owns, removed ones included.
-async function userCredentials(sql: SQL, userId: string): Promise<CredentialRecord[]> {
-  return await sql`
-    SELECT id, name, deleted_at IS NULL AS live, credential_kind, oauth_provider, safe_metadata->>'account_email' AS account_email,
-      safe_metadata->>'workspace_id' AS workspace_id, safe_metadata->>'workspace_name' AS workspace_name,
-      safe_metadata->>'plan' AS plan
-    FROM organization_credentials
-    WHERE scope = 'user' AND owner_user_id = ${userId}
-  ` as CredentialRecord[];
-}
-
-/**
- * Where a new connection goes among the user's credentials: replacing their
- * live subscription of the same kind and account, or else under the first
- * free name, reviving the removed row of that name if there is one.
- */
-export function subscriptionPlace(
-  records: readonly CredentialRecord[],
-  provider: CloudPlanKind,
-  metadata: Record<string, string>,
-): { replace: string; name?: undefined; revive?: undefined } | { replace?: undefined; name: string; revive: string | undefined } {
-  const byName = new Map(records.map((record) => [record.name, record]));
-  const same = records.find((record) =>
-    record.live && record.credential_kind === "oauth" && record.oauth_provider === provider
-    && sameSubscriptionAccount(record, metadata));
-  if (same !== undefined) return { replace: same.id };
-  const base = SUBSCRIPTION_CREDENTIAL_NAMES[provider];
-  let name = base;
-  for (let index = 2; byName.get(name)?.live; index++) name = `${base}_${index}`;
-  return { name, revive: byName.get(name)?.id };
-}
-
-/**
- * `_same_subscription_account`: whether a sign-in is the account a stored
- * connection holds. One email can belong to several ChatGPT workspaces or
- * Claude organizations, each its own subscription, so the workspace decides
- * when the connection knows it; one saved before workspaces were recorded
- * falls back to its email, and to whether it is a personal plan when both
- * sides say, so a Team sign-in never takes over a personal one.
- */
-function sameSubscriptionAccount(record: CredentialRecord, metadata: Record<string, string>): boolean {
-  // A sign-in whose workspace could not be read never takes over a connection
-  // that knows its own: it may be another workspace.
-  if (record.workspace_id !== null) return record.workspace_id === metadata.workspace_id;
-  if (metadata.account_email === undefined || record.account_email !== metadata.account_email) return false;
-  const personal = record.workspace_name !== null
-    ? record.workspace_name === "Personal"
-    : record.plan === null ? null : PERSONAL_PLANS.has(record.plan);
-  return personal === null || metadata.workspace_name === undefined || personal === (metadata.workspace_name === "Personal");
-}
-
-// Plan labels older connections stored for a personal account.
-const PERSONAL_PLANS = new Set(["Free", "Go", "Plus", "Pro", "Max", "Ultra"]);
-
 // A plan row, with its hold only while it lasts.
 const PLAN_COLUMNS = `
   SELECT id, name, label, provider, oauth_provider, safe_metadata,
@@ -514,24 +298,12 @@ export function usageWindows(metadata: Record<string, unknown>, now: number): Li
     });
 }
 
-/** `serialize_subscription_oauth_credential`: the encrypted bundle the control plane reads. */
-export function serializeCredential(tokens: OAuthTokens): string {
-  return `{"access_token":${pythonString(tokens.accessToken)},"account_id":${tokens.accountId === null ? "null" : pythonString(tokens.accountId)},`
-    + `"expires_at":${pythonFloat(tokens.expiresAt.getTime() / 1000)},"provider":${pythonString(tokens.provider)},`
-    + `"refresh_token":${pythonString(tokens.refreshToken)},"version":1}`;
-}
-
 /** An ISO timestamp (no offset means UTC, as `normalize_utc` reads it) as epoch microseconds. */
 function parseIsoUs(value: string): number {
   const match = /^(.*T\d{2}:\d{2}:\d{2})(?:\.(\d{1,6}))?(Z|[+-]\d{2}:?\d{2})?$/.exec(value.trim());
   if (!match) return NaN;
   const seconds = Date.parse(`${match[1]}${match[3] ?? "Z"}`);
   return seconds * 1000 + Number((match[2] ?? "").padEnd(6, "0"));
-}
-
-/** `datetime.isoformat()` of a UTC time: `+00:00`, microseconds only when not zero. */
-function pythonIsoUs(value: number): string {
-  return isoUs(value, "+00:00");
 }
 
 /** A UTC time as pydantic writes it in a response: `Z`, microseconds only when not zero. */
@@ -544,16 +316,6 @@ function isoUs(value: number, zone: string): string {
   const base = new Date(Math.floor(micros / 1e6) * 1000).toISOString().slice(0, 19);
   const fraction = ((micros % 1_000_000) + 1_000_000) % 1_000_000;
   return `${base}${fraction === 0 ? "" : `.${String(fraction).padStart(6, "0")}`}${zone}`;
-}
-
-// Python writes a float with a decimal point even when it is whole.
-function pythonFloat(value: number): string {
-  return Number.isInteger(value) ? `${value}.0` : String(value);
-}
-
-// A JSON string as Python's json.dumps writes it: non-ASCII escaped.
-function pythonString(value: string): string {
-  return JSON.stringify(value).replace(/[\u0080-￿]/g, (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`);
 }
 
 // `_provider_credential_name`: PROVIDER_<PROVIDER>_<last 12 of the id>.

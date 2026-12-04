@@ -1,21 +1,14 @@
 from __future__ import annotations
 
 import asyncio
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 
 
-from agent_host.contracts import (
-    SubscriptionOAuthAuthorization,
-    SubscriptionOAuthCredential,
-    SubscriptionOAuthProvider,
-    SubscriptionUsage,
-    SubscriptionUsageWindow,
-)
+from agent_host.contracts import SubscriptionOAuthProvider
 from agent_host.db import (
     OrganizationBillingSubscription,
     OrganizationCredential,
 )
-from agent_host.execution import SubscriptionOAuthProviderError
 from tests.helpers import (
     build_test_client,
     install_recording_invitation_email_sender,
@@ -23,104 +16,43 @@ from tests.helpers import (
 )
 
 
-class FakeSubscriptionOAuthClient:
-    async def start(
-        self,
-        provider: SubscriptionOAuthProvider,
-    ) -> SubscriptionOAuthAuthorization:
-        return SubscriptionOAuthAuthorization(
-            authorization_url=f"https://auth.example.test/{provider.value}",
-            expires_at=datetime.now(tz=UTC) + timedelta(minutes=10),
-            flow_payload={"provider": provider.value},
-            user_code=None,
-        )
-
-    async def complete(
-        self,
-        provider: SubscriptionOAuthProvider,
-        *,
-        flow_payload: dict[str, object],
-        authorization_response: str,
-    ) -> SubscriptionOAuthCredential:
-        assert flow_payload == {"provider": provider.value}
-        assert authorization_response == f"{provider.value}-code"
-        return SubscriptionOAuthCredential(
-            provider=provider,
-            access_token=f"{provider.value}-access",
-            refresh_token=f"{provider.value}-refresh",
-            expires_at=datetime.now(tz=UTC) + timedelta(hours=1),
-            account_id="acct_123",
-        )
-
-    async def refresh(
-        self,
-        credential: SubscriptionOAuthCredential,
-    ) -> SubscriptionOAuthCredential:
-        raise AssertionError(f"unexpected refresh for {credential.provider}")
-
-
 def _auth_headers(token: str) -> dict[str, str]:
     return {"Authorization": f"Bearer {token}"}
 
 
-def test_owner_can_connect_subscription_credentials() -> None:
-    with build_test_client() as client:
-        user_token = install_test_supabase_user(
-            client.app,
-            token="header.owner.payload",
-            subject="sup_owner_123",
-            email="owner@example.test",
-            display_name="Owner",
-        )
-        bootstrap = client.post("/v1/me/bootstrap", headers=_auth_headers(user_token))
-        organization_id = bootstrap.json()["organizations"][0]["id"]
-        client.app.state.organization_credential_oauth_service._oauth_client = (
-            FakeSubscriptionOAuthClient()
-        )
+def _store_subscription(
+    client, *, user_id: str, provider: SubscriptionOAuthProvider, name: str
+) -> str:
+    """A subscription row as hosted Dari stored one before it stopped holding plans."""
 
-        pass_started = client.post(
-            f"/v1/organizations/{organization_id}/credentials/oauth/sessions",
-            headers=_auth_headers(user_token),
-            json={"provider": "vercel_token_pass"},
-        )
-        assert "flow_payload" not in pass_started.json()
-        pass_completed = client.post(
-            f"/v1/organizations/{organization_id}/credentials/oauth/sessions/complete",
-            headers=_auth_headers(user_token),
-            json={
-                "session_token": pass_started.json()["session_token"],
-                "authorization_response": "vercel_token_pass-code",
-            },
-        )
-        unsupported = client.post(
-            f"/v1/organizations/{organization_id}/credentials/oauth/sessions",
-            headers=_auth_headers(user_token),
-            json={"provider": "anthropic"},
-        )
-        listed = client.get(
-            f"/v1/organizations/{organization_id}/credentials",
-            headers=_auth_headers(user_token),
-        )
+    async def store() -> str:
+        now = datetime.now(tz=UTC)
+        async with client.app.state.db_session_factory() as session:
+            record = OrganizationCredential(
+                id=f"cred_{name.lower()}",
+                organization_id=None,
+                owner_user_id=user_id,
+                scope="user",
+                name=name,
+                credential_kind="oauth",
+                oauth_provider=provider.value,
+                ciphertext="sealed",
+                kms_key_name="test",
+                value_fingerprint="fingerprint",
+                safe_metadata={},
+                created_by_user_id=user_id,
+                updated_by_user_id=user_id,
+                created_at=now,
+                updated_at=now,
+            )
+            session.add(record)
+            await session.commit()
+            return record.id
 
-    assert pass_started.status_code == 201
-    assert "access" not in pass_started.text
-    assert pass_completed.status_code == 200
-    assert pass_completed.json()["name"] == "VERCEL_TOKEN_PASS_API_KEY"
-    assert pass_completed.json()["credential_scope"] == "user"
-    assert pass_completed.json()["owner_user_id"] == bootstrap.json()["user_id"]
-    assert pass_completed.json()["cloud_removed"] is False
-    assert unsupported.status_code == 422
-    listed_by_provider = {
-        item["oauth_provider"]: item for item in listed.json()["credentials"]
-    }
-    assert set(listed_by_provider) == {"vercel_token_pass"}
-    assert all(
-        item["credential_kind"] == "oauth" for item in listed_by_provider.values()
-    )
-    assert "access_token" not in listed.text
+    return asyncio.run(store())
 
 
-def test_plans_dari_may_not_hold_connect_only_on_the_users_computer() -> None:
+def test_dari_holds_no_subscription_plans() -> None:
     with build_test_client() as client:
         user_token = install_test_supabase_user(
             client.app,
@@ -132,96 +64,38 @@ def test_plans_dari_may_not_hold_connect_only_on_the_users_computer() -> None:
         bootstrap = client.post("/v1/me/bootstrap", headers=_auth_headers(user_token))
         user_id = bootstrap.json()["user_id"]
         organization_id = bootstrap.json()["organizations"][0]["id"]
-        service = client.app.state.organization_credential_oauth_service
-        service._oauth_client = FakeSubscriptionOAuthClient()
         base = f"/v1/organizations/{organization_id}/credentials"
 
-        refused = {
-            provider: client.post(
-                f"{base}/oauth/sessions",
-                headers=_auth_headers(user_token),
-                json={"provider": provider},
-            )
-            for provider in (
-                "openai_codex",
-                "anthropic_claude_code",
-                "meta_muse",
-                "xai_grok",
-                "opencode_go",
-            )
-        }
-        # A sign-in begun before this release cannot finish either.
-        begun = asyncio.run(
-            service._seal(
-                {
-                    "version": 1,
-                    "provider": "openai_codex",
-                    "organization_id": organization_id,
-                    "user_id": user_id,
-                    "expires_at": (
-                        datetime.now(tz=UTC) + timedelta(minutes=5)
-                    ).timestamp(),
-                    "flow_payload": {"provider": "openai_codex"},
-                }
-            )
-        )
-        finished = client.post(
-            f"{base}/oauth/sessions/complete",
+        # Nothing connects a plan on Dari any more.
+        connect = client.post(
+            f"{base}/oauth/sessions",
             headers=_auth_headers(user_token),
-            json={"session_token": begun, "authorization_response": ""},
+            json={"provider": "vercel_token_pass"},
         )
-
-        # A Cloud plan connected before stays listed, marked, until it is deleted.
-        async def connected_before() -> None:
-            async with client.app.state.db_session_factory() as session:
-                for name, provider in (
-                    (
-                        "ANTHROPIC_CLAUDE_CODE_OAUTH_TOKEN",
-                        SubscriptionOAuthProvider.ANTHROPIC_CLAUDE_CODE,
-                    ),
-                    ("OPENCODE_GO_OAUTH_TOKEN", SubscriptionOAuthProvider.OPENCODE_GO),
-                ):
-                    await client.app.state.organization_credential_service.upsert_oauth_credential(
-                        session,
-                        organization_id,
-                        name=name,
-                        credential=SubscriptionOAuthCredential(
-                            provider=provider,
-                            access_token="old-access",
-                            refresh_token="old-refresh",
-                            expires_at=datetime.now(tz=UTC) + timedelta(hours=1),
-                            account_id=None,
-                        ),
-                        encrypted_value="sealed",
-                        user_id=user_id,
-                    )
-
-        asyncio.run(connected_before())
+        # A plan connected before stays listed, marked, until it is deleted.
+        for name, provider in (
+            (
+                "ANTHROPIC_CLAUDE_CODE_OAUTH_TOKEN",
+                SubscriptionOAuthProvider.ANTHROPIC_CLAUDE_CODE,
+            ),
+            ("VERCEL_TOKEN_PASS_API_KEY", SubscriptionOAuthProvider.VERCEL_TOKEN_PASS),
+        ):
+            _store_subscription(client, user_id=user_id, provider=provider, name=name)
         listed = client.get(base, headers=_auth_headers(user_token))
         disconnected = client.delete(
             f"{base}/ANTHROPIC_CLAUDE_CODE_OAUTH_TOKEN?scope=user",
             headers=_auth_headers(user_token),
         )
 
-    for provider, response in refused.items():
-        assert response.status_code == 400, provider
-        assert "Connect it on your computer instead" in response.json()["detail"]
-    assert (
-        "`dari accounts subscription connect codex --on local`"
-        in (refused["openai_codex"].json()["detail"])
-    )
-    assert (
-        "`dari accounts subscription connect opencode-go --on local`"
-        in (refused["opencode_go"].json()["detail"])
-    )
-    assert finished.status_code == 400
+    assert connect.status_code in (404, 405)
     listed_by_provider = {
         item["oauth_provider"]: item for item in listed.json()["credentials"]
     }
-    assert set(listed_by_provider) == {"anthropic_claude_code", "opencode_go"}
+    assert set(listed_by_provider) == {"anthropic_claude_code", "vercel_token_pass"}
     for old in listed_by_provider.values():
         assert old["cloud_removed"] is True
         assert old["subscription_active"] is False
+    assert "sealed" not in listed.text
     assert disconnected.status_code == 200
 
 
@@ -274,26 +148,15 @@ def test_non_admin_members_manage_personal_oauth_but_not_provider_credentials() 
             headers=_auth_headers(member_token),
         )
         assert accepted.status_code == 200
-        client.app.state.organization_credential_oauth_service._oauth_client = (
-            FakeSubscriptionOAuthClient()
-        )
-
         listed_before_connect = client.get(
             f"/v1/organizations/{organization_id}/credentials",
             headers=_auth_headers(member_token),
         )
-        started = client.post(
-            f"/v1/organizations/{organization_id}/credentials/oauth/sessions",
-            headers=_auth_headers(member_token),
-            json={"provider": "vercel_token_pass"},
-        )
-        completed = client.post(
-            f"/v1/organizations/{organization_id}/credentials/oauth/sessions/complete",
-            headers=_auth_headers(member_token),
-            json={
-                "session_token": started.json()["session_token"],
-                "authorization_response": "vercel_token_pass-code",
-            },
+        stored_id = _store_subscription(
+            client,
+            user_id=member_bootstrap.json()["user_id"],
+            provider=SubscriptionOAuthProvider.VERCEL_TOKEN_PASS,
+            name="VERCEL_TOKEN_PASS_API_KEY",
         )
         listed_after_connect = client.get(
             f"/v1/organizations/{organization_id}/credentials",
@@ -332,12 +195,9 @@ def test_non_admin_members_manage_personal_oauth_but_not_provider_credentials() 
         "autorouting_allowed": False,
         "aws_assume_role": None,
     }
-    assert started.status_code == 201
-    assert completed.status_code == 200
-    assert completed.json()["credential_scope"] == "user"
     assert listed_after_connect.status_code == 200
     assert [item["id"] for item in listed_after_connect.json()["credentials"]] == [
-        completed.json()["id"]
+        stored_id
     ]
     assert [item["id"] for item in owner_listed.json()["credentials"]] == [
         owner_secret.json()["id"]
@@ -346,7 +206,7 @@ def test_non_admin_members_manage_personal_oauth_but_not_provider_credentials() 
     assert deleted.status_code == 403
     assert unscoped_delete.status_code == 422
     assert personal_deleted.status_code == 200
-    assert personal_deleted.json()["id"] == completed.json()["id"]
+    assert personal_deleted.json()["id"] == stored_id
 
 
 def test_legacy_provider_less_secrets_cannot_be_bound_but_can_be_deleted() -> None:
@@ -489,127 +349,3 @@ def test_credential_list_reports_whether_autorouting_is_allowed() -> None:
     assert free is False
     assert overridden is True
     assert pro is True
-
-
-def test_listing_with_refresh_usage_reads_token_pass_plans() -> None:
-    with build_test_client() as client:
-        token = install_test_supabase_user(
-            client.app,
-            token="header.planusage.payload",
-            subject="sup_plan_usage_123",
-            email="plan-usage@example.test",
-            display_name="Plan Usage",
-        )
-        bootstrap = client.post("/v1/me/bootstrap", headers=_auth_headers(token))
-        organization_id = bootstrap.json()["organizations"][0]["id"]
-        client.app.state.organization_credential_oauth_service._oauth_client = (
-            FakeSubscriptionOAuthClient()
-        )
-        started = client.post(
-            f"/v1/organizations/{organization_id}/credentials/oauth/sessions",
-            headers=_auth_headers(token),
-            json={"provider": "vercel_token_pass"},
-        )
-        assert (
-            client.post(
-                f"/v1/organizations/{organization_id}/credentials/oauth/sessions/complete",
-                headers=_auth_headers(token),
-                json={
-                    "session_token": started.json()["session_token"],
-                    "authorization_response": "vercel_token_pass-code",
-                },
-            ).status_code
-            == 200
-        )
-
-        now = datetime.now(tz=UTC).replace(microsecond=0)
-        reader = client.app.state.subscription_usage_reader
-        pass_reads: list[str] = []
-
-        async def read_token_pass_usage(
-            access_token: str, account_id: str | None
-        ) -> SubscriptionUsage:
-            pass_reads.append(access_token)
-            return SubscriptionUsage(
-                utilization=0.19,
-                resets_at=now + timedelta(days=3),
-                windows=(
-                    SubscriptionUsageWindow(43200, 0.19, now + timedelta(days=3)),
-                ),
-            )
-
-        reader._read_token_pass_usage = read_token_pass_usage
-
-        def listed(refresh: bool) -> dict[str, object]:
-            response = client.get(
-                f"/v1/organizations/{organization_id}/credentials",
-                headers=_auth_headers(token),
-                params={"refresh_usage": "true"} if refresh else None,
-            )
-            assert response.status_code == 200
-            return {
-                item["oauth_provider"]: item["usage"]
-                for item in response.json()["credentials"]
-            }
-
-        # A plain listing never calls the provider.
-        assert listed(refresh=False) == {"vercel_token_pass": None}
-        assert pass_reads == []
-
-        usage = listed(refresh=True)
-        assert pass_reads == ["vercel_token_pass-access"]
-        assert [
-            (window["label"], window["utilization"])
-            for window in usage["vercel_token_pass"]["windows"]
-        ] == [("Monthly", 0.19)]
-
-        # Fresh readings are not read again.
-        assert listed(refresh=True) == usage
-        assert len(pass_reads) == 1
-
-
-def test_a_failed_plan_usage_read_keeps_the_listing() -> None:
-    with build_test_client() as client:
-        token = install_test_supabase_user(
-            client.app,
-            token="header.planusagefail.payload",
-            subject="sup_plan_usage_fail_123",
-            email="plan-usage-fail@example.test",
-            display_name="Plan Usage Fail",
-        )
-        bootstrap = client.post("/v1/me/bootstrap", headers=_auth_headers(token))
-        organization_id = bootstrap.json()["organizations"][0]["id"]
-        client.app.state.organization_credential_oauth_service._oauth_client = (
-            FakeSubscriptionOAuthClient()
-        )
-        started = client.post(
-            f"/v1/organizations/{organization_id}/credentials/oauth/sessions",
-            headers=_auth_headers(token),
-            json={"provider": "vercel_token_pass"},
-        )
-        client.post(
-            f"/v1/organizations/{organization_id}/credentials/oauth/sessions/complete",
-            headers=_auth_headers(token),
-            json={
-                "session_token": started.json()["session_token"],
-                "authorization_response": "vercel_token_pass-code",
-            },
-        )
-
-        async def refused(
-            access_token: str, account_id: str | None
-        ) -> SubscriptionUsage:
-            raise SubscriptionOAuthProviderError(
-                "Vercel Token Pass usage read failed with provider status 403."
-            )
-
-        client.app.state.subscription_usage_reader._read_token_pass_usage = refused
-        response = client.get(
-            f"/v1/organizations/{organization_id}/credentials",
-            headers=_auth_headers(token),
-            params={"refresh_usage": "true"},
-        )
-        assert response.status_code == 200
-        [credential] = response.json()["credentials"]
-        assert credential["oauth_provider"] == "vercel_token_pass"
-        assert credential["usage"] is None

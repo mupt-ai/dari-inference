@@ -20,7 +20,7 @@ from agent_host.application import (
     EvalService,
     ExperimentalRouterService,
     RouterSpecService,
-    OrganizationCredentialOAuthService,
+    LinkSignInTickets,
     OrganizationCredentialService,
     OrganizationMemberService,
     OrganizationService,
@@ -29,9 +29,6 @@ from agent_host.application import (
     UserErasureService,
 )
 from agent_host.application.link import RoutingLinkApps
-from agent_host.execution import (
-    SubscriptionUsageReader,
-)
 from app.auth import SupabaseJwtVerifier, VerifiedSupabaseUser
 from app.settings import Settings, get_settings
 
@@ -161,22 +158,12 @@ def get_link_apps(request: Request) -> RoutingLinkApps:
     return apps
 
 
-def get_organization_credential_oauth_service(
-    request: Request,
-) -> OrganizationCredentialOAuthService:
-    """Return the subscription OAuth credential application service."""
-    service = getattr(request.app.state, "organization_credential_oauth_service", None)
-    if service is None:
-        raise RuntimeError("Organization credential OAuth service is not configured.")
-    return service
-
-
-def get_subscription_usage_reader(request: Request) -> SubscriptionUsageReader:
-    """Return the subscription usage reader."""
-    service = getattr(request.app.state, "subscription_usage_reader", None)
-    if service is None:
-        raise RuntimeError("Subscription usage reader is not configured.")
-    return service
+def get_link_sign_in_tickets(request: Request) -> LinkSignInTickets:
+    """Return what seals Dari Link sign-in tickets."""
+    tickets = getattr(request.app.state, "link_sign_in_tickets", None)
+    if tickets is None:
+        raise RuntimeError("Dari Link sign-in tickets are not configured.")
+    return tickets
 
 
 def get_model_router_service(request: Request) -> ModelRouterService:

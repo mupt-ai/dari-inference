@@ -17,11 +17,9 @@ from agent_host.application import (
     OrganizationCredentialNotFoundError,
     OrganizationCredentialService,
     OrganizationPermissionError,
-    serialize_subscription_oauth_credential,
 )
 from agent_host.contracts import (
     CreateProviderCredentialRequest,
-    SubscriptionOAuthCredential,
     SubscriptionOAuthProvider,
     UpdateProviderCredentialRequest,
 )
@@ -36,7 +34,7 @@ from agent_host.db import (
 )
 from agent_host.domain import OrganizationRole
 from agent_host.execution import InsecureTestCredentialCipher
-from credential_test_support import StaticProviderKeyChecker
+from credential_test_support import StaticProviderKeyChecker, store_subscription
 
 
 async def build_session() -> tuple[AsyncSession, AsyncEngine]:
@@ -413,26 +411,18 @@ async def test_non_admin_members_manage_only_their_personal_oauth() -> None:
         cipher=InsecureTestCredentialCipher(), key_checker=StaticProviderKeyChecker()
     )
 
-    credential = SubscriptionOAuthCredential(
-        provider=SubscriptionOAuthProvider.OPENAI_CODEX,
-        access_token="member-access",
-        refresh_token="member-refresh",
-        expires_at=datetime.now(tz=UTC),
-    )
-    personal = await service.upsert_oauth_credential(
+    personal = await store_subscription(
         session,
-        "org_123",
-        name="OPENAI_CODEX_OAUTH_TOKEN",
-        credential=credential,
-        encrypted_value=await InsecureTestCredentialCipher().encrypt(
-            serialize_subscription_oauth_credential(credential)
-        ),
         user_id="usr_member",
+        provider=SubscriptionOAuthProvider.OPENAI_CODEX,
+        name="OPENAI_CODEX_OAUTH_TOKEN",
     )
     listed = await service.list_credentials(session, "org_123", user_id="usr_member")
 
-    assert [item.id for item in listed] == [personal.credential.id]
+    assert [item.id for item in listed] == [personal.id]
     assert listed[0].credential_scope == "user"
+    # Dari holds no subscription plans: a stored one shows as removed.
+    assert listed[0].cloud_removed is True
     assert listed[0].owner_user_id == "usr_member"
 
     with pytest.raises(OrganizationPermissionError):
@@ -454,7 +444,7 @@ async def test_non_admin_members_manage_only_their_personal_oauth() -> None:
         "OPENAI_CODEX_OAUTH_TOKEN",
         user_id="usr_member",
     )
-    assert deleted.id == personal.credential.id
+    assert deleted.id == personal.id
     assert deleted.deleted_at is not None
 
     await session.close()
@@ -494,21 +484,11 @@ async def test_personal_oauth_is_global_but_private_to_its_owner() -> None:
     service = OrganizationCredentialService(
         cipher=cipher, key_checker=StaticProviderKeyChecker()
     )
-    credential = SubscriptionOAuthCredential(
-        provider=SubscriptionOAuthProvider.OPENAI_CODEX,
-        access_token="owner-access",
-        refresh_token="owner-refresh",
-        expires_at=now,
-    )
-    stored = await service.upsert_oauth_credential(
+    stored = await store_subscription(
         session,
-        "org_123",
-        name="OPENAI_CODEX_OAUTH_TOKEN",
-        credential=credential,
-        encrypted_value=await cipher.encrypt(
-            serialize_subscription_oauth_credential(credential)
-        ),
         user_id="usr_owner",
+        provider=SubscriptionOAuthProvider.OPENAI_CODEX,
+        name="OPENAI_CODEX_OAUTH_TOKEN",
     )
 
     owner_other_org = await service.list_credentials(
@@ -518,7 +498,7 @@ async def test_personal_oauth_is_global_but_private_to_its_owner() -> None:
         session, "org_456", user_id="usr_member"
     )
 
-    assert [item.id for item in owner_other_org] == [stored.credential.id]
+    assert [item.id for item in owner_other_org] == [stored.id]
     assert member_other_org == []
     with pytest.raises(OrganizationCredentialNotFoundError):
         await service.delete_user_credential(

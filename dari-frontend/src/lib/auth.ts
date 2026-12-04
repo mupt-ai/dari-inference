@@ -174,8 +174,8 @@ export type OrganizationCredential = {
   // The one subscription for its provider that routing uses now; the next one
   // in connection order takes over when it reaches its usage limit.
   subscription_active: boolean;
-  // A Cloud plan whose provider Dari may no longer hold: it serves nothing
-  // and is deleted soon. An API older than this omits it.
+  // A plan Dari stored before it stopped holding plans: it serves nothing and
+  // is deleted soon. An API older than this omits it.
   cloud_removed?: boolean;
   deleted_at: string | null;
   // How much of its quota the plan last reported used (0 to 1), until its
@@ -215,14 +215,6 @@ export type SubscriptionOAuthProvider =
   | "meta_muse"
   | "opencode_go"
   | "vercel_token_pass";
-
-export type SubscriptionOAuthStart = {
-  provider: SubscriptionOAuthProvider;
-  session_token: string;
-  authorization_url: string;
-  user_code?: string | null;
-  expires_at: string;
-};
 
 export type AwsAssumeRoleProviderAuth = {
   type: "aws_assume_role";
@@ -551,14 +543,11 @@ export type CredentialsResponse = {
   aws_assume_role: AwsAssumeRoleTrust | null;
 };
 
-// `refreshUsage` reads Vercel Token Pass plan usage again when the last reading
-// is stale; Token Pass reports usage only when asked.
 export async function listCredentials(
   organizationId: string,
-  { refreshUsage = false }: { refreshUsage?: boolean } = {},
 ): Promise<CredentialsResponse> {
   return apiFetch<CredentialsResponse>(
-    `/v1/organizations/${organizationId}/credentials${refreshUsage ? "?refresh_usage=true" : ""}`,
+    `/v1/organizations/${organizationId}/credentials`,
   );
 }
 
@@ -600,62 +589,6 @@ export async function deleteSubscriptionCredential(
   return apiFetch<OrganizationCredential>(
     `/v1/organizations/${organizationId}/credentials/${encodeURIComponent(name)}?scope=user`,
     { method: "DELETE" },
-  );
-}
-
-export async function markCredentialAvailable(
-  organizationId: string,
-  name: string,
-): Promise<OrganizationCredential> {
-  return apiFetch<OrganizationCredential>(
-    `/v1/organizations/${organizationId}/credentials/${encodeURIComponent(name)}/mark-available`,
-    { method: "POST" },
-  );
-}
-
-// An empty label clears the subscription's name.
-export async function renameSubscription(
-  organizationId: string,
-  name: string,
-  label: string,
-): Promise<OrganizationCredential> {
-  return apiFetch<OrganizationCredential>(
-    `/v1/organizations/${organizationId}/credentials/${encodeURIComponent(name)}/label`,
-    { method: "PUT", body: { label } },
-  );
-}
-
-// `credentialName` reconnects that subscription; omitted connects another.
-export async function startSubscriptionOAuth(
-  organizationId: string,
-  provider: SubscriptionOAuthProvider,
-  credentialName?: string,
-): Promise<SubscriptionOAuthStart> {
-  return apiFetch<SubscriptionOAuthStart>(
-    `/v1/organizations/${organizationId}/credentials/oauth/sessions`,
-    {
-      method: "POST",
-      body: credentialName
-        ? { provider, credential_name: credentialName }
-        : { provider },
-    },
-  );
-}
-
-export async function completeSubscriptionOAuth(
-  organizationId: string,
-  sessionToken: string,
-  authorizationResponse: string,
-): Promise<OrganizationCredential> {
-  return apiFetch<OrganizationCredential>(
-    `/v1/organizations/${organizationId}/credentials/oauth/sessions/complete`,
-    {
-      method: "POST",
-      body: {
-        session_token: sessionToken,
-        authorization_response: authorizationResponse,
-      },
-    },
   );
 }
 

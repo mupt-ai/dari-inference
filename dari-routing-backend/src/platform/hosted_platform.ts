@@ -9,8 +9,6 @@ import {
 } from "@mupt-ai/dari-gateway/link/errors";
 import type {
   GatewayPlatform,
-  NextSubscription,
-  NextSubscriptionRequest,
   RequestRecord,
   ResolveRouterRequest,
   SubscriptionHold,
@@ -28,8 +26,6 @@ import {
   processConversationTitleTask,
 } from "../telemetry/conversations/title";
 import { hostedLink, hostedLinkStore, hostedLinkUsers } from "./hosted_link";
-import { subscriptionOAuthProviderFor } from "@mupt-ai/dari-gateway/providers/subscription_limits";
-import { isCloudPlanKind } from "@mupt-ai/dari-gateway/models/subscriptions";
 import { hostedSubscriptions, type HostedSubscriptions } from "./hosted_subscriptions";
 import { sharedRoutingDb } from "../db/client";
 import { credentialCipher } from "../credentials/cipher";
@@ -49,7 +45,6 @@ export function createHostedPlatform(
     resolveRouter,
     ...routingStateFromDb(sharedRoutingDb),
     markSubscriptionUnavailable: markSubscriptionUnavailable(subscriptions),
-    nextSubscription: nextSubscription(subscriptions),
     recordSubscriptionUsage: recordSubscriptionUsage(subscriptions),
     ...hostedReporting(routingIngestFromDb(sharedRoutingDb)),
     captureRequestError,
@@ -210,19 +205,6 @@ function markSubscriptionUnavailable(subscriptions: HostedSubscriptions) {
     });
 }
 
-function nextSubscription(subscriptions: HostedSubscriptions) {
-  return async (request: NextSubscriptionRequest): Promise<NextSubscription | undefined> => {
-    const provider = subscriptionOAuthProviderFor(request.provider, "subscription");
-    // Only Cloud plans serve on hosted Dari.
-    if (provider === null || !isCloudPlanKind(provider)) return undefined;
-    return await subscriptions.next({
-      userId: request.userId,
-      provider,
-      model: request.model,
-      ...(request.linkGrantId === undefined ? {} : { linkGrantId: request.linkGrantId }),
-    });
-  };
-}
 
 // Claude Code and Codex plans report usage on every response; one write per
 // subscription a minute keeps what users see current without a write per

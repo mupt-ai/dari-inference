@@ -44,9 +44,7 @@ from agent_host.application.link_billing import (
     start_link_checkout,
 )
 from agent_host.application.organizations import OrganizationService
-from agent_host.application.subscription_oauth import (
-    OrganizationCredentialOAuthService,
-)
+from agent_host.application.link_sign_in import LinkSignInTickets
 from agent_host.contracts.link_api import (
     LinkAppBody,
     LinkAppDisableResponseBody,
@@ -83,7 +81,7 @@ from app.dependencies import (
     get_current_user_id,
     get_db_session,
     get_link_apps,
-    get_organization_credential_oauth_service,
+    get_link_sign_in_tickets,
     get_organization_route_auth_context,
     get_organization_service,
 )
@@ -105,14 +103,12 @@ def app_body(app: LinkApp) -> LinkAppBody:
 async def sign_in(
     payload: LinkSignInTicketPayload,
     user_id: str = Depends(get_current_user_id),
-    oauth: OrganizationCredentialOAuthService = Depends(
-        get_organization_credential_oauth_service
-    ),
+    tickets: LinkSignInTickets = Depends(get_link_sign_in_tickets),
 ) -> LinkSignInTicketBody:
     """The ticket that signs the Link pages in as this user, for the state
     those pages hold in the browser."""
     return LinkSignInTicketBody(
-        ticket=await oauth.link_sign_in_ticket(user_id=user_id, state=payload.state)
+        ticket=await tickets.ticket(user_id=user_id, state=payload.state)
     )
 
 

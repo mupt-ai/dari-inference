@@ -3,10 +3,9 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
-from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from dataclasses import dataclass
+from datetime import datetime
 from enum import StrEnum
-import json
 from typing import Any, Literal
 
 
@@ -26,12 +25,6 @@ class SubscriptionOAuthProvider(StrEnum):
     OPENCODE_GO = "opencode_go"
     XAI_GROK = "xai_grok"
     VERCEL_TOKEN_PASS = "vercel_token_pass"
-
-
-# The plans Dari may hold and serve from its cloud ("Cloud" plans); every other
-# provider's plan connects only on the user's own computer. CLOUD_PLAN_KINDS in
-# the gateway's models/subscriptions.ts lists the same.
-CLOUD_SUBSCRIPTION_PROVIDERS = frozenset({SubscriptionOAuthProvider.VERCEL_TOKEN_PASS})
 
 
 FIVE_HOUR_MINUTES = 5 * 60
@@ -80,9 +73,6 @@ class SubscriptionUsage:
     utilization: float
     resets_at: datetime
     windows: tuple[SubscriptionUsageWindow, ...] = ()
-    # Plan and workspace read with the usage, so the label stays current
-    # between token refreshes; keys of `SubscriptionOAuthCredential.safe_metadata`.
-    account: dict[str, str] = field(default_factory=dict)
 
     @staticmethod
     def from_windows(
@@ -107,29 +97,6 @@ class SubscriptionUsage:
             resets_at=binding.resets_at if binding else running[0].resets_at,
             windows=running,
         )
-
-    def metadata(self, *, observed_at: datetime) -> dict[str, str]:
-        """The credential `safe_metadata` keys that store this reading."""
-        return {
-            "usage_utilization": f"{self.utilization:.4f}",
-            "usage_resets_at": self.resets_at.astimezone(UTC).isoformat(),
-            "usage_windows": json.dumps(
-                [
-                    {
-                        **(
-                            {"model_family": window.model_family}
-                            if window.model_family
-                            else {}
-                        ),
-                        "minutes": window.minutes,
-                        "utilization": round(window.utilization, 4),
-                        "resets_at": window.resets_at.astimezone(UTC).isoformat(),
-                    }
-                    for window in self.windows
-                ]
-            ),
-            "usage_observed_at": observed_at.astimezone(UTC).isoformat(),
-        }
 
 
 @dataclass(frozen=True, slots=True)
@@ -195,62 +162,3 @@ class UpdateProviderCredentialRequest:
     value: str | None = None
     region: str | None = None
     endpoint: str | None = None
-
-
-@dataclass(frozen=True, slots=True)
-class UpsertOrganizationCredentialResult:
-    """Result returned after storing one organization credential."""
-
-    credential: OrganizationCredentialSummary
-    created: bool
-
-
-@dataclass(frozen=True, slots=True)
-class SubscriptionOAuthCredential:
-    """Encrypted-at-rest OAuth material returned by a subscription provider."""
-
-    provider: SubscriptionOAuthProvider
-    access_token: str
-    refresh_token: str
-    expires_at: datetime
-    account_id: str | None = None
-    # Display-only; never persisted in the encrypted bundle.
-    account_email: str | None = None
-    plan: str | None = None
-    renews_at: datetime | None = None
-    # The ChatGPT workspace or Claude organization signed in to. One email can
-    # belong to several, each its own subscription, so connections match on it.
-    workspace_id: str | None = None
-    workspace_name: str | None = None
-
-    def safe_metadata(self) -> dict[str, str]:
-        """The display-only account details shown with the subscription."""
-        metadata = {
-            "account_email": self.account_email,
-            "workspace_id": self.workspace_id,
-            "workspace_name": self.workspace_name,
-            "plan": self.plan,
-            "renews_at": self.renews_at.isoformat() if self.renews_at else None,
-        }
-        return {key: value for key, value in metadata.items() if value}
-
-
-@dataclass(frozen=True, slots=True)
-class SubscriptionOAuthAuthorization:
-    """Provider authorization instructions plus server-private flow state."""
-
-    authorization_url: str
-    expires_at: datetime
-    flow_payload: dict[str, Any]
-    user_code: str | None = None
-
-
-@dataclass(frozen=True, slots=True)
-class SubscriptionOAuthStart:
-    """One browser authorization flow."""
-
-    provider: SubscriptionOAuthProvider
-    session_token: str
-    authorization_url: str
-    expires_at: datetime
-    user_code: str | None = None

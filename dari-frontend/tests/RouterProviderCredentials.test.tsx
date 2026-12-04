@@ -24,14 +24,10 @@ test("sends each model's sources, and saved keys only for providers a model list
   // The same module mock as the other credentials tests, which share the
   // process: a narrower one leaves them missing exports.
   mock.module("@/lib/auth", () => ({
-    completeSubscriptionOAuth: () => undefined,
-    createProviderCredential: () => undefined,
+      createProviderCredential: () => undefined,
     deleteProviderCredential: () => undefined,
     listCredentials: () => new Promise(() => undefined),
-    markCredentialAvailable: () => undefined,
-    renameSubscription: () => undefined,
-    startSubscriptionOAuth: () => undefined,
-    updateProviderCredential: () => undefined,
+          updateProviderCredential: () => undefined,
   }));
   const utils = await import("../src/lib/utils");
   mock.module("@/lib/utils", () => utils);

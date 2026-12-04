@@ -3,7 +3,6 @@ import type { SQL } from "bun";
 import { isRecord } from "@mupt-ai/dari-router/policy-engine";
 import type { SubscriptionOAuthProvider } from "@mupt-ai/dari-gateway/providers/subscription_limits";
 import { refreshOAuth, type OAuthFetch, type OAuthTokens } from "@mupt-ai/dari-gateway/self_host/subscriptions/oauth";
-import { isCloudPlanKind } from "@mupt-ai/dari-gateway/models/subscriptions";
 
 import type { CredentialCipher } from "../credentials/cipher";
 import type { RoutingDb } from "../db/client";
@@ -733,8 +732,7 @@ export async function subscriptionAccess(
   row: SubscriptionRow,
   deps: SubscriptionAccessDeps,
 ): Promise<SubscriptionAccess> {
-  // Only Cloud plans serve, and refresh, on hosted Dari.
-  if (!isCloudPlanKind(row.oauthProvider)) throw new Error(`Hosted Dari does not serve ${row.oauthProvider} plans.`);
+
   const credential = storedCredential(row.oauthProvider, await deps.cipher.decrypt(row.ciphertext, row.kmsKeyName));
   if (isFresh(credential, nowUs())) {
     return { credentialId: row.id, accessToken: credential.accessToken, accountId: credential.accountId };

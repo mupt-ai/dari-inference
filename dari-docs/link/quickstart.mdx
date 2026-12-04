@@ -26,7 +26,7 @@ const dari = {
 };
 
 app.post("/api/dari/link-token", async (req, res) => {
-  // Vercel Token Pass, or any API key.
+  // Any API key the user adds.
   const { linkToken } = await createLinkToken({ ...dari, plans: "supported" });
   res.json({ linkToken });
 });

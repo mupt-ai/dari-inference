@@ -366,35 +366,28 @@ describeWithDatabase("resolve composed from Postgres", () => {
     expect(ok(await resolve(meta, { api_key: key })).enabled_models).toEqual([GPT]);
   });
 
-  test("sources: in order, a held model moves plans, all held fails, and only Cloud plans serve", async () => {
+  test("sources: in order, and no stored plan serves: hosted Dari holds no plans", async () => {
     const { organizationId, userId } = await seedOrganization(admin);
     const key = await apiKey(organizationId, userId, { createdFor: userId });
     const routerId = await router(organizationId, userId, {
       models: [[KIMI, "vercel-token-pass", { sources: ["plan"] }], [OPUS, "anthropic", { sources: ["plan", "managed"] }],
         [SONNET, "anthropic", { sources: ["plan"] }]],
     });
-    const go = await subscription(userId, "vercel_token_pass", {
-      modelHolds: { [KIMI]: { until: new Date(Date.now() + 3600_000).toISOString(), reason: "limit" } },
-    });
-    const go2 = await subscription(userId, "vercel_token_pass", { label: "Work" });
-    // Plans Dari may no longer hold serve nothing here, whatever the client.
-    await subscription(userId, "anthropic_claude_code");
-    await subscription(userId, "openai_codex");
-    await subscription(userId, "opencode_go");
+    // Plans Dari stored before it stopped holding them serve nothing here.
+    for (const kind of ["vercel_token_pass", "anthropic_claude_code", "openai_codex", "opencode_go"]) {
+      await subscription(userId, kind);
+    }
 
-    // Opus goes to Dari's key, Sonnet (plan only) is dropped.
+    // Opus goes to Dari's key; Kimi and Sonnet (plan only) are dropped.
     const body = ok(await resolve(routerId, { api_key: key }));
-    // Named, so Activity says which plan served.
-    expect(body.provider_credentials[KIMI]).toMatchObject({ subscription: "vercel_token_pass", credentialId: go2, account: "Work" });
-    expect(body.model_configs[KIMI].provider).toBe("vercel-token-pass");
     expect(body.provider_credentials[OPUS]).toEqual({ apiKey: MANAGED.anthropic, managed: true });
+    expect(body.provider_credentials[KIMI]).toBeUndefined();
     expect(body.model_fallbacks[OPUS]).toBeUndefined();
-    expect(body.enabled_models).toEqual([KIMI, OPUS]);
-    expect(body.model_sources).toEqual({ [KIMI]: ["plan"], [OPUS]: ["plan", "managed"] });
+    expect(body.enabled_models).toEqual([OPUS]);
+    expect(body.model_sources).toEqual({ [OPUS]: ["plan", "managed"] });
     expect(body.reset_min_hours).toBe(24);
-    expect(go).toBeString();
 
-    // Managed first: a plan would only be a fallback, and no Claude plan is one.
+    // Managed first: a plan would only be a fallback, and none is one.
     const apiFirstId = await router(organizationId, userId, {
       models: [[OPUS, "anthropic", { sources: ["managed", "plan"] }]],
       columns: { reset_min_hours: 6 },
@@ -404,7 +397,8 @@ describeWithDatabase("resolve composed from Postgres", () => {
     expect(apiFirst.provider_credentials[OPUS]).toEqual({ apiKey: MANAGED.anthropic, managed: true });
     expect(apiFirst.model_fallbacks[OPUS]).toBeUndefined();
 
-    // "key" without a saved key is skipped, not an error, and a ChatGPT plan serves nothing.
+    // "key" without a saved key is skipped, not an error; with no plan either,
+    // nothing serves.
     const noApi = await router(organizationId, userId, {
       models: [[KIMI, "vercel-token-pass", { sources: ["key", "plan"] }], [OPUS, "anthropic", { sources: ["key"] }],
         [GPT, "openai", { sources: ["plan"] }]],
@@ -412,24 +406,17 @@ describeWithDatabase("resolve composed from Postgres", () => {
     await binding(noApi, "vercel-token-pass", "subscription");
     await binding(noApi, "anthropic", "subscription");
     await binding(noApi, "openai", "subscription");
-    expect(ok(await resolve(noApi, { api_key: key })).enabled_models).toEqual([KIMI]);
-
-    const held = await router(organizationId, userId, { models: [[KIMI, "vercel-token-pass", { sources: ["plan"] }]] });
-    await admin`UPDATE organization_credentials SET unavailable_until = now() + interval '1 hour' WHERE owner_user_id = ${userId}`;
-    expect(await resolve(held, { api_key: key })).toMatchObject({
-      status: 424,
-      body: { detail: { code: "personal_subscription_unavailable" } },
-    });
+    expect(await resolve(noApi, { api_key: key })).toMatchObject({ status: 424 });
   });
 
-  test("a Link grant: only its Cloud plans and keys, its pins, its ZDR, and what it cannot serve", async () => {
+  test("a Link grant: only its keys, its pins, its ZDR, and what it cannot serve", async () => {
     const { organizationId, userId } = await seedOrganization(admin);
-    const go = await subscription(userId, "vercel_token_pass");
     const fireworksKey = await userKey(userId, "fireworks", "fw-user");
-    // Granted before Link stopped offering it: it serves nothing.
+    // Plans granted before Link stopped offering them serve nothing.
+    const pass = await subscription(userId, "vercel_token_pass");
     const claude = await subscription(userId, "anthropic_claude_code");
     const openCode = await subscription(userId, "opencode_go");
-    const grantId = await linkGrant(organizationId, userId, [go, fireworksKey, claude, openCode]);
+    const grantId = await linkGrant(organizationId, userId, [pass, fireworksKey, claude, openCode]);
     const body = ok(await resolve("default", {
       link_grant: { id: grantId, pins: null, tags: { team: "a" }, credential_ids: null },
     }));
@@ -438,22 +425,22 @@ describeWithDatabase("resolve composed from Postgres", () => {
     expect(body.zdr).toBe(true);
     expect(body.enabled_models).toContain(KIMI);
     expect(body.enabled_models).not.toContain(OPUS);
-    expect(body.provider_credentials[KIMI]).toMatchObject({ subscription: "vercel_token_pass", credentialId: go });
-    expect(body.link_granted).toEqual([{ kind: "vercel_token_pass", unavailable_until: null }]);
+    expect(Object.values(body.provider_credentials)).toEqual([]);
+    expect(body.link_granted).toEqual([]);
     expect(body.link_key_credential_ids).toEqual({ fireworks: fireworksKey });
     expect(body.provider_keys).toEqual({ fireworks: "fw-user" });
     expect(body.link_tags).toEqual({ team: "a" });
 
     const pinned = ok(await resolve("default", {
-      link_grant: { id: grantId, pins: [{ model: KIMI, thinking: "high" }], tags: null, credential_ids: [go] },
+      link_grant: { id: grantId, pins: [{ model: KIMI, thinking: "high" }], tags: null, credential_ids: [fireworksKey] },
     }));
     expect(pinned.enabled_models).toEqual([KIMI]);
     expect(pinned.link_pins).toEqual([{ model: KIMI, thinking: "high" }]);
 
     expect((await resolve("rtr_other", { link_grant: { id: grantId, pins: null, tags: null, credential_ids: null } })).status).toBe(401);
-    await admin`UPDATE organization_credentials SET unavailable_until = now() + interval '1 hour' WHERE id = ${go}`;
-    const unserved = await resolve("default", { link_grant: { id: grantId, pins: null, tags: null, credential_ids: [go] } });
-    expect(unserved).toMatchObject({ status: 424, body: { detail: { code: "link_grant_unserved", link_unserved: ["vercel-token-pass"] } } });
+    // A grant left with only plans serves nothing.
+    const unserved = await resolve("default", { link_grant: { id: grantId, pins: null, tags: null, credential_ids: [pass] } });
+    expect(unserved).toMatchObject({ status: 424, body: { detail: { code: "link_grant_unserved", link_unserved: [] } } });
     await admin`UPDATE link_grants SET revoked_at = now() WHERE id = ${grantId}`;
     expect((await resolve("default", { link_grant: { id: grantId, pins: null, tags: null, credential_ids: null } })).status).toBe(401);
   });

@@ -14,15 +14,10 @@ from agent_host.application import (
     OrganizationPermissionError,
 )
 from agent_host.contracts import (
-    CompleteSubscriptionOAuthPayload,
     CreateProviderCredentialPayload,
     OrganizationCredentialSummary,
-    StartSubscriptionOAuthPayload,
-    SubscriptionOAuthProvider,
-    SubscriptionOAuthStart,
     UpdateProviderCredentialPayload,
 )
-from agent_host.execution import SubscriptionOAuthProviderError
 from app.dependencies import OrganizationRouteAuthContext
 from app.routes.v1.credentials import views as credential_views
 from tests.helpers import build_settings
@@ -72,15 +67,6 @@ def _credential() -> OrganizationCredentialSummary:
         updated_by_user_id="user_123",
         created_at=NOW,
         updated_at=NOW,
-    )
-
-
-def _oauth_start() -> SubscriptionOAuthStart:
-    return SubscriptionOAuthStart(
-        provider=SubscriptionOAuthProvider.OPENAI_CODEX,
-        session_token="oauth-session",
-        authorization_url="https://auth.example.test",
-        expires_at=NOW,
     )
 
 
@@ -201,59 +187,6 @@ async def test_credential_routes_translate_service_errors(
                 org=_org_route_auth(),
                 credential_service=FakeService(exc=exc),
                 **settings,
-            ),
-            status_code,
-        )
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize(
-    ("view_name", "payload", "result"),
-    [
-        (
-            "start_subscription_oauth",
-            StartSubscriptionOAuthPayload(
-                provider=SubscriptionOAuthProvider.OPENAI_CODEX
-            ),
-            _oauth_start(),
-        ),
-        (
-            "complete_subscription_oauth",
-            CompleteSubscriptionOAuthPayload(
-                session_token="oauth-session",
-                authorization_response="redirect-url",
-            ),
-            _credential(),
-        ),
-    ],
-)
-async def test_oauth_credential_routes_translate_service_errors(
-    view_name: str,
-    payload: Any,
-    result: Any,
-) -> None:
-    view = getattr(credential_views, view_name)
-    response = await view(
-        payload,
-        session=object(),
-        org=_org_route_auth(),
-        oauth_service=FakeService(result=result),
-    )
-    assert response is not None
-
-    for exc, status_code in (
-        (OrganizationNotFoundError("missing"), 404),
-        (OrganizationAccessError("denied"), 403),
-        (OrganizationPermissionError("admin"), 403),
-        (ValueError("bad flow"), 400),
-        (SubscriptionOAuthProviderError("provider failed"), 502),
-    ):
-        await _assert_http(
-            view(
-                payload,
-                session=object(),
-                org=_org_route_auth(),
-                oauth_service=FakeService(exc=exc),
             ),
             status_code,
         )

@@ -59,28 +59,11 @@ export default function Credentials() {
     setLoadError(null);
     setAwsAssumeRole(null);
     const orgId = ctx.currentOrg.id;
-    // Show the last saved plan usage at once, then re-read it from the
-    // providers, which takes a second or more.
     listCredentials(orgId)
       .then(({ credentials: items, aws_assume_role }) => {
         if (cancelled) return;
         setCredentials(items);
         setAwsAssumeRole(aws_assume_role);
-        listCredentials(orgId, { refreshUsage: true })
-          .then(({ credentials: refreshed }) => {
-            if (cancelled) return;
-            // Only usage is taken, so an edit made meanwhile is kept.
-            const usage = new Map(refreshed.map((item) => [item.id, item.usage]));
-            setCredentials((current) =>
-              current?.map((item) =>
-                usage.has(item.id)
-                  ? { ...item, usage: usage.get(item.id) ?? null }
-                  : item,
-              ) ?? null,
-            );
-          })
-          // The saved readings stay on screen.
-          .catch(() => {});
       })
       .catch((e) => {
         if (!cancelled) {
@@ -108,7 +91,7 @@ export default function Credentials() {
     const generation = ++refreshGenerationRef.current;
     const isLatest = () =>
       currentOrgIdRef.current === orgId && refreshGenerationRef.current === generation;
-    listCredentials(orgId, { refreshUsage: true })
+    listCredentials(orgId)
       .then(({ credentials: items }) => {
         if (isLatest()) {
           setCredentials(items);
@@ -220,19 +203,9 @@ export default function Credentials() {
                 </>
               ) : (
                 <SubscriptionCredentials
-                  organizationId={ctx.currentOrg.id}
                   credentials={credentials ?? []}
                   disabled={removing || Boolean(loadError)}
-                  onSaved={(credential) => {
-                    setCredentials((current) =>
-                      upsertCredentialInList(current ?? [], credential).sort(
-                        compareCredentialNames,
-                      ),
-                    );
-                    refreshCredentials();
-                  }}
                   onRequestRemove={setPendingRemove}
-                  onInfo={setInfo}
                 />
               )}
             </section>

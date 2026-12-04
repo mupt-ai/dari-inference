@@ -1,6 +1,5 @@
 import type { SQL } from "bun";
 import type { SubscriptionOAuthProvider } from "@mupt-ai/dari-gateway/providers/subscription_limits";
-import { isCloudPlanKind } from "@mupt-ai/dari-gateway/models/subscriptions";
 
 import { authenticateApiKey } from "../auth/api_keys";
 import type { CredentialCipher } from "../credentials/cipher";
@@ -112,16 +111,10 @@ export type ResolveDeps = {
   env: Record<string, string | undefined>;
 };
 
-// Plan providers, each with its subscription, in failover order: only Cloud
-// plans serve here, and every other plan only on the user's computer.
-const SUBSCRIPTION_OAUTH_PROVIDERS: ReadonlyArray<[string, SubscriptionOAuthProvider]> = ([
-  ["anthropic", "anthropic_claude_code"],
-  ["openai", "openai_codex"],
-  ["xai", "xai_grok"],
-  ["meta", "meta_muse"],
-  ["opencode-go", "opencode_go"],
-  ["vercel-token-pass", "vercel_token_pass"],
-] as ReadonlyArray<[string, SubscriptionOAuthProvider]>).filter(([, oauth]) => isCloudPlanKind(oauth));
+// Plan providers, each with its subscription, in failover order. Hosted Dari
+// holds no subscription plans: every plan connects only on the user's
+// computer, so none serves here.
+const SUBSCRIPTION_OAUTH_PROVIDERS: ReadonlyArray<[string, SubscriptionOAuthProvider]> = [];
 const OAUTH_BY_PROVIDER = new Map(SUBSCRIPTION_OAUTH_PROVIDERS);
 const PROVIDER_BY_OAUTH = new Map(SUBSCRIPTION_OAUTH_PROVIDERS.map(([provider, oauth]) => [oauth as string, provider]));
 const PLAN_PROVIDERS = SUBSCRIPTION_OAUTH_PROVIDERS.map(([provider]) => provider);
@@ -322,12 +315,11 @@ async function resolvedRouter(
   const settings = reads.settings;
   let enabledModels = settings.map((row) => row.model_id);
   let modelProviders: Record<string, string> = Object.fromEntries(settings.map((row) => [row.model_id, row.provider]));
-  let granted: LinkPlanRow[] = [];
+  // A grant's plans serve nothing here: only its API keys do.
+  const granted: LinkPlanRow[] = [];
   let grantedKeys: LinkPlanRow[] = [];
   if (grant !== null) {
     const plans = reads.linkPlans.filter((record) => grant.credential_ids.has(record.id));
-    // Only Cloud plans serve here; a grant's other plans serve nothing.
-    granted = plans.filter((record) => record.credential_kind === "oauth" && isCloudPlanKind(record.oauth_provider ?? ""));
     grantedKeys = plans.filter((record) => record.credential_kind !== "oauth");
     const planProviders = new Set(granted.map(subscriptionModelProvider));
     const served = new Set([...planProviders, ...grantedKeys.map((record) => record.provider ?? "")]);

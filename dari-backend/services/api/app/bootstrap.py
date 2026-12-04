@@ -14,7 +14,7 @@ from agent_host.application import (
     BillingService,
     CostEventService,
     EvalService,
-    OrganizationCredentialOAuthService,
+    LinkSignInTickets,
     OrganizationCredentialService,
     OrganizationService,
     ModelRouterService,
@@ -27,17 +27,13 @@ from agent_host.application import (
 from agent_host.application.link import RoutingLinkApps
 from agent_host.db import build_async_engine, build_async_session_factory, metadata
 from agent_host.execution import (
-    SubscriptionUsageReader,
     GcsObjectStore,
     GoogleKmsCredentialCipher,
     FileSystemObjectStore,
     InMemoryObjectStore,
     InsecureTestCredentialCipher,
     ManagedKeyConfig,
-    OrganizationCredentialResolver,
-    SubscriptionOAuthClient,
 )
-from agent_host.execution.oauth_connections import VercelTokenPassConnection
 from app.auth import SupabaseJwtVerifier
 from app.invitation_emails import build_organization_invitation_email_sender
 from app.settings import Settings
@@ -51,9 +47,8 @@ class ApiDependencies:
     supabase_jwt_verifier: SupabaseJwtVerifier | None
     organization_service: OrganizationService
     organization_credential_service: OrganizationCredentialService
-    organization_credential_oauth_service: OrganizationCredentialOAuthService
+    link_sign_in_tickets: LinkSignInTickets
     link_apps: RoutingLinkApps
-    subscription_usage_reader: SubscriptionUsageReader
     model_router_service: ModelRouterService
     routing_request_log_service: RoutingRequestLogService | None
     eval_service: EvalService
@@ -68,8 +63,6 @@ async def build_api_dependencies(settings: Settings) -> ApiDependencies:
     session_factory = build_async_session_factory(engine)
     object_store = build_object_store(settings)
     credential_cipher = build_credential_cipher(settings)
-    # Only Cloud plans (CLOUD_SUBSCRIPTION_PROVIDERS) connect or refresh here.
-    subscription_oauth_client = SubscriptionOAuthClient((VercelTokenPassConnection(),))
     routing = RoutingInternalClient(
         routing_url=settings.routing_url,
         internal_token=settings.routing_internal_token,
@@ -77,10 +70,6 @@ async def build_api_dependencies(settings: Settings) -> ApiDependencies:
     organization_credential_service = OrganizationCredentialService(
         cipher=credential_cipher,
         key_checker=RoutingProviderKeyChecker(routing),
-    )
-    organization_credential_resolver = OrganizationCredentialResolver(
-        cipher=credential_cipher,
-        oauth_client=subscription_oauth_client,
     )
     managed_keys = ManagedKeyConfig(
         fireworks_api_key=settings.fireworks_api_key,
@@ -104,16 +93,7 @@ async def build_api_dependencies(settings: Settings) -> ApiDependencies:
         organization_service=organization_service,
         organization_credential_service=organization_credential_service,
         link_apps=RoutingLinkApps(routing),
-        organization_credential_oauth_service=OrganizationCredentialOAuthService(
-            cipher=credential_cipher,
-            credential_service=organization_credential_service,
-            oauth_client=subscription_oauth_client,
-        ),
-        subscription_usage_reader=SubscriptionUsageReader(
-            session_factory=session_factory,
-            resolver=organization_credential_resolver,
-            credential_service=organization_credential_service,
-        ),
+        link_sign_in_tickets=LinkSignInTickets(cipher=credential_cipher),
         model_router_service=ModelRouterService(
             cipher=credential_cipher,
             organization_service=organization_service,
@@ -151,10 +131,7 @@ def apply_app_state(
         dependencies.organization_credential_service
     )
     app.state.link_apps = dependencies.link_apps
-    app.state.organization_credential_oauth_service = (
-        dependencies.organization_credential_oauth_service
-    )
-    app.state.subscription_usage_reader = dependencies.subscription_usage_reader
+    app.state.link_sign_in_tickets = dependencies.link_sign_in_tickets
     app.state.model_router_service = dependencies.model_router_service
     app.state.routing_request_log_service = dependencies.routing_request_log_service
     app.state.eval_service = dependencies.eval_service
