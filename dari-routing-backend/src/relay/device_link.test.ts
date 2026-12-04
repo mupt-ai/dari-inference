@@ -288,4 +288,16 @@ providers:
     expect(response.status).toBe(200);
     expect(providerCalls.slice(before).map((call) => call.token)).toEqual(["sk-ant-api-user"]);
   });
+
+  test("a wrong pairing code is refused, and the routing service keeps serving", async () => {
+    const pair = () => fetch(`${routingUrl}/v1/link/devices/pair`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ code: "ZZZ-999", gateway_id: "gw_wrong_code", name: "Ada's MacBook", platform: "darwin", version: "1" }),
+    });
+    expect((await pair()).status).toBe(400);
+    await Bun.sleep(300);
+    expect((await pair()).status).toBe(400);
+    expect((await fetch(`${routingUrl}/healthz`)).ok).toBe(true);
+  });
 });

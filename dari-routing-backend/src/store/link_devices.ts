@@ -92,18 +92,23 @@ export async function redeemPairing(
 ): Promise<{ token: string; userId: string; email: string | null }> {
   const token = `${DEVICE_TOKEN_PREFIX}${randomBytes(32).toString("base64url")}`;
   const codeHash = sha256(normalizePairingCode(code));
-  return await sql.begin(async (tx) => {
+  // Refusals are returned out of the transaction and thrown after it: an
+  // error thrown inside Bun's `sql.begin` also escapes as an unhandled
+  // rejection, which ends the process.
+  const result = await sql.begin(async (tx) => {
     const [pairing] = await tx`
       UPDATE link_device_pairings SET redeemed_at = now()
       WHERE code_hash = ${codeHash} AND redeemed_at IS NULL AND expires_at > now()
       RETURNING user_id
     `;
-    if (!pairing) throw new HttpError(400, "That pairing code is wrong or has expired. Get a new one.", "invalid_request");
+    if (!pairing) return "expired" as const;
     const userId: string = pairing.user_id;
     const [existing] = await tx`SELECT user_id, revoked_at FROM link_devices WHERE id = ${device.id} FOR UPDATE`;
     if (existing && existing.user_id !== userId) {
       if (existing.revoked_at === null) {
-        throw new HttpError(409, "This computer is paired to another Dari account. Unpair it there first.", "conflict_error");
+        // Not redeemed after all: the code still pairs another computer.
+        await tx`UPDATE link_device_pairings SET redeemed_at = NULL WHERE code_hash = ${codeHash}`;
+        return "taken" as const;
       }
       // A computer its last user removed starts over: none of their plans carry over.
       await tx`DELETE FROM link_device_plans WHERE device_id = ${device.id}`;
@@ -117,8 +122,13 @@ export async function redeemPairing(
     `;
     await tx`UPDATE link_device_pairings SET device_id = ${device.id} WHERE code_hash = ${codeHash}`;
     const [user] = await tx`SELECT email FROM users WHERE id = ${userId}`;
-    return { token, userId, email: user?.email ?? null };
+    return { token, userId, email: (user?.email as string | null | undefined) ?? null };
   });
+  if (result === "expired") throw new HttpError(400, "That pairing code is wrong or has expired. Get a new one.", "invalid_request");
+  if (result === "taken") {
+    throw new HttpError(409, "This computer is paired to another Dari account. Unpair it there first.", "conflict_error");
+  }
+  return result;
 }
 
 /** The live device a device token belongs to; null for any other token. */
