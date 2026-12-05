@@ -1,6 +1,8 @@
+from dataclasses import asdict
 import hashlib
 import json
 from pathlib import Path
+import sys
 import tempfile
 import unittest
 
@@ -12,13 +14,33 @@ from deployment_config import (
 
 
 class DeploymentConfigTest(unittest.TestCase):
+    def test_public_policy_config_matches_the_prod_deploy_config(self) -> None:
+        # dari/policy-server/dari-router-1.1.json is the self-hosted copy of
+        # the prod config's artifact, service, and runtime; it must not drift.
+        deploy_dir = Path(__file__).resolve().parent
+        public_dir = deploy_dir.parents[2] / "dari" / "policy-server"
+        sys.path.insert(0, str(public_dir))
+        try:
+            from config import load_config
+        finally:
+            sys.path.remove(str(public_dir))
+        public = load_config(public_dir / "dari-router-1.1.json")
+        private = asdict(load_deployment_config(deploy_dir / "dari-router-1-1-prod.json"))
+        for section in ("artifact", "service", "runtime"):
+            for key, value in public[section].items():
+                expected = private[section][key]
+                self.assertEqual(
+                    value,
+                    list(expected) if isinstance(expected, tuple) else expected,
+                    f"{section}.{key}",
+                )
+        self.assertEqual(public["hugging_face"]["repo_id"], private["hugging_face"]["repo_id"])
+
     def test_loads_reviewed_release_configs(self) -> None:
         deploy_dir = Path(__file__).resolve().parent
         configs = {
             name: load_deployment_config(deploy_dir / f"{name}.json")
             for name in (
-                "router-slm-v3-dev",
-                "router-slm-v3-prod",
                 "dari-router-1-0-dev",
                 "dari-router-1-0-prod",
             )

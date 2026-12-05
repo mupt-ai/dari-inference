@@ -1,8 +1,14 @@
-# Deploy a frozen GRPO adapter to Hugging Face and Modal
+# Deploy a frozen GRPO adapter
 
 This directory owns the inference-only deployment path for a frozen GRPO LoRA.
 It is separate from `../training/modal_serve_router_grpo.py`, which is a
 stateful training policy server.
+
+The service itself is `dari/policy-server/policy_service.py`, in the public
+repo. It runs in two places: on Modal (`modal_openai_server.py`, the rest of
+this file), or on any machine with NVIDIA GPUs (see
+[Self-hosted](#self-hosted)). Both serve the same API, so moving between them
+only changes the routing backend's endpoint and token.
 
 The deployer performs one fail-closed workflow:
 
@@ -196,6 +202,22 @@ normal release deployment:
 - `DARI_ROUTING_GRPO_POLICY_TOKEN` — the new Modal API secret value
 
 Publish the normal production release only after all three values are staged.
-Keep `router-slm-v3-prod` running through the observation window. Rollback is
+Keep the previous policy running through the observation window. Rollback is
 to restore its endpoint, model, and token in the same GitHub environment and
 publish the corresponding production release.
+
+## Self-hosted
+
+The same service runs on any NVIDIA machine from the public bundle in
+[`dari/policy-server`](../../../dari/policy-server/README.md): one
+`docker compose up`, every visible GPU used, HTTPS through Caddy. This directory
+holds only the Modal hosting and the deployer; the service code
+(`policy_service.py`, the request contract, the adapter merge) lives there and
+both hosts load it from there, so they serve identical weights.
+
+To point the routing backend at a self-hosted policy, set the GitHub
+environment's `DARI_ROUTING_GRPO_POLICY_ENDPOINT` to `https://<POLICY_DOMAIN>/v1`,
+`DARI_ROUTING_GRPO_POLICY_TOKEN` to its `POLICY_API_KEY`, and
+`DARI_ROUTING_GRPO_POLICY_MODEL` to the config's `servedModel`, then publish a
+release as in [Production promotion](#production-promotion). Keep the Modal app
+deployed (it can scale to zero) so rollback is restoring its three values.

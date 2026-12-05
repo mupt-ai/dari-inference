@@ -24,7 +24,7 @@ const LINKS = {
   docs: "https://docs.dari.dev",
   call: "https://calendly.com/avyay-dari/30min",
   github: "https://github.com/mupt-ai/dari",
-  hf: "https://huggingface.co/dari-ai/router-slm-v2",
+  hf: "https://huggingface.co/dari-ai/dari-router-0.2",
   x: "https://x.com/daridotdev",
   selfbench: "https://selfbench.dev",
 };

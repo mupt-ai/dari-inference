@@ -172,6 +172,6 @@ There's more work to be done here, but for now, we encourage you to try our rout
 If you use our hosted router with Claude Code, Codex, Pi, or OpenCode, we give you full observability into which models / thinking levels are being chosen and how long the leases are going for. You can quickly change the model in the model picker, and we're working on using this feedback to improve the router. 
 
 ## Try us out
-You can get started at [dari.dev](https://dari.dev). You can connect and pool your Claude and OpenAI subscriptions and use our router to make your subscriptions last ~~forever~~ much longer. Our [router and gateway](https://github.com/mupt-ai/dari) and [model weights](https://huggingface.co/dari-ai/router-slm-v2) are open-source too! 
+You can get started at [dari.dev](https://dari.dev). You can connect and pool your Claude and OpenAI subscriptions and use our router to make your subscriptions last ~~forever~~ much longer. Our [router and gateway](https://github.com/mupt-ai/dari) and [model weights](https://huggingface.co/dari-ai/dari-router-0.2) are open-source too! 
 
 

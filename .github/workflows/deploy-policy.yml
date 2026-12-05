@@ -17,9 +17,8 @@ on:
         description: Which frozen policy release to deploy
         type: choice
         required: true
-        default: router-slm-v3
+        default: dari-router-1-1
         options:
-          - router-slm-v3
           - dari-router-1-0
           - dari-router-1-1
           # Multimodal merge of dari-router-1.0 (service.imageInput); dev only
