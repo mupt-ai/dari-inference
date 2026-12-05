@@ -7,6 +7,7 @@ import { join } from "node:path";
 import type { RoutingDb } from "../db/client";
 import { newId } from "../db/ids";
 import { adminSql, describeWithDatabase, seedOrganization, writerSql } from "../db/test_support";
+import { initPostHog, shutdownPostHog, type PostHogClient } from "../observability/posthog";
 import type { RoutingIngest } from "../platform/hosted_ingest";
 import { filesystemObjectStore } from "../storage/object_store";
 import { recordConversationTitle } from "../store/conversation_titles";
@@ -127,6 +128,8 @@ describeWithDatabase("gateway sync", () => {
     // The gateway serves the user's default router as `default`.
     const onDefault = { ...row, request_id: crypto.randomUUID(), router_id: "default" };
     const body = { gateway_id: "g", requests: [{ row, title: "Fix the build" }, { row: foreignRouter }, { row: onDefault }] };
+    const events: Array<Parameters<PostHogClient["capture"]>[0]> = [];
+    initPostHog({ POSTHOG_API_KEY: "phc_test" }, () => ({ capture: (event) => { events.push(event); }, async _shutdown() {} }));
 
     const response = await handleGatewayRequests(post(key, body), () => db, ingest);
     expect(response.status).toBe(200);
@@ -153,6 +156,13 @@ describeWithDatabase("gateway sync", () => {
     expect((await replayed.json()).rejected).toEqual([{ request_id: requestId, error: expect.any(String) }]);
     const [kept] = await admin`SELECT conversation_title FROM routing_requests WHERE request_id = ${requestId}`;
     expect(kept.conversation_title).toBe("Fix the build");
+    // Each stored request reaches analytics once, as its user; a retry or a refused row does not.
+    await shutdownPostHog();
+    expect(events.map((event) => [event.event, event.distinctId, event.properties?.request_id, event.properties?.organization_id]))
+      .toEqual([
+        ["router.request_completed", userId, requestId, organizationId],
+        ["router.request_completed", userId, onDefault.request_id, organizationId],
+      ]);
     const tooMany = await handleGatewayRequests(post(key, { gateway_id: "g", requests: Array(17).fill({ row }) }), () => db, ingest);
     expect(tooMany.status).toBe(400);
   });

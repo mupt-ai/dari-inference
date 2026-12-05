@@ -8,6 +8,7 @@ import { DEFAULT_ROUTER_ALIAS } from "@mupt-ai/dari-gateway/platform/routing_con
 import { authenticateApiKey, type AuthenticatedApiKey } from "../auth/api_keys";
 import { credentialCipher, type CredentialCipher } from "../credentials/cipher";
 import { sharedRoutingDb, type RoutingDb } from "../db/client";
+import { captureSyncedRouterOutcome } from "../observability/posthog";
 import { routingIngestFromDb, type RoutingIngest } from "../platform/hosted_ingest";
 import { boundedIngestBody } from "../platform/hosted_platform";
 import { defaultRouter, liveRouter, modelSettings, type RouterRow } from "../store/resolve_reads";
@@ -247,12 +248,14 @@ export async function handleGatewayRequests(
           else rejected.push({ request_id: hostedRequestId, error: "No request hosted Dari served has this ID." });
           continue;
         }
-        const recordId = await ingest.recordRequest(JSON.parse(boundedIngestBody(row)));
+        const { id: recordId, created } = await ingest.recordRequest(JSON.parse(boundedIngestBody(row)));
         // A request ID already stored by another organization is not this caller's row.
         if (!(await ownsRequest(db(), recordId, auth.organizationId))) {
           rejected.push({ request_id: requestId, error: "request_id is already in use." });
           continue;
         }
+        // A retried sync resends rows already stored; analytics count each once.
+        if (created) captureSyncedRouterOutcome(auth.credentialUserId, row);
         if (title !== null) await ingest.recordTitle(recordId, title);
         else titleInBackground(ingest, recordId, row);
         stored.push(requestId ?? recordId);

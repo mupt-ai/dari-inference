@@ -1,6 +1,7 @@
 import { PostHog, type PostHogOptions } from "posthog-node";
 
 import type { LinkEvent, RequestSummary } from "@mupt-ai/dari-gateway/platform/platform";
+import { isRecord } from "@mupt-ai/dari-router/policy-engine";
 
 const DEFAULT_POSTHOG_HOST = "https://us.i.posthog.com";
 const ORGANIZATION_GROUP_TYPE = "organization";
@@ -46,9 +47,12 @@ export function initPostHog(
   return true;
 }
 
+// A synced log row does not say how many candidates the router weighed.
+type RouterOutcome = Omit<RequestSummary, "candidate_count"> & { candidate_count: number | null };
+
 export function captureRouterOutcome(args: {
   distinctId: string;
-  properties: RequestSummary;
+  properties: RouterOutcome;
   // Set for a Dari Link token's request.
   link?: { grantId: string; appId: string | null };
 }): void {
@@ -117,6 +121,58 @@ export function captureRouterOutcome(args: {
       }),
     );
   }
+}
+
+/**
+ * A request a connected local gateway served, from the log row it synced
+ * (`POST /v1/gateway/requests`): the same event hosted sends for a request it
+ * serves. The row holds the summary's fields, some nested; it does not hold
+ * the next model, the candidate count, or where the cost came from.
+ */
+export function captureSyncedRouterOutcome(distinctId: string, row: Record<string, unknown>): void {
+  const decision = isRecord(row.decision_details) ? row.decision_details : {};
+  const metadata = isRecord(row.request_metadata) ? row.request_metadata : {};
+  const toolCounts = isRecord(metadata.declared_tool_counts) ? metadata.declared_tool_counts : {};
+  const providerCall = isRecord(row.provider_call) ? row.provider_call : {};
+  const usage = isRecord(providerCall.usage) ? providerCall.usage : {};
+  const cost = Number(usage.total_cost_usd ?? Number.NaN);
+  const properties = {
+    request_id: row.request_id,
+    organization_id: row.organization_id,
+    router_id: row.router_id,
+    api_key_id: row.api_key_id ?? null,
+    source_protocol: row.source_protocol,
+    request_kind: row.request_kind,
+    status: row.status,
+    error_code: row.error_code ?? null,
+    stream: row.stream,
+    zdr: row.zdr,
+    strategy: decision.strategy ?? null,
+    selected_model: row.selected_model ?? null,
+    selected_provider: row.selected_provider ?? null,
+    selected_reasoning_effort: decision.selected_reasoning_effort ?? null,
+    next_model: null,
+    next_reasoning_effort: decision.next_reasoning_effort ?? null,
+    provider_key_source: row.provider_key_source ?? null,
+    message_count: row.message_count,
+    tool_count: typeof toolCounts.total === "number" ? toolCounts.total : 0,
+    candidate_count: null,
+    provider_attempt_count: Array.isArray(decision.provider_attempts) ? decision.provider_attempts.length : 0,
+    prefix_match_depth: row.prefix_match_depth ?? null,
+    prefix_warm_tokens: row.prefix_warm_tokens ?? null,
+    selector_latency_ms: row.selector_latency_ms ?? null,
+    provider_latency_ms: row.provider_latency_ms ?? null,
+    total_latency_ms: row.total_latency_ms,
+    input_tokens: usage.input_tokens ?? null,
+    cache_read_tokens: usage.cache_read_tokens ?? null,
+    cache_write_tokens: usage.cache_write_tokens ?? null,
+    output_tokens: usage.output_tokens ?? null,
+    total_tokens: usage.total_tokens ?? null,
+    total_cost_usd: Number.isFinite(cost) ? cost : null,
+    cost_source: null,
+    pricing_known: usage.pricing_known ?? null,
+  } as RouterOutcome;
+  captureRouterOutcome({ distinctId, properties });
 }
 
 /**

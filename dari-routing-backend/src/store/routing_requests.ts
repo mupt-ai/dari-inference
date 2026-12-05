@@ -47,18 +47,20 @@ type BlobKeys = Record<BlobKind, string | null>;
  * Port of `RoutingRequestLogService.record_request`: stores one served
  * request's report (content blobs, the log row, Dari's router fee, its tool,
  * git, and Link rows, and the conversation's prefix state) and returns the
- * row's ID. A request ID already stored returns that row instead, so a
- * retried report never duplicates the record or its fee. Throws ReportError
- * for a report the control plane would refuse.
+ * row's ID, and whether this call created it. A request ID already stored
+ * returns that row instead, so a retried report never duplicates the record or
+ * its fee. Throws ReportError for a report the control plane would refuse.
  */
 export async function recordRoutingRequest(
   db: RoutingDb,
   blobs: RoutingBlobs,
   payload: unknown,
   cleanupProbability: number = ROUTING_PREFIX_CLEANUP_PROBABILITY,
-): Promise<string> {
-  return (await storeRoutingRequest(db, blobs, parseRoutingRequestReport(payload), cleanupProbability)).id;
+): Promise<StoredRequest> {
+  return await storeRoutingRequest(db, blobs, parseRoutingRequestReport(payload), cleanupProbability);
 }
+
+export type StoredRequest = { id: string; created: boolean };
 
 /**
  * A private request (`x-dari-private`): of it only its router fee is kept, so

@@ -255,7 +255,7 @@ export function hostedReporting(ingest: RoutingIngest): Pick<GatewayPlatform, "r
         properties: record.summary,
         ...(record.link === undefined ? {} : { link: record.link }),
       });
-      const requestReport = reportRoutingRequest(ingest.recordRequest, record.row);
+      const requestReport = reportRoutingRequest(async (payload) => (await ingest.recordRequest(payload)).id, record.row);
       trackBackgroundTelemetry(requestReport);
       const titleTask = conversationTitleTaskForRequest({
         interaction: record.interaction,

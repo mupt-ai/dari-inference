@@ -7,7 +7,7 @@ import {
   type ConversationTitleGeneration,
   type ConversationTitleTrigger,
 } from "../store/conversation_titles";
-import { recordGatewayDecision, recordPrivateRequest, recordRoutingRequest, type RoutingBlobs } from "../store/routing_requests";
+import { recordGatewayDecision, recordPrivateRequest, recordRoutingRequest, type RoutingBlobs, type StoredRequest } from "../store/routing_requests";
 
 type Env = Record<string, string | undefined>;
 
@@ -15,8 +15,8 @@ type Env = Record<string, string | undefined>;
 export type RoutingIngest = {
   /** Bills one managed-key call; returns its cost event's ID. */
   recordUsage(payload: unknown): Promise<string>;
-  /** Stores one request report; returns its row's ID. */
-  recordRequest(payload: unknown): Promise<string>;
+  /** Stores one request report; returns its row's ID and whether this call created it. */
+  recordRequest(payload: unknown): Promise<StoredRequest>;
   /** Keeps only a private request's router fee; returns its cost event's ID, if it owes one. */
   recordPrivateRequest(payload: unknown): Promise<string | null>;
   /** Joins a connected gateway's routing decision to hosted's row of the request it handed hosted. */

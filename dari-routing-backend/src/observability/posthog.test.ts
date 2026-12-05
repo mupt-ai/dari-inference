@@ -4,6 +4,7 @@ import type { PostHogOptions } from "posthog-node";
 import {
   captureLinkEvent,
   captureRouterOutcome,
+  captureSyncedRouterOutcome,
   initPostHog,
   shutdownPostHog,
   type PostHogClient,
@@ -141,6 +142,99 @@ test("router outcome events contain only the explicit analytics schema", () => {
   ]) {
     expect(serialized).not.toContain(`"${forbidden}"`);
   }
+});
+
+test("a request a local gateway served and synced is the same router event, read from its log row", () => {
+  const events: CapturedEvent[] = [];
+  initPostHog({ POSTHOG_API_KEY: "phc_test_key" }, () => recordingClient(events));
+
+  captureSyncedRouterOutcome("usr_1", {
+    request_id: "req_1",
+    organization_id: "org_1",
+    router_id: "rtr_1",
+    api_key_id: "oak_1",
+    attributed_user_id: "usr_1",
+    source_protocol: "anthropic_messages",
+    request_kind: "user_message",
+    status: "completed",
+    error_code: null,
+    stream: true,
+    zdr: false,
+    message_count: 3,
+    request_metadata: { declared_tool_counts: { total: 2 }, subscription_account: "me@example.test" },
+    selected_model: "anthropic/claude-sonnet",
+    selected_provider: "anthropic",
+    provider_key_source: "subscription",
+    prefix_match_depth: 2,
+    prefix_warm_tokens: 900,
+    selector_latency_ms: 21,
+    provider_latency_ms: 130,
+    total_latency_ms: 160,
+    client_request_json: "{\"messages\":[{\"content\":\"private prompt\"}]}",
+    decision_details: {
+      strategy: "dari",
+      selected_reasoning_effort: "high",
+      next_reasoning_effort: "medium",
+      provider_attempts: [{ provider: "anthropic" }],
+    },
+    provider_call: {
+      stop_reason: "end_turn",
+      usage: {
+        input_tokens: 100,
+        cache_read_tokens: 20,
+        cache_write_tokens: 0,
+        output_tokens: 40,
+        total_tokens: 160,
+        total_cost_usd: "0.0042",
+        pricing_known: true,
+      },
+    },
+  });
+
+  expect(events).toEqual([{
+    distinctId: "usr_1",
+    event: "router.request_completed",
+    properties: {
+      request_id: "req_1",
+      organization_id: "org_1",
+      router_id: "rtr_1",
+      api_key_id: "oak_1",
+      source_protocol: "anthropic_messages",
+      request_kind: "user_message",
+      status: "completed",
+      error_code: null,
+      stream: true,
+      zdr: false,
+      strategy: "dari",
+      selected_model: "anthropic/claude-sonnet",
+      selected_provider: "anthropic",
+      selected_reasoning_effort: "high",
+      next_model: null,
+      next_reasoning_effort: "medium",
+      provider_key_source: "subscription",
+      message_count: 3,
+      tool_count: 2,
+      candidate_count: null,
+      provider_attempt_count: 1,
+      prefix_match_depth: 2,
+      prefix_warm_tokens: 900,
+      selector_latency_ms: 21,
+      provider_latency_ms: 130,
+      total_latency_ms: 160,
+      input_tokens: 100,
+      cache_read_tokens: 20,
+      cache_write_tokens: 0,
+      output_tokens: 40,
+      total_tokens: 160,
+      total_cost_usd: 0.0042,
+      cost_source: null,
+      pricing_known: true,
+      service: "dari-routing-backend",
+      $process_person_profile: false,
+    },
+    groups: { organization: "org_1" },
+    disableGeoip: true,
+  }]);
 });
 
 test("a Link step is its user's once signed in, and its approval session's before, with no person made", () => {

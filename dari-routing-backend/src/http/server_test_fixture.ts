@@ -438,7 +438,7 @@ const testIngest: RoutingIngest = {
   async recordRequest(payload) {
     parseRoutingRequestReport(payload);
     testState.ingestPayloads.push(payload as Record<string, unknown>);
-    return "rreq_test";
+    return { id: "rreq_test", created: true };
   },
   async recordPrivateRequest(payload) {
     parseRoutingRequestReport(payload);

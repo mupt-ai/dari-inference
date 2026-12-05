@@ -1338,7 +1338,7 @@ async function ingestConversation(
 const RECORD_REQUEST = `
 import { sharedRoutingDb } from "./src/db/client";
 import { routingIngestFromDb } from "./src/platform/hosted_ingest";
-const id = await routingIngestFromDb(sharedRoutingDb).recordRequest(JSON.parse(await Bun.stdin.text()));
+const { id } = await routingIngestFromDb(sharedRoutingDb).recordRequest(JSON.parse(await Bun.stdin.text()));
 console.log(id);
 process.exit(0);
 `;

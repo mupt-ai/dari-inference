@@ -159,8 +159,9 @@ describeWithDatabase("routing request log", () => {
     const seed = await seedRouter();
     const payload = report(seed);
 
-    const id = await recordRoutingRequest(db, blobs, payload, 0);
-    expect(await recordRoutingRequest(db, blobs, payload, 0)).toBe(id);
+    const { id, created } = await recordRoutingRequest(db, blobs, payload, 0);
+    expect(created).toBe(true);
+    expect(await recordRoutingRequest(db, blobs, payload, 0)).toEqual({ id, created: false });
 
     const { requests, fees, children } = await rowsFor(payload.request_id);
     expect(requests).toHaveLength(1);
@@ -183,12 +184,14 @@ describeWithDatabase("routing request log", () => {
     const seed = await seedRouter();
     const payload = report(seed);
 
-    const ids = await Promise.all([1, 2, 3].map(() => recordRoutingRequest(db, blobs, payload, 0)));
+    const stored = await Promise.all([1, 2, 3].map(() => recordRoutingRequest(db, blobs, payload, 0)));
 
-    expect(new Set(ids).size).toBe(1);
+    expect(new Set(stored.map((one) => one.id)).size).toBe(1);
+    // Exactly one of them created the row, so only one counts it.
+    expect(stored.filter((one) => one.created)).toHaveLength(1);
     const { requests, fees, children } = await rowsFor(payload.request_id);
     expect(requests).toHaveLength(1);
-    expect(requests[0]!.id).toBe(ids[0]);
+    expect(requests[0]!.id).toBe(stored[0]!.id);
     expect(fees).toHaveLength(1);
     expect(children).toBe(4);
     expect(await blobs.store.read(blobs.bucket, requests[0]!.request_blob_key)).not.toBeNull();
