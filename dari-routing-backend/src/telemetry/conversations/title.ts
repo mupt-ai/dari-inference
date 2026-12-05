@@ -2,6 +2,7 @@ import { isRecord } from "@mupt-ai/dari-router/policy-engine";
 
 import { isBackgroundRequest, type InteractionRequest } from "@mupt-ai/dari-gateway/interaction/types";
 import type { ConversationTitleGeneration } from "../../store/conversation_titles";
+import { trackBackgroundTelemetry } from "@mupt-ai/dari-gateway/telemetry/background";
 import { completeInteractionModel } from "@mupt-ai/dari-gateway/providers/pi";
 import type { HarnessConversationIdentity } from "@mupt-ai/dari-gateway/runtime/harness_identity/index";
 import {
@@ -32,8 +33,10 @@ type ConversationTitleDependencies = {
   /** The title the request's conversation still wants, if any. */
   eligible(requestRecordId: string, trigger: ConversationTitleTask["trigger"]): Promise<ConversationTitleGeneration | null>;
   /** Stores the title unless the conversation no longer wants it. */
-  report(requestRecordId: string, title: string): Promise<unknown>;
+  report(requestRecordId: string, title: string): Promise<boolean>;
   completeModel?: typeof completeInteractionModel;
+  /** Per model call; tests shorten it. */
+  timeoutMs?: number;
 };
 
 type ConversationTitleFailure =
@@ -41,7 +44,8 @@ type ConversationTitleFailure =
   | "eligibility_error"
   | "provider_error"
   | "invalid_structured_output"
-  | "ingest_error";
+  | "ingest_error"
+  | "not_stored";
 
 const TITLE_SCHEMA = {
   type: "object",
@@ -55,6 +59,7 @@ const TITLE_SCHEMA = {
 async function generateConversationTitleFromContext(
   context: ConversationTitleContext,
   completeModel: typeof completeInteractionModel,
+  timeoutMs: number,
 ): Promise<string | null> {
   const apiKey = process.env.DARI_ROUTING_SELECTOR_API_KEY;
   if (!apiKey) {
@@ -69,13 +74,18 @@ async function generateConversationTitleFromContext(
   > = "provider_error";
   for (let attempt = 0; attempt < TITLE_GENERATION_ATTEMPTS; attempt += 1) {
     try {
-      const completion = await completeModel({
-        model,
-        request: titleRequest(context),
-        apiKey,
-        selectedReasoningEffort: "off",
-        timeoutMs: TITLE_GENERATION_TIMEOUT_MS,
-      });
+      const completion = await withDeadline(
+        (signal) =>
+          completeModel({
+            model,
+            request: titleRequest(context),
+            apiKey,
+            selectedReasoningEffort: "off",
+            timeoutMs,
+            signal,
+          }),
+        timeoutMs,
+      );
       if (
         completion.message.stopReason === "error" ||
         completion.message.stopReason === "aborted"
@@ -118,6 +128,22 @@ export function conversationTitleTaskForRequest(args: {
     : { trigger: evidence.candidate.trigger, context: evidence.context };
 }
 
+/**
+ * Titles a stored request in the background: logged, never thrown, and
+ * drained at shutdown with the rest of the telemetry.
+ */
+export function trackConversationTitle(
+  requestRecordId: string,
+  task: ConversationTitleTask,
+  dependencies: ConversationTitleDependencies,
+): void {
+  trackBackgroundTelemetry(
+    processConversationTitleTask(requestRecordId, task, dependencies).catch(() => {
+      console.error("conversation title report failed");
+    }),
+  );
+}
+
 export async function processConversationTitleTask(
   requestRecordId: string,
   task: ConversationTitleTask,
@@ -135,13 +161,37 @@ export async function processConversationTitleTask(
   const title = await generateConversationTitleFromContext(
     task.context,
     dependencies.completeModel ?? completeInteractionModel,
+    dependencies.timeoutMs ?? TITLE_GENERATION_TIMEOUT_MS,
   );
   if (title === null) return;
   try {
-    await dependencies.report(requestRecordId, title);
+    if (!(await dependencies.report(requestRecordId, title))) {
+      logConversationTitleFailure("not_stored");
+    }
   } catch {
     // The typed log intentionally excludes request content and IDs.
     logConversationTitleFailure("ingest_error");
+  }
+}
+
+/**
+ * Runs `start` with a signal that aborts at the deadline, and settles at the
+ * deadline even when the provider client ignores the signal, so a hung
+ * provider call fails loudly instead of leaving the title task pending.
+ */
+async function withDeadline<T>(start: (signal: AbortSignal) => Promise<T>, ms: number): Promise<T> {
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      controller.abort();
+      reject(new Error("conversation title model call timed out"));
+    }, ms);
+  });
+  try {
+    return await Promise.race([start(controller.signal), deadline]);
+  } finally {
+    clearTimeout(timer);
   }
 }
 

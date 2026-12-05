@@ -2,6 +2,7 @@ import { bearerToken } from "@mupt-ai/dari-gateway/http/auth";
 import { errorResponse, HttpError } from "@mupt-ai/dari-gateway/http/errors";
 import { parseJsonRequest } from "@mupt-ai/dari-gateway/ingress/json";
 import { isRecord } from "@mupt-ai/dari-router/policy-engine";
+import type { InteractionRequest } from "@mupt-ai/dari-gateway/interaction/types";
 import { DEFAULT_ROUTER_ALIAS } from "@mupt-ai/dari-gateway/platform/routing_contract";
 
 import { authenticateApiKey, type AuthenticatedApiKey } from "../auth/api_keys";
@@ -12,6 +13,7 @@ import { boundedIngestBody } from "../platform/hosted_platform";
 import { defaultRouter, liveRouter, modelSettings, type RouterRow } from "../store/resolve_reads";
 import { liveUserAccounts } from "../store/subscriptions";
 import { ReportError } from "../store/routing_report";
+import { conversationTitleTaskForRequest, trackConversationTitle, type ConversationTitleTask } from "../telemetry/conversations/title";
 
 /**
  * A connected local gateway's sync with hosted Dari, under an organization
@@ -252,6 +254,7 @@ export async function handleGatewayRequests(
           continue;
         }
         if (title !== null) await ingest.recordTitle(recordId, title);
+        else titleInBackground(ingest, recordId, row);
         stored.push(requestId ?? recordId);
       } catch (error) {
         if (!(error instanceof ReportError)) throw error;
@@ -262,4 +265,43 @@ export async function handleGatewayRequests(
   } catch (error) {
     return errorResponse(error);
   }
+}
+
+/**
+ * A gateway names no conversations of its own, so hosted does it from the
+ * request the row retains (none is retained under ZDR or for a private one).
+ */
+function titleInBackground(ingest: RoutingIngest, recordId: string, row: Record<string, unknown>): void {
+  const task = syncedTitleTask(row);
+  if (task !== null) {
+    trackConversationTitle(recordId, task, { eligible: ingest.eligibleTitle, report: ingest.recordTitle });
+  }
+}
+
+/**
+ * The title task for a synced row. Whether its conversation still wants a
+ * title is for the store to say, so any request may start one. A Codex
+ * request is told apart by its client turn IDs, the last of which is its
+ * current turn, as its headers would have said.
+ */
+export function syncedTitleTask(row: Record<string, unknown>): ConversationTitleTask | null {
+  if (typeof row.client_request_json !== "string") return null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(row.client_request_json);
+  } catch {
+    return null;
+  }
+  if (!isRecord(parsed)) return null;
+  const interaction = parsed as unknown as InteractionRequest;
+  let userTurnId: string | undefined;
+  for (const item of Array.isArray(interaction.items) ? interaction.items : []) {
+    if (item.type === "message" && item.role === "user" && item.clientTurnId) userTurnId = item.clientTurnId;
+  }
+  return conversationTitleTaskForRequest({
+    interaction,
+    isNewConversation: true,
+    zdr: row.zdr === true,
+    ...(userTurnId === undefined ? {} : { harnessConversationIdentity: { kind: "codex_thread", value: "synced", userTurnId } }),
+  });
 }

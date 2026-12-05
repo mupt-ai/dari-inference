@@ -421,6 +421,7 @@ test("processes title work only after backend eligibility", async () => {
     },
     report: async (requestId, title) => {
       events.push(`report:${requestId}:${title}`);
+      return true;
     },
   });
   expect(events).toEqual([
@@ -464,11 +465,64 @@ test("does not report a title after both provider attempts fail", async () => {
         completeModel: completeTitleModel,
         report: async () => {
           reported = true;
+          return true;
         },
       },
     );
     expect(completionCalls).toHaveLength(2);
     expect(reported).toBe(false);
+  } finally {
+    errorLog.mockRestore();
+  }
+});
+
+test("a model call that never settles ends at the deadline and is logged", async () => {
+  let reported = false;
+  const errorLog = spyOn(console, "error").mockImplementation(() => {});
+  try {
+    await processConversationTitleTask(
+      "rreq_1",
+      {
+        trigger: "user_turn",
+        context: [{ source: "user_message", excerpt: "Hang forever" }],
+      },
+      {
+        eligible: async () => "initial",
+        completeModel: () => new Promise(() => {}),
+        report: async () => {
+          reported = true;
+          return true;
+        },
+        timeoutMs: 10,
+      },
+    );
+    expect(reported).toBe(false);
+    expect(errorLog).toHaveBeenCalledWith(
+      "conversation title generation failed: provider_error",
+    );
+  } finally {
+    errorLog.mockRestore();
+  }
+});
+
+test("logs a generated title the store did not keep", async () => {
+  const errorLog = spyOn(console, "error").mockImplementation(() => {});
+  try {
+    await processConversationTitleTask(
+      "rreq_1",
+      {
+        trigger: "user_turn",
+        context: [{ source: "user_message", excerpt: "Implement cache support" }],
+      },
+      {
+        eligible: async () => "initial",
+        completeModel: completeTitleModel,
+        report: async () => false,
+      },
+    );
+    expect(errorLog).toHaveBeenCalledWith(
+      "conversation title generation failed: not_stored",
+    );
   } finally {
     errorLog.mockRestore();
   }
@@ -500,6 +554,7 @@ async function generateTitle(
       completeModel,
       report: async (_requestId, reported) => {
         title = reported;
+        return true;
       },
     },
   );

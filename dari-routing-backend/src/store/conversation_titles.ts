@@ -97,9 +97,13 @@ function hasCompleteTitleScope(request: TitleRequest | undefined): request is Sc
   );
 }
 
-/** A request's session: its agent session when it has one, else its conversation. */
+/**
+ * A request's session: its agent session when it has one, else its
+ * conversation, else the request itself. The same expression as the
+ * `ix_routing_requests_conversation_key` index, so history is an index range.
+ */
 function sessionMarker(request: ScopedTitleRequest): string {
-  return request.agent_session_id || request.conversation_id;
+  return request.agent_session_id || request.conversation_id || request.id;
 }
 
 function scopeLockKey(request: ScopedTitleRequest): string {
@@ -132,7 +136,7 @@ async function conversationHistory(sql: SQL, request: ScopedTitleRequest): Promi
       AND api_key_id IS NOT DISTINCT FROM ${request.api_key_id}
       AND attributed_user_id IS NOT DISTINCT FROM ${request.attributed_user_id}
       AND source_protocol = ${request.source_protocol}
-      AND coalesce(nullif(agent_session_id, ''), nullif(conversation_id, '')) = ${sessionMarker(request)}
+      AND coalesce(nullif(agent_session_id, ''), nullif(conversation_id, ''), id) = ${sessionMarker(request)}
     ORDER BY received_at, id
   `) as HistoryRow[];
 }
