@@ -11,7 +11,7 @@ This is the sole repository-owned `AGENTS.md` for the Dari monorepo. Root `CLAUD
 
 - `dari-backend/` — private FastAPI control plane, shared Python libraries, and Terraform.
 - `dari-benchmark-sync/` — private Python job that pulls public benchmark leaderboards, maps upstream labels to Dari slugs, and writes the scorecard rows the API reads. Depends on `dari-backend` libraries by path; nothing in `dari-backend` imports it.
-- `dari-frontend/` — authenticated Vite/React app (`app.dari.dev`), and the Dari Link developer console (`console.dari.dev`): a second bundle over the same sources, entered at `console/index.html` with its pages in `src/console/`.
+- `dari-frontend/` — authenticated Vite/React app (`app.dari.dev`) for developers; the Dari Link developer console (`console.dari.dev`): a second bundle over the same sources, entered at `console/index.html` with its pages in `src/console/`; and Dari for the people using it (`link.dari.dev`): a third bundle, entered at `link/index.html` with its pages in `src/link-app/`, showing only the user's own plans, keys, and connected apps, never an organization or Activity.
 - `dari-landing-page/` — `dari.dev` developer marketing site.
 - `dari-business-landing-page/` — `usedari.com` business marketing site.
 - `dari-pareto/` — public Apache-2.0 React package, published as `@mupt-ai/dari-pareto`; renders static and interactive Pareto frontier plots from consumer-supplied data.
@@ -70,7 +70,7 @@ Run commands from the relevant subproject:
 (cd dari-backend && bash scripts/run_predeploy_checks.sh)
 (cd dari-benchmark-sync && uv sync --group dev --frozen && uv lock --check && uv run ruff check src tests && uv run ruff format --check src tests && uv run pytest)
 (cd dari && go vet ./... && go test -race ./... && go build ./...)
-(cd dari-frontend && bun install --frozen-lockfile && bun run typecheck && bun run test && bun run build && bun run build:console)
+(cd dari-frontend && bun install --frozen-lockfile && bun run typecheck && bun run test && bun run build && bun run build:console && bun run build:link)
 (cd dari-frontend && bunx playwright install chromium && bun run test:browser)
 (cd dari-landing-page && bun install --frozen-lockfile && bun run typecheck && bun run build)
 (cd dari-business-landing-page && bun install --frozen-lockfile && bun run typecheck && bun run build)

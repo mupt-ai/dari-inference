@@ -20,7 +20,7 @@ import {
   useLoad,
 } from "@/console/parts";
 import { listLinkConnections, type LinkConnection } from "@/lib/link";
-import { cn, formatDate } from "@/lib/utils";
+import { cn, formatDate, formatSince } from "@/lib/utils";
 
 type Column = "requests" | "tokens" | "last_used_at" | "connected_at";
 
@@ -28,22 +28,6 @@ function sortValue(connection: LinkConnection, column: Column): number {
   if (column === "requests" || column === "tokens") return connection[column];
   const at = column === "last_used_at" ? connection.last_used_at : connection.connected_at;
   return at ? Date.parse(at) : 0;
-}
-
-const relative = new Intl.RelativeTimeFormat("en-US", { numeric: "auto" });
-
-// "3 hours ago", "yesterday": how long since a user's last request.
-function since(iso: string): string {
-  const seconds = (Date.parse(iso) - Date.now()) / 1000;
-  const units: [Intl.RelativeTimeFormatUnit, number][] = [
-    ["day", 86400],
-    ["hour", 3600],
-    ["minute", 60],
-  ];
-  for (const [unit, size] of units) {
-    if (Math.abs(seconds) >= size) return relative.format(Math.round(seconds / size), unit);
-  }
-  return "Just now";
 }
 
 /**
@@ -246,7 +230,7 @@ export default function Users() {
                           className="whitespace-nowrap px-3 py-2 text-muted-foreground"
                           title={connection.last_used_at ?? undefined}
                         >
-                          {connection.last_used_at ? since(connection.last_used_at) : "Never"}
+                          {connection.last_used_at ? formatSince(connection.last_used_at) : "Never"}
                         </td>
                         <td className="hidden whitespace-nowrap px-3 py-2 text-muted-foreground sm:table-cell">
                           {formatDate(connection.connected_at)}

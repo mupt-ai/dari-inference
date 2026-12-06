@@ -2417,6 +2417,10 @@ class LinkDevicePlan(Base):
     usage: Mapped[list[dict[str, Any]]] = mapped_column(
         JSON_TYPE, nullable=False, server_default=text("'[]'")
     )
+    # When the computer last served a request on it, as it reported.
+    last_used_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,

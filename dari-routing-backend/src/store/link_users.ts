@@ -29,6 +29,7 @@ import {
   createPairing,
   deletePlan,
   devicePlansWithIds,
+  isoOrNull,
   revokeDevice,
   upsertPlan,
   userDevice,
@@ -176,6 +177,7 @@ export function linkUserStore(deps: LinkUserDeps): LinkUserStore {
       account_email: plan.safe_metadata?.account_email ?? null,
       unavailable_until: null,
       usage: [],
+      last_used_at: null,
     }));
     return { subject: userId, credentialId };
   };
@@ -402,7 +404,7 @@ async function insertApiKey(
 
 // A plan row, with its hold only while it lasts.
 const PLAN_COLUMNS = `
-  SELECT id, name, label, provider, oauth_provider, safe_metadata,
+  SELECT id, name, label, provider, oauth_provider, safe_metadata, last_used_at,
     CASE WHEN unavailable_until > now()
       THEN replace(to_char(unavailable_until AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'), '.000000Z', 'Z')
     END AS unavailable_until
@@ -423,6 +425,7 @@ function planFrom(row: Record<string, any>): LinkSubscription {
     accountEmail: typeof metadata.account_email === "string" ? metadata.account_email : null,
     unavailableUntil: row.unavailable_until,
     usage: usageWindows(metadata, Date.now() * 1000),
+    lastUsedAt: isoOrNull(row.last_used_at),
   };
 }
 

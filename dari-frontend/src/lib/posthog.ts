@@ -17,7 +17,7 @@ let pendingIdentity: PendingIdentity | null = null;
  * sources: `app` (app.dari.dev) or `console` (the Dari Link developer
  * console). Every event and replay carries it as `surface`.
  */
-export function initPostHog(surface: "app" | "console"): void {
+export function initPostHog(surface: "app" | "console" | "link"): void {
   if (initStarted || !POSTHOG_KEY) return;
   initStarted = true;
 

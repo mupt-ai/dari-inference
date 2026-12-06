@@ -1,9 +1,10 @@
 import { routingFetch } from "@/lib/api";
 import type { LinkDevice, LinkPlan } from "@/lib/linkPlans";
 
-// Personal endpoints are Dari Link grants a user makes for themselves, called
-// with a key from any app that takes the user's own key. The routing service
-// serves them, apart from any router.
+// The user's Dari Link grants: the apps they connected, and personal
+// endpoints, grants they make for themselves, called with a key from any app
+// that takes the user's own key. The routing service serves them, apart from
+// any router.
 
 export type EndpointSpend = {
   credential_id: string;
@@ -42,11 +43,10 @@ export type PersonalEndpoint = {
 
 export type EndpointLimits = EndpointLimit[];
 
-export async function listPersonalEndpoints(): Promise<PersonalEndpoint[]> {
-  const { grants } = await routingFetch<{ grants: PersonalEndpoint[] }>(
-    "/v1/link/grants",
-  );
-  return grants.filter((grant) => grant.endpoint);
+/** The user's grants: connected apps, and endpoints (`endpoint: true`). */
+export async function listLinkGrants(): Promise<PersonalEndpoint[]> {
+  return (await routingFetch<{ grants: PersonalEndpoint[] }>("/v1/link/grants"))
+    .grants;
 }
 
 export async function listLinkPlans(): Promise<LinkPlan[]> {
@@ -61,11 +61,12 @@ export async function createPersonalEndpoint(input: {
   return routingFetch("/v1/link/endpoints", { method: "POST", body: input });
 }
 
-export async function updatePersonalEndpoint(
-  endpointId: string,
-  input: { name: string; credential_ids: string[]; limits: EndpointLimits },
+/** Change a grant's plans and limits; only an endpoint takes a name. */
+export async function updateLinkGrant(
+  grantId: string,
+  input: { name?: string; credential_ids: string[]; limits: EndpointLimits },
 ): Promise<PersonalEndpoint> {
-  const path = `/v1/link/grants/${encodeURIComponent(endpointId)}`;
+  const path = `/v1/link/grants/${encodeURIComponent(grantId)}`;
   await routingFetch(path, {
     method: "PUT",
     body: { name: input.name, credential_ids: input.credential_ids },
@@ -74,15 +75,14 @@ export async function updatePersonalEndpoint(
     method: "PUT",
     body: { limits: input.limits },
   });
-  const updated = (await listPersonalEndpoints()).find(
-    (endpoint) => endpoint.id === endpointId,
-  );
-  if (!updated) throw new Error("The endpoint is gone.");
+  const updated = (await listLinkGrants()).find((grant) => grant.id === grantId);
+  if (!updated) throw new Error("It is gone.");
   return updated;
 }
 
-export async function deletePersonalEndpoint(endpointId: string): Promise<void> {
-  await routingFetch(`/v1/link/grants/${encodeURIComponent(endpointId)}`, {
+/** Delete an endpoint, or disconnect an app. */
+export async function revokeLinkGrant(grantId: string): Promise<void> {
+  await routingFetch(`/v1/link/grants/${encodeURIComponent(grantId)}`, {
     method: "DELETE",
   });
 }
@@ -95,6 +95,27 @@ export async function issuePersonalEndpointKey(
     { method: "POST" },
   );
   return key;
+}
+
+/** A model provider or gateway the user can add an API key for. */
+export type LinkKeyProvider = { id: string; name: string };
+
+/** Whose API key the user can add, in the order Link offers them. */
+export async function listLinkKeyProviders(): Promise<LinkKeyProvider[]> {
+  return (
+    await routingFetch<{ key_providers: LinkKeyProvider[] }>("/v1/link/plans")
+  ).key_providers;
+}
+
+/** Add one of the user's API keys; it comes back as the plans list it. */
+export async function addLinkKey(
+  provider: string,
+  apiKey: string,
+): Promise<LinkPlan> {
+  return routingFetch("/v1/link/plans", {
+    method: "POST",
+    body: { provider, api_key: apiKey },
+  });
 }
 
 export async function removeLinkPlan(planId: string): Promise<void> {

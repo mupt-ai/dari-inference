@@ -243,6 +243,30 @@ services:
       - console-node-modules:/app/dari-frontend/node_modules
     restart: unless-stopped
 
+  # Dari for the people using it: the app's image serving its third bundle.
+  link:
+    build:
+      context: .
+      dockerfile: dari-frontend/Dockerfile.dev
+    command: ["bun", "run", "dev:link", "--host", "0.0.0.0"]
+    depends_on:
+      - api
+    environment:
+      VITE_API_URL: ${VITE_API_URL:-}
+      VITE_ROUTING_URL: ${VITE_ROUTING_URL:-}
+      VITE_APP_URL: ${VITE_APP_URL:-}
+      VITE_API_PROXY_TARGET: http://api:8080
+      VITE_ROUTING_PROXY_TARGET: http://routing:8080
+      VITE_ALLOWED_HOSTS: ${VITE_ALLOWED_HOSTS:-}
+    ports:
+      - "127.0.0.1:${LINK_HOST_PORT:-}:5175"
+    volumes:
+      - ./dari-frontend:/app/dari-frontend
+      # A fresh stack creates web, console, and link concurrently; each image
+      # must populate its own dependency volume.
+      - link-node-modules:/app/dari-frontend/node_modules
+    restart: unless-stopped
+
   landing:
     build:
       context: ./dari-landing-page
@@ -261,5 +285,6 @@ volumes:
   agent-host-object-store:
   web-node-modules:
   console-node-modules:
+  link-node-modules:
   landing-node-modules:
   routing-backend-node-modules:

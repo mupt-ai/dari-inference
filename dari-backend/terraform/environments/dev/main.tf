@@ -29,6 +29,9 @@ module "agent_host_stack" {
   console_hostnames                  = var.console_hostnames
   console_backend_bucket_id          = module.console.backend_bucket_id
   console_ssl_certificate_ids        = module.console.ssl_certificate_ids
+  link_app_hostnames                 = var.link_app_hostnames
+  link_app_backend_bucket_id         = module.link_app.backend_bucket_id
+  link_app_ssl_certificate_ids       = module.link_app.ssl_certificate_ids
   landing_page_hostnames             = var.landing_page_hostnames
   landing_page_backend_bucket_id     = module.landing_page.backend_bucket_id
   landing_page_ssl_certificate_ids   = module.landing_page.ssl_certificate_ids
@@ -116,6 +119,18 @@ module "console" {
   environment             = var.environment
   site_name               = "console"
   hostnames               = var.console_hostnames
+  manage_project_services = false
+}
+
+# Dari for the people using it: a static bundle with the app's single-page fallback.
+module "link_app" {
+  source = "../../modules/landing_page_stack"
+
+  project_id              = var.project_id
+  region                  = var.region
+  environment             = var.environment
+  site_name               = "link-app"
+  hostnames               = var.link_app_hostnames
   manage_project_services = false
 }
 

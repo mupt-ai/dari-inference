@@ -33,10 +33,15 @@ mock.module("@/lib/auth", () => ({
 }));
 const utils = await import("../src/lib/utils");
 mock.module("@/lib/utils", () => utils);
-const logo = await import("../src/components/SubscriptionLogo");
-mock.module("@/components/SubscriptionLogo", () => logo);
+mock.module("@/components/EvalFormSections", () => ({
+  HelpTooltip: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+}));
+const ui = await import("../src/components/link-ui");
+mock.module("@/components/link-ui", () => ui);
+const logo = await import("../src/components/ProviderLogo");
+mock.module("@/components/ProviderLogo", () => logo);
 
-const { SubscriptionConnectDialog } = await import("../src/components/SubscriptionConnectDialog");
+const { AddPlanSheet } = await import("../src/components/AddPlanSheet");
 
 // What the dialog shows, without its markup.
 const shown = (markup: string) => markup.replace(/<[^>]+>/g, "").replaceAll("&#x27;", "'");
@@ -52,11 +57,19 @@ for (const [provider, cliName, vendor] of [
   ["vercel_token_pass", "vercel-token-pass", "Vercel"],
 ] as const) {
   test(`a ${provider} plan connects only on the user's computer, with the CLI`, () => {
-    const markup = renderToStaticMarkup(<SubscriptionConnectDialog provider={provider} onClose={() => {}} />);
+    const markup = renderToStaticMarkup(<AddPlanSheet provider={provider} onClose={() => {}} />);
     expect(markup).not.toContain("Cloud");
-    expect(shown(markup)).toContain("plans connect on your computer");
-    expect(shown(markup)).toContain(`dari accounts subscription connect ${cliName} --on local`);
+    expect(shown(markup)).toContain("Run this on your computer");
+    expect(shown(markup)).toContain(`dari accounts subscription connect ${cliName}`);
     expect(markup).not.toContain(`Continue To ${vendor}`);
     expect(markup).not.toContain("<input");
   });
 }
+
+test("Add A Plan offers every plan kind, in order", () => {
+  const text = shown(renderToStaticMarkup(<AddPlanSheet onClose={() => {}} />));
+  const kinds = ["Codex", "Claude Code", "Grok", "Muse Code", "OpenCode Go", "Vercel Token Pass"];
+  const at = kinds.map((kind) => text.indexOf(kind));
+  expect(at).not.toContain(-1);
+  expect(at).toEqual([...at].sort((left, right) => left - right));
+});

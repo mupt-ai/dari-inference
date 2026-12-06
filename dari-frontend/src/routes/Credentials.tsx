@@ -1,26 +1,20 @@
 import { useEffect, useState } from "react";
-import { ExternalLink } from "lucide-react";
 import { useOutletContext, useSearchParams } from "react-router-dom";
 
-import { LinkComputers } from "@/components/LinkComputers";
-import { PersonalApiKeys } from "@/components/PersonalApiKeys";
-import { PersonalEndpoints } from "@/components/PersonalEndpoints";
+import { PersonalEndpoints } from "@/components/LinkGrants";
+import { PersonalPlans } from "@/components/PersonalPlans";
 import { ProviderCredentials } from "@/components/ProviderCredentials";
-import { SubscriptionCredentials } from "@/components/SubscriptionCredentials";
 import {
   listCredentials,
   type AwsAssumeRoleTrust,
   type OrganizationCredential,
 } from "@/lib/auth";
 import { useRouterModelCatalog } from "@/hooks/useRouterModelCatalog";
-import { ROUTING_URL } from "@/lib/env";
-import type { LinkDevice, LinkPlan } from "@/lib/linkPlans";
-import { listLinkDevices, listLinkPlans } from "@/lib/personalEndpoint";
 import type { AppContext } from "@/routes/AppLayout";
 import { cn } from "@/lib/utils";
 
 // The organization's provider credentials, the user's own plans and keys, and
-// the endpoints that use those.
+// the endpoints and apps that use those.
 const TABS = [
   ["organization", "Organization Credentials"],
   ["personal", "Personal Credentials"],
@@ -105,16 +99,6 @@ export default function Credentials() {
           </button>
         ))}
       </div>
-        {/* Apps connected through Dari Link are managed on its own page. */}
-        <a
-          href={`${ROUTING_URL}/v1/link/connections`}
-          target="_blank"
-          rel="noreferrer"
-          className="inline-flex items-center gap-1.5 text-[13px] text-muted-foreground hover:text-foreground"
-        >
-          Connected Apps
-          <ExternalLink className="size-3.5" aria-hidden="true" />
-        </a>
       </div>
 
       <div className="flex flex-col gap-8">
@@ -123,7 +107,7 @@ export default function Credentials() {
             <PersonalEndpoints />
           </section>
         ) : tab === "personal" ? (
-          <PersonalCredentials />
+          <PersonalPlans harnesses />
         ) : (
           <section className="space-y-4">
             {loadError ? <ErrorBanner message={loadError} /> : null}
@@ -151,74 +135,6 @@ export default function Credentials() {
         )}
       </div>
     </div>
-  );
-}
-
-// The user's own plans, on whichever computer holds each, and their API keys.
-// They belong to the user, so every organization lists the same ones.
-function PersonalCredentials() {
-  const [plans, setPlans] = useState<LinkPlan[] | null>(null);
-  const [devices, setDevices] = useState<LinkDevice[]>([]);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    let cancelled = false;
-    Promise.all([listLinkPlans(), listLinkDevices()])
-      .then(([items, computers]) => {
-        if (cancelled) return;
-        setPlans(items);
-        setDevices(computers);
-      })
-      .catch((e) => {
-        if (!cancelled) setError(e instanceof Error ? e.message : String(e));
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  if (plans === null && !error) {
-    return <div className="text-sm text-muted-foreground">Loading…</div>;
-  }
-  // A failed load still offers how to add a plan.
-  const listed = plans ?? [];
-  return (
-    <>
-      {error ? <ErrorBanner message={error} /> : null}
-      <section>
-        <LinkComputers
-          devices={devices}
-          plans={listed}
-          onRenamed={(renamed) => {
-            const rename = (device: LinkDevice) =>
-              device.id === renamed.id ? renamed : device;
-            setDevices((current) => current.map(rename));
-            setPlans(
-              (current) =>
-                current?.map((plan) =>
-                  plan.device ? { ...plan, device: rename(plan.device) } : plan,
-                ) ?? current,
-            );
-          }}
-        />
-      </section>
-      <section>
-        <SubscriptionCredentials
-          plans={listed.filter((plan) => plan.kind !== "api_key")}
-        />
-      </section>
-      <section>
-        <PersonalApiKeys
-          keys={listed.filter((plan) => plan.kind === "api_key")}
-          onRemoved={(removed) =>
-            setPlans(
-              (current) =>
-                current?.filter((plan) => plan.id !== removed.id) ?? current,
-            )
-          }
-        />
-      </section>
-    </>
   );
 }
 

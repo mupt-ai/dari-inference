@@ -192,12 +192,12 @@ test("ChatGPT subscription connects only on the user's computer", async ({ page,
   await signIn(page, session);
   await page.goto("/credentials?tab=personal");
   await page.screenshot({ path: "browser-test-results/personal-subscriptions-empty.png" });
-  await page.getByRole("button", { name: "Add Codex Subscription", exact: true }).click();
-  const dialog = page.getByRole("dialog", { name: "Add Codex Subscription" });
-  await expect(dialog).toContainText("dari accounts subscription connect codex --on local");
+  await page.getByRole("button", { name: "Add Codex", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Add Codex" });
+  await expect(dialog).toContainText("dari accounts subscription connect codex");
   await expect(dialog.getByRole("button", { name: "Continue To OpenAI" })).toHaveCount(0);
   await page.screenshot({ path: "browser-test-results/add-subscription.png" });
-  await dialog.getByRole("button", { name: "Close Subscription Dialog" }).click();
+  await dialog.getByRole("button", { name: "Close" }).click();
   await expect(dialog).not.toBeVisible();
 });
 
@@ -218,9 +218,32 @@ test("lists the plans on each computer with their usage, and renames a computer"
     device: mini,
     unavailable_until: null,
     usage: [{ window_minutes: 300, utilization: 0.58, resets_at: resets }],
+    last_used_at: new Date(Date.now() - 2 * 3_600_000).toISOString(),
+  };
+  const codex = {
+    ...claude,
+    id: "ldp_3",
+    kind: "openai_codex",
+    title: "Codex",
+    plan: "ChatGPT",
+    label: "chatgpt@example.test",
+    account_email: "chatgpt@example.test",
+    usage: [],
+    last_used_at: new Date(Date.now() - 4 * 60_000).toISOString(),
+  };
+  const opencode = {
+    ...codex,
+    id: "ldp_4",
+    kind: "opencode_go",
+    title: "OpenCode Go",
+    label: "go@example.test",
+    account_email: "go@example.test",
+    last_used_at: null,
   };
   await page.route(/\/v1\/link\/plans$/, (route) =>
-    route.fulfill({ json: { plans: [claude, { ...claude, id: "ldp_2", device: book, usage: [] }] } }),
+    route.fulfill({
+      json: { plans: [claude, { ...claude, id: "ldp_2", device: book, usage: [], last_used_at: null }, opencode, codex] },
+    }),
   );
   await page.route(/\/v1\/link\/devices$/, (route) => route.fulfill({ json: { devices: [mini, book] } }));
   let renamed: unknown = null;
@@ -230,22 +253,78 @@ test("lists the plans on each computer with their usage, and renames a computer"
   });
 
   await page.goto("/credentials?tab=personal");
-  // One account on two computers is one row naming both.
-  const claudeGroup = page.getByRole("region", { name: "Claude Code Subscriptions" });
-  await expect(claudeGroup.getByText("max@example.test")).toHaveCount(1);
-  await expect(claudeGroup).toContainText("Ada's Mac mini");
-  await expect(claudeGroup).toContainText("Ada's MacBook");
-  await expect(claudeGroup.getByRole("meter", { name: "max@example.test 5 Hour Usage" })).toHaveAttribute("aria-valuenow", "58");
+  // Each computer's copy of the plan is a row naming its computer, as in Link.
+  // A plan is its account, with its computer as a badge.
+  await expect(page.getByText("max@example.test")).toHaveCount(2);
+  await expect(page.getByText("Ada's Mac mini", { exact: true }).first()).toBeVisible();
+  await expect(page.getByText("Ada's MacBook", { exact: true }).first()).toBeVisible();
+  await expect(page.getByRole("meter", { name: "Claude 5 Hour Usage" })).toHaveAttribute("aria-valuenow", "58");
+  // Coding agents with a plan come first, the most recently used first.
+  const agents = await page.getByRole("button", { name: /^Add / }).evaluateAll((buttons) =>
+    buttons.map((button) => button.getAttribute("aria-label")),
+  );
+  expect(agents.slice(0, 3)).toEqual(["Add Codex", "Add Claude Code", "Add OpenCode Go"]);
+  await expect(page.getByText("Used 4 minutes ago")).toBeVisible();
   await page.screenshot({ path: "browser-test-results/personal-subscriptions.png" });
 
   await page.getByRole("button", { name: "Rename Ada's Mac mini" }).click();
   await page.getByLabel("Name For Ada's Mac mini").fill("Home Server");
   await page.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(claudeGroup).toContainText("Home Server");
+  await expect(page.getByText("Home Server", { exact: true }).first()).toBeVisible();
   expect(renamed).toEqual({ name: "Home Server" });
 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.screenshot({ path: "browser-test-results/personal-subscriptions-mobile.png", fullPage: true });
+});
+
+test("adds a personal API key from Personal Credentials", async ({ page, request }) => {
+  const session = await createSession(request, "personal-api-key");
+  await bootstrapUser(request, session.access_token);
+  await signIn(page, session);
+  let added: unknown = null;
+  await page.route(/\/v1\/link\/plans$/, async (route) => {
+    if (route.request().method() === "POST") {
+      added = route.request().postDataJSON();
+      await route.fulfill({
+        status: 201,
+        json: {
+          id: "cred_or",
+          kind: "api_key",
+          title: "OpenRouter",
+          provider: "openrouter",
+          plan: "OpenRouter API Key",
+          label: "Key ending 1234",
+          account_email: null,
+          unavailable_until: null,
+          usage: [],
+          last_used_at: null,
+        },
+      });
+      return;
+    }
+    await route.fulfill({
+      json: {
+        plans: [],
+        key_providers: [
+          { id: "openai", name: "OpenAI" },
+          { id: "openrouter", name: "OpenRouter" },
+        ],
+      },
+    });
+  });
+  await page.route(/\/v1\/link\/devices$/, (route) => route.fulfill({ json: { devices: [] } }));
+
+  await page.goto("/credentials?tab=personal");
+  await page.getByRole("button", { name: "Add API Key" }).click();
+  await page.getByRole("dialog", { name: "Add An API Key" }).getByRole("button", { name: /OpenRouter/ }).click();
+  const dialog = page.getByRole("dialog", { name: "Add Your OpenRouter API Key" });
+  await dialog.getByLabel("API Key").fill(" sk-or-1234 ");
+  await page.screenshot({ path: "browser-test-results/add-api-key.png" });
+  await dialog.getByRole("button", { name: "Add Key" }).click();
+
+  await expect(dialog).not.toBeVisible();
+  await expect(page.getByText("OpenRouter API Key")).toBeVisible();
+  expect(added).toEqual({ provider: "openrouter", api_key: "sk-or-1234" });
 });
 
 test("creates a personal endpoint with a quota share per plan and a monthly limit per key", async ({ page, request }) => {
@@ -300,7 +379,6 @@ test("creates a personal endpoint with a quota share per plan and a monthly limi
   });
 
   await page.goto("/credentials?tab=endpoints");
-  await expect(page.getByRole("heading", { name: "No Endpoints Yet" })).toBeVisible();
   await page.screenshot({ path: "browser-test-results/personal-endpoints-empty.png" });
 
   await page.getByRole("button", { name: "Create Endpoint" }).click();
@@ -308,10 +386,10 @@ test("creates a personal endpoint with a quota share per plan and a monthly limi
   // Each plan shows what it is.
   await expect(dialog).toContainText("Vercel Token Pass");
   await dialog.getByRole("textbox").first().fill("Cursor");
-  await dialog.getByRole("checkbox", { name: /plus@example\.test/ }).check();
-  await dialog.getByRole("textbox", { name: "plus@example.test Most Of Plan" }).fill("70");
-  await dialog.getByRole("checkbox", { name: /Key ending 4f2a/ }).check();
-  await dialog.getByRole("textbox", { name: /Key ending 4f2a Monthly Limit/ }).fill("50");
+  await dialog.getByRole("checkbox", { name: "Vercel Token Pass" }).check();
+  await dialog.getByRole("textbox", { name: "Vercel Token Pass Most Of Plan" }).fill("70");
+  await dialog.getByRole("checkbox", { name: "OpenAI API Key" }).check();
+  await dialog.getByRole("textbox", { name: "OpenAI API Key Monthly Limit" }).fill("50");
   const submit = dialog.getByRole("button", { name: "Create Endpoint" });
   await expect(submit).toBeDisabled();
   await dialog.getByRole("checkbox", { name: /Only for me/ }).check();
@@ -324,14 +402,14 @@ test("creates a personal endpoint with a quota share per plan and a monthly limi
     credential_ids: ["cred_go", "cred_openai"],
     limits: [{ credential_id: "cred_go", max_percent: 70 }, { credential_id: "cred_openai", monthly_usd: 50 }],
   });
-  const card = page.getByRole("region", { name: "Cursor" });
-  await expect(card).toContainText("42% Used · Stops At 70%");
-  await expect(card).toContainText("$12.40 of $50.00");
-  await expect(card).toContainText("31 Requests · 1.2M Tokens · $12.40 At API Prices This Month");
-  await expect(card).toContainText("No Requests This Month");
-  await expect(card).toContainText("dlk_key_personal");
-  await expect(card).toContainText("/v1");
-  await expect(page.getByRole("region", { name: "Notes" })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Cursor" })).toBeVisible();
+  await expect(page.getByRole("meter", { name: "Quota Used" })).toHaveAttribute("aria-valuenow", "42");
+  await expect(page.getByRole("textbox", { name: "Vercel Token Pass Most Of Plan (%)" })).toHaveValue("70");
+  await expect(page.getByRole("textbox", { name: "OpenAI API Key Monthly Limit ($)" })).toHaveValue("50");
+  await expect(page.getByText("$12.40")).toBeVisible();
+  await expect(page.getByText("dlk_key_personal")).toBeVisible();
+  // An app's Link connection is not an endpoint, and is not listed.
+  await expect(page.getByRole("button", { name: /Notes/ })).toHaveCount(0);
   await page.screenshot({ path: "browser-test-results/personal-endpoints.png" });
 
   await page.setViewportSize({ width: 390, height: 844 });

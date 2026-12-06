@@ -151,6 +151,14 @@ output "console_base_url" {
   value = module.console.base_url
 }
 
+output "link_app_bucket_name" {
+  value = module.link_app.bucket_name
+}
+
+output "link_app_base_url" {
+  value = module.link_app.base_url
+}
+
 output "landing_page_bucket_name" {
   value = module.landing_page.bucket_name
 }

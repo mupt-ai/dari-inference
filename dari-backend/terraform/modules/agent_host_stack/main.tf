@@ -75,9 +75,13 @@ locals {
   console_hostnames                   = distinct(var.console_hostnames)
   console_origins                     = [for hostname in local.console_hostnames : "https://${hostname}"]
   console_lb_configured               = var.console_backend_bucket_id != null && length(local.console_hostnames) > 0
+  link_app_hostnames                  = distinct(var.link_app_hostnames)
+  link_app_origins                    = [for hostname in local.link_app_hostnames : "https://${hostname}"]
+  link_app_lb_configured              = var.link_app_backend_bucket_id != null && length(local.link_app_hostnames) > 0
   effective_cors_allow_origins = distinct(concat(
     local.web_origins,
     local.console_origins,
+    local.link_app_origins,
     local.landing_page_origins,
     var.additional_cors_allow_origins,
   ))
@@ -1320,6 +1324,22 @@ resource "google_compute_url_map" "api_lb" {
   }
 
   dynamic "host_rule" {
+    for_each = local.link_app_lb_configured ? [1] : []
+    content {
+      hosts        = local.link_app_hostnames
+      path_matcher = "link-app"
+    }
+  }
+
+  dynamic "path_matcher" {
+    for_each = local.link_app_lb_configured ? [1] : []
+    content {
+      name            = "link-app"
+      default_service = var.link_app_backend_bucket_id
+    }
+  }
+
+  dynamic "host_rule" {
     for_each = local.landing_page_lb_configured ? [1] : []
     content {
       hosts        = local.landing_page_hostnames
@@ -1411,6 +1431,7 @@ resource "google_compute_target_https_proxy" "api_lb" {
     [google_compute_managed_ssl_certificate.api_lb[0].id],
     var.web_ssl_certificate_id == null ? [] : [var.web_ssl_certificate_id],
     var.console_ssl_certificate_ids,
+    var.link_app_ssl_certificate_ids,
     var.landing_page_ssl_certificate_ids,
     var.business_landing_page_ssl_certificate_ids,
     local.routing_lb_configured ? [google_compute_managed_ssl_certificate.routing_lb[0].id] : [],

@@ -198,6 +198,7 @@ describeWithDatabase("hosted Dari Link users", () => {
       accountEmail: null,
       unavailableUntil: null,
       usage: [],
+      lastUsedAt: null,
     });
     expect(plans[1]).toMatchObject({
       provider: "openai_codex",

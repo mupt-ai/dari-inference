@@ -155,8 +155,11 @@ export default function AppLayout({ session }: { session: Session }) {
  */
 export function AccountGate({
   children,
+  personal = false,
 }: {
   children: (ctx: AppContext) => ReactNode;
+  /** Always the user's own personal organization, never another one. */
+  personal?: boolean;
 }) {
   const [user, setUser] = useState<BootstrappedUser | null>(null);
   const [organizations, setOrganizations] = useState<Organization[]>([]);
@@ -287,9 +290,11 @@ export function AccountGate({
     []
   );
 
-  const currentOrg = currentOrgId
-    ? organizations.find((o) => o.id === currentOrgId) ?? null
-    : null;
+  const currentOrg = personal
+    ? organizations.find((o) => o.is_personal && o.role === "owner") ?? null
+    : currentOrgId
+      ? organizations.find((o) => o.id === currentOrgId) ?? null
+      : null;
 
   useEffect(() => {
     if (user && currentOrg) {

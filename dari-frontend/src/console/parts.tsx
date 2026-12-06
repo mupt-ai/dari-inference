@@ -12,8 +12,8 @@ import {
 
 import { HelpTooltip } from "@/components/EvalFormSections";
 import { Input } from "@/components/ui/input";
-import { SUBSCRIPTION_PROVIDERS } from "@/components/SubscriptionConnectDialog";
-import { SubscriptionLogo } from "@/components/SubscriptionLogo";
+import { SUBSCRIPTION_PROVIDERS } from "@/components/AddPlanSheet";
+import { ProviderLogo } from "@/components/ProviderLogo";
 import type { LinkConnection, LinkUsage } from "@/lib/link";
 import { cn, copyTextToClipboard, errorMessage, formatUsd } from "@/lib/utils";
 import { providerLabel } from "@/routes/routerModels";
@@ -367,7 +367,7 @@ export function PlanIcon({ plan }: { plan: Plan }) {
     (config) => config.provider === plan.kind,
   );
   return subscription ? (
-    <SubscriptionLogo provider={subscription.provider} className="size-3.5" />
+    <ProviderLogo id={subscription.provider} className="size-3.5" />
   ) : (
     <KeyRound className="size-3.5 shrink-0" aria-hidden="true" />
   );

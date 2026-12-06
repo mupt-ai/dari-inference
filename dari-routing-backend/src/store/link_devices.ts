@@ -38,6 +38,8 @@ export type ReportedPlan = {
   account_email: string | null;
   unavailable_until: string | null;
   usage: Array<{ model_family?: string; minutes: number; utilization: number; resets_at: string }>;
+  // When it last served; computers before it was reported send none.
+  last_used_at: string | null;
 };
 
 /** A granted device plan, as resolve reads it. */
@@ -238,6 +240,7 @@ export function reportedPlans(value: unknown): ReportedPlan[] {
       account_email: optionalText(item.account_email, "account_email"),
       unavailable_until: optionalTime(item.unavailable_until, "unavailable_until"),
       usage: usage(item.usage),
+      last_used_at: optionalTime(item.last_used_at, "last_used_at"),
     };
     // API keys and Cloud plans are hosted Dari's own; a computer reports neither.
     return isDevicePlanKind(plan.provider) ? [plan] : [];
@@ -263,15 +266,16 @@ export async function storeReportedPlans(sql: SQL, device: { id: string; userId:
 export async function upsertPlan(sql: SQL, device: { id: string; userId: string }, plan: ReportedPlan): Promise<string> {
   const [row] = await sql`
     INSERT INTO link_device_plans (
-      id, device_id, user_id, local_id, provider, name, label, account_email, unavailable_until, usage
+      id, device_id, user_id, local_id, provider, name, label, account_email, unavailable_until, usage, last_used_at
     ) VALUES (
       ${newId("ldp")}, ${device.id}, ${device.userId}, ${plan.id}, ${plan.provider}, ${plan.name}, ${plan.label},
-      ${plan.account_email}, ${plan.unavailable_until}, ${JSON.stringify(plan.usage)}::jsonb
+      ${plan.account_email}, ${plan.unavailable_until}, ${JSON.stringify(plan.usage)}::jsonb, ${plan.last_used_at}
     )
     ON CONFLICT (device_id, local_id) DO UPDATE SET
       user_id = excluded.user_id, provider = excluded.provider, name = excluded.name, label = excluded.label,
       account_email = excluded.account_email, unavailable_until = excluded.unavailable_until, usage = excluded.usage,
-      updated_at = now(), deleted_at = NULL
+      -- Connecting a plan reports none yet; keep what the computer last reported.
+      last_used_at = COALESCE(excluded.last_used_at, link_device_plans.last_used_at), updated_at = now(), deleted_at = NULL
     RETURNING id
   `;
   return row.id;
@@ -370,7 +374,8 @@ const DEVICE_NAME = "COALESCE(d.display_name, d.name)";
 const ONLINE = `(d.connected AND d.last_seen_at > now() - interval '${ONLINE_WINDOW_SECONDS} seconds')`;
 
 const PLAN_COLUMNS = `
-  SELECT p.id, p.provider, p.name, p.label, p.account_email, p.usage, d.id AS device_id, ${DEVICE_NAME} AS device_name,
+  SELECT p.id, p.provider, p.name, p.label, p.account_email, p.usage, p.last_used_at, d.id AS device_id,
+    ${DEVICE_NAME} AS device_name,
     ${ONLINE} AS online,
     CASE WHEN p.unavailable_until > now()
       THEN replace(to_char(p.unavailable_until AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'), '.000000Z', 'Z')
@@ -386,6 +391,7 @@ function planFrom(row: Record<string, any>): LinkSubscription {
     accountEmail: row.account_email,
     unavailableUntil: row.unavailable_until,
     usage: usageWindows(row.usage, Date.now()),
+    lastUsedAt: isoOrNull(row.last_used_at),
     device: { id: row.device_id, name: row.device_name, online: row.online },
   };
 }
@@ -414,6 +420,11 @@ function text(value: unknown, field: string): string {
 
 function optionalText(value: unknown, field: string): string | null {
   return value === undefined || value === null ? null : text(value, field);
+}
+
+/** A stored time as ISO 8601; null for none. */
+export function isoOrNull(value: Date | string | null): string | null {
+  return value === null ? null : new Date(value).toISOString();
 }
 
 function optionalTime(value: unknown, field: string): string | null {

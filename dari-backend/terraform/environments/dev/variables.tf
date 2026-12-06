@@ -176,6 +176,12 @@ variable "console_hostnames" {
   default     = ["dev-console.dari.dev"]
 }
 
+variable "link_app_hostnames" {
+  description = "Public dev hostnames served by the consumer app (Plans & Keys, Connected Apps) bucket."
+  type        = list(string)
+  default     = ["dev-link.dari.dev"]
+}
+
 variable "landing_page_hostnames" {
   description = "Public dev hostnames served by the standalone landing page bucket."
   type        = list(string)

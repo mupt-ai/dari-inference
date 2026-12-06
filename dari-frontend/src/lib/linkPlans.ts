@@ -18,6 +18,8 @@ export type LinkPlan = {
   unavailable_until: string | null;
   // Quota windows the plan last reported, shortest first; empty when unknown.
   usage: LinkPlanWindow[];
+  // When it last served a request; null when it never has.
+  last_used_at: string | null;
 };
 
 export type LinkPlanWindow = {
@@ -50,48 +52,3 @@ export function planName(plan: LinkPlan): string {
 }
 
 export type LinkDevice = NonNullable<LinkPlan["device"]>;
-
-/** One account's plan, on every computer that holds it. */
-export type AccountPlan = {
-  id: string;
-  kind: string;
-  name: string;
-  devices: LinkDevice[];
-  unavailable_until: string | null;
-  usage: LinkPlanWindow[];
-};
-
-/**
- * The plans as accounts: one account signed in on several computers is one
- * plan with one quota, so its copies merge, keeping each window's highest
- * reading and the latest hold.
- */
-export function accountPlans(plans: LinkPlan[]): AccountPlan[] {
-  const accounts = new Map<string, AccountPlan>();
-  for (const plan of plans) {
-    const key = `${plan.kind} ${plan.account_email ?? plan.id}`;
-    const account = accounts.get(key) ?? {
-      id: plan.id,
-      kind: plan.kind,
-      name: planName(plan),
-      devices: [],
-      unavailable_until: null,
-      usage: [],
-    };
-    if (plan.device) account.devices.push(plan.device);
-    if ((plan.unavailable_until ?? "") > (account.unavailable_until ?? "")) {
-      account.unavailable_until = plan.unavailable_until;
-    }
-    for (const window of plan.usage) {
-      const at = account.usage.findIndex(
-        (known) => windowLabel(known) === windowLabel(window),
-      );
-      if (at < 0) account.usage.push(window);
-      else if (window.utilization > account.usage[at].utilization) {
-        account.usage[at] = window;
-      }
-    }
-    accounts.set(key, account);
-  }
-  return [...accounts.values()];
-}

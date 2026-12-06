@@ -22,9 +22,10 @@ import { errorMessage } from "@/lib/utils";
 type Method = "email" | "phone";
 type Step = "enter" | "checkEmail" | "code";
 
-export default function Login() {
+/** `phoneFirst`: a phone number is the way in, Google and email below it. */
+export default function Login({ phoneFirst = false }: { phoneFirst?: boolean }) {
   const navigate = useNavigate();
-  const [method, setMethod] = useState<Method>("email");
+  const [method, setMethod] = useState<Method>(phoneFirst ? "phone" : "email");
   const [step, setStep] = useState<Step>("enter");
   const [value, setValue] = useState("");
   const [code, setCode] = useState("");
@@ -137,6 +138,25 @@ export default function Login() {
       ? "Connect your AI subscriptions with Dari Link."
       : null;
 
+  const google = (
+    <Button
+      variant="outline"
+      className="h-10 w-full gap-2"
+      onClick={handleGoogleSignIn}
+      disabled={busy !== null}
+    >
+      <GoogleMark />
+      {busy === "google" ? "Redirecting…" : "Continue With Google"}
+    </Button>
+  );
+  const divider = (
+    <div className="flex items-center gap-3 py-2 text-xs text-muted-foreground">
+      <div className="h-px flex-1 bg-border" />
+      or
+      <div className="h-px flex-1 bg-border" />
+    </div>
+  );
+
   return (
     <div className="flex min-h-screen items-center justify-center bg-background px-6 py-12">
       <div className="w-full max-w-[360px]">
@@ -152,22 +172,8 @@ export default function Login() {
             ) : null}
 
             <div className="mt-8 space-y-3">
-              <Button
-                variant="outline"
-                className="h-10 w-full gap-2"
-                onClick={handleGoogleSignIn}
-                disabled={busy !== null}
-              >
-                <GoogleMark />
-                {busy === "google" ? "Redirecting…" : "Continue With Google"}
-              </Button>
-
-              <div className="flex items-center gap-3 py-2 text-xs text-muted-foreground">
-                <div className="h-px flex-1 bg-border" />
-                or
-                <div className="h-px flex-1 bg-border" />
-              </div>
-
+              {phoneFirst ? null : google}
+              {phoneFirst ? null : divider}
               <form onSubmit={submit} className="space-y-3">
                 {method === "email" ? (
                   <Input
@@ -195,6 +201,9 @@ export default function Login() {
                   {busy === "form" ? "Sending…" : "Continue"}
                 </Button>
               </form>
+
+              {phoneFirst ? divider : null}
+              {phoneFirst ? google : null}
 
               {/* The CLI's login finishes with a PKCE code, which a texted code never yields. */}
               {cliLogin ? null : (

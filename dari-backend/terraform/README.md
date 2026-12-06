@@ -265,6 +265,17 @@ PR Terraform plans set `TF_VAR_manage_runtime_secret_versions=false`, so they do
   works there.
 - Its origin is added to the API's CORS allowlist from `console_hostnames`.
 
+## Consumer app
+
+- `link.dari.dev` (prod) and `dev-link.dari.dev` (dev) serve Dari for the people using it (their plans
+  and keys and connected apps, no organizations) from the `link-app` bucket, on the shared load balancer. The deployment workflow builds it from
+  `dari-frontend` (`bun run build:link`) and syncs it beside the app.
+- Each hostname needs a DNS record pointing to the shared load balancer IP
+  (`web_frontend_load_balancer_ip_address`) before its Google-managed certificate can become
+  active, and its `/auth/callback` URL in the Supabase project's redirect allowlist before sign-in
+  works there.
+- Its origin is added to the API's CORS allowlist from `link_app_hostnames`.
+
 ## Database migrations
 
 - Alembic migrations live in `libs/db/alembic`.

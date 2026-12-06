@@ -15,5 +15,5 @@
     "noUnusedLocals": true,
     "noUnusedParameters": true
   },
-  "include": ["vite.config.ts", "vite.console.config.ts"]
+  "include": ["vite.config.ts", "vite.console.config.ts", "vite.link.config.ts"]
 }

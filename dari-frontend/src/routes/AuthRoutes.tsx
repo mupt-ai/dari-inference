@@ -14,8 +14,11 @@ import Login from "@/routes/Login";
  */
 export function AuthRoutes({
   children,
+  phoneFirst = false,
 }: {
   children: (session: Session) => ReactNode;
+  /** Sign-in leads with a phone number, as for people using Dari. */
+  phoneFirst?: boolean;
 }) {
   const location = useLocation();
   const auth = useAuthState();
@@ -40,7 +43,7 @@ export function AuthRoutes({
 
   if (auth.status === "error") {
     if (location.pathname === "/login") {
-      return <Login />;
+      return <Login phoneFirst={phoneFirst} />;
     }
     if (location.pathname === "/auth/callback") {
       return <AuthCallback />;
@@ -71,7 +74,7 @@ export function AuthRoutes({
   return (
     <Routes>
       <Route path="/auth/callback" element={<AuthCallback />} />
-      <Route path="/login" element={<Login />} />
+      <Route path="/login" element={<Login phoneFirst={phoneFirst} />} />
       {/* Dari Link's sign-out works whether or not anyone is signed in. */}
       <Route path="/link/sign-out" element={<LinkSignOut />} />
       {auth.status === "signed_out" ? (

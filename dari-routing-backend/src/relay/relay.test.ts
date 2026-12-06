@@ -186,6 +186,7 @@ describeWithDatabase("Dari Link devices over the relay", () => {
           id: "local-1", provider: "openai_codex", name: "CHATGPT", label: "Work", account_email: "ada@example.test",
           unavailable_until: null,
           usage: [{ minutes: 300, utilization: 0.25, resets_at: new Date(Date.now() + 3_600_000).toISOString() }],
+          last_used_at: "2026-12-05T18:42:00.000Z",
         },
         // A computer's API keys are not its to offer.
         { id: "local-2", provider: "api_key", name: "OPENAI_API_KEY", label: null, account_email: null, unavailable_until: null, usage: [] },
@@ -199,6 +200,7 @@ describeWithDatabase("Dari Link devices over the relay", () => {
       accountEmail: "ada@example.test",
       unavailableUntil: null,
       usage: [{ minutes: 300, utilization: 0.25 }],
+      lastUsedAt: "2026-12-05T18:42:00.000Z",
       device: { id: gatewayId, name: "Ada's MacBook", online: true },
     });
     expect(plan!.id).toStartWith("ldp_");

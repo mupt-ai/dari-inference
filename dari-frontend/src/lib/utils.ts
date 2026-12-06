@@ -24,6 +24,22 @@ export function formatDateTime(iso: string): string {
   });
 }
 
+const relative = new Intl.RelativeTimeFormat("en-US", { numeric: "auto" });
+
+/** "3 hours ago", "yesterday", "Just now": how long since `iso`. */
+export function formatSince(iso: string): string {
+  const seconds = (Date.parse(iso) - Date.now()) / 1000;
+  const units: [Intl.RelativeTimeFormatUnit, number][] = [
+    ["day", 86400],
+    ["hour", 3600],
+    ["minute", 60],
+  ];
+  for (const [unit, size] of units) {
+    if (Math.abs(seconds) >= size) return relative.format(Math.round(seconds / size), unit);
+  }
+  return "Just now";
+}
+
 export function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
