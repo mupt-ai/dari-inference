@@ -124,7 +124,7 @@ from the public catalog in a frozen resolve:
 
 ```bash
 bun run export-evals -- --resolve resolve.json --out grpo/evals/coding.json \
-  --ids evl_public_vals_swe_bench_verified,evl_public_aa_terminalbench_hard
+  --ids evl_public_vals_swe_bench_verified,evl_public_aa_terminalbench_4_1
 ```
 
 ### Agent and leases

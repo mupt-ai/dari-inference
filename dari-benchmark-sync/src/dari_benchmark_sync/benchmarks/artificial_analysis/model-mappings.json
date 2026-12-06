@@ -149,6 +149,27 @@
       "high": "grok-4-7-high",
       "xhigh": "grok-4-7"
     },
+    "google/gemini-4-neon": {
+      "low": "gemini-4-neon-low",
+      "medium": "gemini-4-neon-medium",
+      "high": "gemini-4-neon-high",
+      "xhigh": "gemini-4-neon"
+    },
+    "google/gemini-4-hydrogen": {
+      "low": "gemini-4-hydrogen-low",
+      "medium": "gemini-4-hydrogen-medium",
+      "high": "gemini-4-hydrogen-high",
+      "xhigh": "gemini-4-hydrogen"
+    },
+    "google/gemini-4-carbon": {
+      "low": "gemini-4-carbon-low",
+      "medium": "gemini-4-carbon-medium",
+      "high": "gemini-4-carbon"
+    },
+    "google/gemini-4-argon": {
+      "medium": "gemini-4-argon-medium",
+      "high": "gemini-4-argon"
+    },
     "anthropic/claude-opus-5-5": {
       "low": "claude-opus-5-5-low",
       "medium": "claude-opus-5-5-medium",

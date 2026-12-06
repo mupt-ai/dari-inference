@@ -512,6 +512,33 @@ async def test_eval_service_lists_global_scorecards_for_orgs() -> None:
                     created_at=NOW,
                 )
             )
+            # A public scorecard with only deprecated models stays out of the list.
+            session.add(
+                Eval(
+                    id="evl_public_retired_models",
+                    organization_id=None,
+                    name="Retired Models",
+                    description=None,
+                    min_score=0,
+                    max_score=100,
+                    created_by_user_id=None,
+                    created_at=NOW,
+                    updated_at=NOW,
+                    deleted_at=None,
+                )
+            )
+            session.add(
+                EvalScore(
+                    id="evr_global_retired",
+                    eval_id="evl_public_retired_models",
+                    row_index=0,
+                    model_id="openai/gpt-6-sol",
+                    score=90.0,
+                    notes=None,
+                    metadata_json=_public_score_metadata(),
+                    created_at=NOW,
+                )
+            )
             await session.commit()
             listed = await eval_service.list_evals(
                 session,

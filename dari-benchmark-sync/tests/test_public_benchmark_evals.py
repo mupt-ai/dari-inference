@@ -18,18 +18,14 @@ from sqlalchemy.ext.asyncio import (
 from sqlalchemy.pool import StaticPool
 
 from dari_benchmark_sync import (
-    AA_APEX_AGENTS_EVAL_ID,
     AA_CRITPT_EVAL_ID,
     AA_GDPVAL_EVAL_ID,
     AA_HLE_EVAL_ID,
-    AA_IFBENCH_EVAL_ID,
     AA_INTELLIGENCE_INDEX_EVAL_ID,
     AA_ITBENCH_EVAL_ID,
     AA_LONG_CONTEXT_REASONING_EVAL_ID,
     AA_OMNISCIENCE_EVAL_ID,
     AA_SCICODE_EVAL_ID,
-    AA_TAU2_TELECOM_EVAL_ID,
-    AA_TERMINALBENCH_HARD_EVAL_ID,
     DESIGNARENA_3D_DESIGN_EVAL_ID,
     DESIGNARENA_ASCII_EVAL_ID,
     DESIGNARENA_CODE_OVERALL_EVAL_ID,
@@ -489,69 +485,53 @@ AA_SOURCE_TEXT = _aa_source_text(
             alias="gpt-5-5-pro",
             name="GPT-5.5 Pro (xhigh)",
             fields={
-                "apexAgents": 0.22,
                 "critpt": 0.305714285714286,
                 "hle": 0.48,
-                "ifbench": 0.72,
                 "intelligenceIndex": None,
                 "lcr": 0.66,
                 "gdpval": 1810.5,
                 "omniscience": 30.5,
                 "scicode": 0.5,
-                "tau2": 0.42,
-                "terminalbenchHard": 0.51,
             },
         ),
         _aa_model(
             alias="gpt-5-6-sol",
             name="GPT-5.6 Sol (max)",
             fields={
-                "apexAgents": 0.21,
                 "critpt": 0.271428571428571,
                 "intelligenceIndexEvaluations": [
                     {"slug": "critpt", "costPerTask": 0.0456},
                     {"slug": "scicode", "costPerTask": None},
                 ],
                 "hle": 0.45,
-                "ifbench": 0.7,
                 "intelligenceIndex": 61.25,
                 "lcr": 0.64,
                 "gdpval": 1769.29,
                 "omniscience": 20.0666666666667,
                 "scicode": 0.49,
-                "tau2": 0.41,
-                "terminalbenchHard": 0.5,
             },
         ),
         _aa_model(
             alias="gpt-4-1-mini",
             name="GPT-4.1 mini",
             fields={
-                "apexAgents": 0.1,
                 "critpt": 0,
                 "hle": 0.15,
-                "ifbench": 0.3,
                 "intelligenceIndex": 35.0,
                 "lcr": 0.25,
                 "gdpval": 618.922,
                 "omniscience": -50.1333333333333,
                 "scicode": 0.2,
-                "tau2": 0.3,
-                "terminalbenchHard": 0.18,
             },
         ),
         _aa_model(
             alias="o4-mini-high",
             name="o4-mini (high)",
             fields={
-                "apexAgents": 0.11,
                 "critpt": None,
                 "hle": 0.2,
-                "ifbench": 0.4,
                 "lcr": 0.33,
                 "scicode": 0.24,
-                "tau2": 0.31,
-                "terminalbenchHard": 0.22,
             },
         ),
         _aa_model(alias="o4-mini", name="o4-mini", fields={"critpt": 0.01, "lcr": 0.2}),
@@ -683,25 +663,18 @@ VALS_EVAL_IDS = (
     VALS_VIBE_CODE_BENCH_EVAL_ID,
 )
 AA_EVAL_IDS = (
-    AA_APEX_AGENTS_EVAL_ID,
     AA_CRITPT_EVAL_ID,
     AA_GDPVAL_EVAL_ID,
     AA_HLE_EVAL_ID,
-    AA_IFBENCH_EVAL_ID,
     AA_INTELLIGENCE_INDEX_EVAL_ID,
     AA_ITBENCH_EVAL_ID,
     AA_LONG_CONTEXT_REASONING_EVAL_ID,
     AA_OMNISCIENCE_EVAL_ID,
     AA_SCICODE_EVAL_ID,
-    AA_TAU2_TELECOM_EVAL_ID,
-    AA_TERMINALBENCH_HARD_EVAL_ID,
 )
 # Artificial Analysis evals whose scores are not on the model pages.
 AA_EVAL_PAGE_EVAL_IDS = (
-    AA_APEX_AGENTS_EVAL_ID,
     AA_ITBENCH_EVAL_ID,
-    AA_TAU2_TELECOM_EVAL_ID,
-    AA_TERMINALBENCH_HARD_EVAL_ID,
     "evl_public_aa_enterprise_ops_gym",
 )
 VALS_BENCHMARK_VIEW_URL = "https://www.vals.ai/_astro/benchmark_view_test.json"
@@ -1584,18 +1557,14 @@ def test_vals_ai_extracts_exact_glm_5_3_scores(
 @pytest.mark.parametrize(
     ("eval_id", "fields", "expected_score"),
     (
-        (AA_APEX_AGENTS_EVAL_ID, {"apexAgents": 0.25}, 25.0),
         (AA_CRITPT_EVAL_ID, {"critpt": 0.25}, 25.0),
         (AA_GDPVAL_EVAL_ID, {"gdpval": 1758.29}, 1758.29),
         (AA_HLE_EVAL_ID, {"hle": 0.25}, 25.0),
-        (AA_IFBENCH_EVAL_ID, {"ifbench": 0.25}, 25.0),
         (AA_INTELLIGENCE_INDEX_EVAL_ID, {"intelligenceIndex": 57.5}, 57.5),
         (AA_ITBENCH_EVAL_ID, {"itbenchSre": 0.25}, 25.0),
         (AA_LONG_CONTEXT_REASONING_EVAL_ID, {"lcr": 0.25}, 25.0),
         (AA_OMNISCIENCE_EVAL_ID, {"omniscience": -12.5}, -12.5),
         (AA_SCICODE_EVAL_ID, {"scicode": 0.25}, 25.0),
-        (AA_TAU2_TELECOM_EVAL_ID, {"tau2": 0.25}, 25.0),
-        (AA_TERMINALBENCH_HARD_EVAL_ID, {"terminalbenchHard": 0.25}, 25.0),
         ("evl_public_aa_analyst_agent", {"analystAgent": 0.25}, 25.0),
         (
             "evl_public_aa_briefcase",
@@ -1616,6 +1585,7 @@ def test_vals_ai_extracts_exact_glm_5_3_scores(
         ("evl_public_aa_tau3_banking", {"tauBanking": 0.25}, 25.0),
         ("evl_public_aa_terminalbench_2_1", {"terminalBench21": 0.25}, 25.0),
         ("evl_public_aa_terminalbench_4_0", {"terminalBench40": 0.25}, 25.0),
+        ("evl_public_aa_terminalbench_4_1", {"terminalBench41": 0.25}, 25.0),
     ),
 )
 def test_artificial_analysis_evals_read_reviewed_score_fields(

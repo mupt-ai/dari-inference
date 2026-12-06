@@ -13,19 +13,15 @@ from dari_benchmark_sync.types import (
 
 from .artificial_analysis.extractor import (
     ArtificialAnalysisBenchmarkSpec,
-    extract_apex_agents_results,
     extract_artificial_analysis_results,
     extract_critpt_results,
     extract_gdpval_results,
     extract_hle_results,
-    extract_ifbench_results,
     extract_intelligence_index_results,
     extract_itbench_results,
     extract_long_context_reasoning_results,
     extract_omniscience_results,
     extract_scicode_results,
-    extract_tau2_telecom_results,
-    extract_terminalbench_hard_results,
     load_model_pages,
 )
 from .descriptions import PUBLIC_BENCHMARK_DESCRIPTIONS, SELFBENCH_REPOSITORIES
@@ -85,16 +81,12 @@ def _designarena_fetch_request(
     )
 
 
-AA_APEX_AGENTS_EVAL_ID = "evl_public_aa_apex_agents"
-AA_APEX_AGENTS_SOURCE_URL = "https://artificialanalysis.ai/evaluations/apex-agents-aa"
 AA_CRITPT_EVAL_ID = "evl_public_aa_critpt"
 AA_CRITPT_SOURCE_URL = "https://artificialanalysis.ai/evaluations/critpt"
 AA_GDPVAL_EVAL_ID = "evl_public_aa_gdpval"
 AA_GDPVAL_SOURCE_URL = "https://artificialanalysis.ai/evaluations/gdpval-aa"
 AA_HLE_EVAL_ID = "evl_public_aa_hle"
 AA_HLE_SOURCE_URL = "https://artificialanalysis.ai/evaluations/humanitys-last-exam"
-AA_IFBENCH_EVAL_ID = "evl_public_aa_ifbench"
-AA_IFBENCH_SOURCE_URL = "https://artificialanalysis.ai/evaluations/ifbench"
 AA_INTELLIGENCE_INDEX_EVAL_ID = "evl_public_aa_intelligence_index"
 AA_INTELLIGENCE_INDEX_SOURCE_URL = (
     "https://artificialanalysis.ai/evaluations/artificial-analysis-intelligence-index"
@@ -107,12 +99,6 @@ AA_OMNISCIENCE_EVAL_ID = "evl_public_aa_omniscience"
 AA_OMNISCIENCE_SOURCE_URL = "https://artificialanalysis.ai/evaluations/omniscience"
 AA_SCICODE_EVAL_ID = "evl_public_aa_scicode"
 AA_SCICODE_SOURCE_URL = "https://artificialanalysis.ai/evaluations/scicode"
-AA_TAU2_TELECOM_EVAL_ID = "evl_public_aa_tau2_telecom"
-AA_TAU2_TELECOM_SOURCE_URL = "https://artificialanalysis.ai/evaluations/tau2-bench"
-AA_TERMINALBENCH_HARD_EVAL_ID = "evl_public_aa_terminalbench_hard"
-AA_TERMINALBENCH_HARD_SOURCE_URL = (
-    "https://artificialanalysis.ai/evaluations/terminalbench-hard"
-)
 SWE_ATLAS_REFACTORING_EVAL_ID = "evl_public_swe_atlas_refactoring"
 SWE_ATLAS_REFACTORING_SOURCE_URL = (
     "https://labs.scale.com/leaderboard/sweatlas-refactoring"
@@ -153,21 +139,6 @@ VALS_FINANCE_AGENT_V2_EVAL_ID = "evl_public_vals_finance_agent_v2"
 VALS_FINANCE_AGENT_V2_SOURCE_URL = "https://www.vals.ai/benchmarks/fabv2"
 
 PUBLIC_BENCHMARK_EVALS: dict[str, PublicBenchmarkEvalConfig] = {
-    AA_APEX_AGENTS_EVAL_ID: PublicBenchmarkEvalConfig(
-        id=AA_APEX_AGENTS_EVAL_ID,
-        name="APEX-Agents-AA",
-        description=PUBLIC_BENCHMARK_DESCRIPTIONS[AA_APEX_AGENTS_EVAL_ID],
-        min_score=0,
-        max_score=100,
-        source_id="artificial_analysis",
-        source_name="Artificial Analysis",
-        source_url=AA_APEX_AGENTS_SOURCE_URL,
-        harness="Artificial Analysis APEX-Agents-AA leaderboard",
-        extractor=extract_apex_agents_results,
-        max_response_bytes=ARTIFICIAL_ANALYSIS_MAX_RESPONSE_BYTES,
-        timeout_seconds=ARTIFICIAL_ANALYSIS_TIMEOUT_SECONDS,
-        enabled=True,
-    ),
     AA_CRITPT_EVAL_ID: PublicBenchmarkEvalConfig(
         id=AA_CRITPT_EVAL_ID,
         name="CritPt",
@@ -214,24 +185,6 @@ PUBLIC_BENCHMARK_EVALS: dict[str, PublicBenchmarkEvalConfig] = {
         max_response_bytes=ARTIFICIAL_ANALYSIS_MAX_RESPONSE_BYTES,
         timeout_seconds=ARTIFICIAL_ANALYSIS_TIMEOUT_SECONDS,
         load_source=load_model_pages,
-        enabled=True,
-    ),
-    AA_IFBENCH_EVAL_ID: PublicBenchmarkEvalConfig(
-        id=AA_IFBENCH_EVAL_ID,
-        name="IFBench",
-        description=PUBLIC_BENCHMARK_DESCRIPTIONS[AA_IFBENCH_EVAL_ID],
-        min_score=0,
-        max_score=100,
-        source_id="artificial_analysis",
-        source_name="Artificial Analysis",
-        source_url=AA_IFBENCH_SOURCE_URL,
-        harness="Artificial Analysis IFBench leaderboard",
-        extractor=extract_ifbench_results,
-        max_response_bytes=ARTIFICIAL_ANALYSIS_MAX_RESPONSE_BYTES,
-        timeout_seconds=ARTIFICIAL_ANALYSIS_TIMEOUT_SECONDS,
-        load_source=load_model_pages,
-        # The page currently lists none of our mapped models for IFBench.
-        allow_empty_scores=True,
         enabled=True,
     ),
     AA_INTELLIGENCE_INDEX_EVAL_ID: PublicBenchmarkEvalConfig(
@@ -311,36 +264,6 @@ PUBLIC_BENCHMARK_EVALS: dict[str, PublicBenchmarkEvalConfig] = {
         max_response_bytes=ARTIFICIAL_ANALYSIS_MAX_RESPONSE_BYTES,
         timeout_seconds=ARTIFICIAL_ANALYSIS_TIMEOUT_SECONDS,
         load_source=load_model_pages,
-        enabled=True,
-    ),
-    AA_TAU2_TELECOM_EVAL_ID: PublicBenchmarkEvalConfig(
-        id=AA_TAU2_TELECOM_EVAL_ID,
-        name="tau2-Bench Telecom",
-        description=PUBLIC_BENCHMARK_DESCRIPTIONS[AA_TAU2_TELECOM_EVAL_ID],
-        min_score=0,
-        max_score=100,
-        source_id="artificial_analysis",
-        source_name="Artificial Analysis",
-        source_url=AA_TAU2_TELECOM_SOURCE_URL,
-        harness="Artificial Analysis tau2-Bench Telecom leaderboard",
-        extractor=extract_tau2_telecom_results,
-        max_response_bytes=ARTIFICIAL_ANALYSIS_MAX_RESPONSE_BYTES,
-        timeout_seconds=ARTIFICIAL_ANALYSIS_TIMEOUT_SECONDS,
-        enabled=True,
-    ),
-    AA_TERMINALBENCH_HARD_EVAL_ID: PublicBenchmarkEvalConfig(
-        id=AA_TERMINALBENCH_HARD_EVAL_ID,
-        name="Terminal-Bench Hard",
-        description=PUBLIC_BENCHMARK_DESCRIPTIONS[AA_TERMINALBENCH_HARD_EVAL_ID],
-        min_score=0,
-        max_score=100,
-        source_id="artificial_analysis",
-        source_name="Artificial Analysis",
-        source_url=AA_TERMINALBENCH_HARD_SOURCE_URL,
-        harness="Artificial Analysis Terminal-Bench Hard leaderboard",
-        extractor=extract_terminalbench_hard_results,
-        max_response_bytes=ARTIFICIAL_ANALYSIS_MAX_RESPONSE_BYTES,
-        timeout_seconds=ARTIFICIAL_ANALYSIS_TIMEOUT_SECONDS,
         enabled=True,
     ),
     HIL_EVAL_ID: PublicBenchmarkEvalConfig(
@@ -829,6 +752,13 @@ for eval_id, name, slug, score_field, maximum in (
         "Terminal-Bench 4.0",
         "terminalbench-4-0",
         "terminalBench40",
+        100,
+    ),
+    (
+        "evl_public_aa_terminalbench_4_1",
+        "Terminal-Bench 4.1",
+        "terminalbench-4-1",
+        "terminalBench41",
         100,
     ),
 ):

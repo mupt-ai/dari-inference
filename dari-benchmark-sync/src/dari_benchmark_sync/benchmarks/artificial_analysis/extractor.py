@@ -51,22 +51,16 @@ LONG_CONTEXT_REASONING_SPEC = ArtificialAnalysisBenchmarkSpec(
 SCICODE_SPEC = ArtificialAnalysisBenchmarkSpec(
     field="scicode", multiplier=100, cost_eval_slug="scicode"
 )
-TERMINALBENCH_HARD_SPEC = ArtificialAnalysisBenchmarkSpec(
-    field="terminalbenchHard", multiplier=100
-)
 HLE_SPEC = ArtificialAnalysisBenchmarkSpec(
     field="hle", multiplier=100, cost_eval_slug="humanitys-last-exam"
 )
-IFBENCH_SPEC = ArtificialAnalysisBenchmarkSpec(field="ifbench", multiplier=100)
 GDPVAL_SPEC = ArtificialAnalysisBenchmarkSpec(
     field="gdpval", multiplier=1, cost_eval_slug="gdpval-aa"
 )
 OMNISCIENCE_SPEC = ArtificialAnalysisBenchmarkSpec(
     field="omniscience", multiplier=1, cost_eval_slug="omniscience"
 )
-TAU2_TELECOM_SPEC = ArtificialAnalysisBenchmarkSpec(field="tau2", multiplier=100)
 ITBENCH_SPEC = ArtificialAnalysisBenchmarkSpec(field="itbenchSre", multiplier=100)
-APEX_AGENTS_SPEC = ArtificialAnalysisBenchmarkSpec(field="apexAgents", multiplier=100)
 
 
 def extract_critpt_results(
@@ -97,24 +91,10 @@ def extract_scicode_results(
     return extract_artificial_analysis_results(source_text, SCICODE_SPEC, model_aliases)
 
 
-def extract_terminalbench_hard_results(
-    source_text: str, model_aliases: AliasMapping
-) -> PublicBenchmarkExtraction:
-    return extract_artificial_analysis_results(
-        source_text, TERMINALBENCH_HARD_SPEC, model_aliases
-    )
-
-
 def extract_hle_results(
     source_text: str, model_aliases: AliasMapping
 ) -> PublicBenchmarkExtraction:
     return extract_artificial_analysis_results(source_text, HLE_SPEC, model_aliases)
-
-
-def extract_ifbench_results(
-    source_text: str, model_aliases: AliasMapping
-) -> PublicBenchmarkExtraction:
-    return extract_artificial_analysis_results(source_text, IFBENCH_SPEC, model_aliases)
 
 
 def extract_gdpval_results(
@@ -131,26 +111,10 @@ def extract_omniscience_results(
     )
 
 
-def extract_tau2_telecom_results(
-    source_text: str, model_aliases: AliasMapping
-) -> PublicBenchmarkExtraction:
-    return extract_artificial_analysis_results(
-        source_text, TAU2_TELECOM_SPEC, model_aliases
-    )
-
-
 def extract_itbench_results(
     source_text: str, model_aliases: AliasMapping
 ) -> PublicBenchmarkExtraction:
     return extract_artificial_analysis_results(source_text, ITBENCH_SPEC, model_aliases)
-
-
-def extract_apex_agents_results(
-    source_text: str, model_aliases: AliasMapping
-) -> PublicBenchmarkExtraction:
-    return extract_artificial_analysis_results(
-        source_text, APEX_AGENTS_SPEC, model_aliases
-    )
 
 
 async def load_model_pages(

@@ -165,10 +165,12 @@ class EvalService:
             )
             for record in records
         ]
+        # A public scorecard that scores only deprecated models is an empty card.
         return [
             summary
             for summary in summaries
-            if _eval_matches_model_filters(summary.models, model_filters)
+            if (summary.organization_id is not None or summary.models)
+            and _eval_matches_model_filters(summary.models, model_filters)
         ]
 
     async def get_eval(

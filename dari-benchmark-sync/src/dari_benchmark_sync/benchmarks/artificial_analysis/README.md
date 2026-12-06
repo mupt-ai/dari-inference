@@ -24,28 +24,32 @@ its dateless `gpt-6-2-astra` row, titled `GPT-6.2 Astra (Max)`. GPT-6.2 Sol has
 only the dateless `gpt-6-2-sol` row, titled `GPT-6.2 Sol (Max)`, so only max is
 mapped until Artificial Analysis publishes its other efforts.
 
+Artificial Analysis stopped publishing IFBench, tau2-Bench Telecom,
+Terminal-Bench Hard, and APEX-Agents-AA for current models (December 5, 2026:
+no mapped current model has any of those fields), so those four evals were
+removed and the sync soft-deletes them. Terminal-Bench 4.1 (the same 66 tasks as
+4.0, scored with updated verifiers) is a separate eval.
+
+The December 5, 2026 review mapped Gemini 4 Neon, Hydrogen, Carbon, and Argon
+at the efforts AA publishes (`gemini-4-<size>-<effort>`; the bare slug is the
+highest published effort).
+
 Current public benchmark IDs:
 
-- `evl_public_aa_apex_agents`
 - `evl_public_aa_critpt`
 - `evl_public_aa_gdpval`
 - `evl_public_aa_hle`
-- `evl_public_aa_ifbench`
 - `evl_public_aa_intelligence_index`
 - `evl_public_aa_itbench`
 - `evl_public_aa_long_context_reasoning`
 - `evl_public_aa_omniscience`
 - `evl_public_aa_scicode`
-- `evl_public_aa_tau2_telecom`
-- `evl_public_aa_terminalbench_hard`
 
 Sources:
 
-- APEX-Agents-AA: `https://artificialanalysis.ai/evaluations/apex-agents-aa`
 - CritPt: `https://artificialanalysis.ai/evaluations/critpt`
 - GDPval-AA: `https://artificialanalysis.ai/evaluations/gdpval-aa`
 - Humanity's Last Exam: `https://artificialanalysis.ai/evaluations/humanitys-last-exam`
-- IFBench: `https://artificialanalysis.ai/evaluations/ifbench`
 - Artificial Analysis Intelligence Index:
   `https://artificialanalysis.ai/evaluations/artificial-analysis-intelligence-index`
 - ITBench-AA: `https://artificialanalysis.ai/evaluations/itbench-aa`
@@ -53,9 +57,6 @@ Sources:
   `https://artificialanalysis.ai/evaluations/artificial-analysis-long-context-reasoning`
 - AA-Omniscience: `https://artificialanalysis.ai/evaluations/omniscience`
 - SciCode: `https://artificialanalysis.ai/evaluations/scicode`
-- tau2-Bench Telecom: `https://artificialanalysis.ai/evaluations/tau2-bench`
-- Terminal-Bench Hard:
-  `https://artificialanalysis.ai/evaluations/terminalbench-hard`
 
 Extraction:
 
@@ -75,12 +76,12 @@ Extraction:
    `model-mappings.json`.
 4. Read each eval's reviewed score field. Every field was checked against the
    leaderboard's own headline score on September 28, 2026:
-   `apexAgents`, `critpt`, `gdpval`, `hle`, `ifbench`, `intelligenceIndex`,
-   `itBenchSre`, `lcr`, `omniscience`, `scicode`, `tau2`, `terminalbenchHard`,
+   `critpt`, `gdpval`, `hle`, `intelligenceIndex`, `itBenchSre`, `lcr`,
+   `omniscience`, `scicode`,
    `analystAgent` (pass^5), `briefcaseBreakdown.overall.elo`,
    `automationBenchPartialScore`, `enterpriseOpsGym`, `gdpPdfAllPass`, `gpqa`,
-   `harveyLab`, `mlcrOverall`, `mmmuPro`, `tauBanking`, `terminalBench21`, and
-   `terminalBench40`.
+   `harveyLab`, `mlcrOverall`, `mmmuPro`, `tauBanking`, `terminalBench21`,
+   `terminalBench40`, and `terminalBench41`.
 5. Skip models with no explicit alias or no numeric score field, and skip
    Intelligence Index values Artificial Analysis marks
    `intelligenceIndexIsEstimated`: those are imputed, not measured.
@@ -93,9 +94,8 @@ Extraction:
 
 Score semantics:
 
-- CritPt, AA Long Context Reasoning, SciCode, Terminal-Bench Hard, Humanity's
-  Last Exam, IFBench, tau2-Bench Telecom, ITBench-AA, and APEX-Agents-AA are
-  stored as 0-100 percentages, higher is better.
+- CritPt, AA Long Context Reasoning, SciCode, Humanity's Last Exam, and
+  ITBench-AA are stored as 0-100 percentages, higher is better.
 - Artificial Analysis Intelligence Index is stored as the published index score,
   higher is better.
 - GDPval-AA is stored as the published Elo-style midpoint score, higher is

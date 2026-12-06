@@ -109,3 +109,20 @@ from these additions. No Astra entry was found in the inspected Scale entries.
 SWE Atlas - Codebase QnA (`sweatlas-qna` returns 404) and Humanity's Last Exam
 Text Only (the page no longer publishes leaderboard entries) were removed. The
 sync soft-deletes their evals.
+
+## December 5, 2026 Current-Model Mappings
+
+Scale had published rows for the current catalog that no alias claimed, so
+HiL-Bench, MCP Atlas, DrugDiscoveryBench, PRBench Finance, and PRBench Legal
+showed no scores. Mapped now, each by its exact setting-bearing label:
+Claude Opus/Sonnet/Haiku 5.5, Fable 5.2, GPT-6 Luna through GPT-6.2 Astra and
+Sol, Gemini 4 (all four sizes, including Neon), Muse, Grok 4.7, and Kimi K3.1
+Pro. Bare `GLM 5.3` and `GLM 5.3 Flash` follow the GLM 5.2 conventions above
+(`max` on HiL and MCP Atlas, `high` on Mini-SWE-Agent boards).
+
+Left unmapped: bare rows whose default setting is not documented (Opus 5.5,
+Grok 4.7, Muse, and DeepSeek V4.1 Flash on HiL; Opus 5.5 and Gemini 4 Argon on
+MCP Atlas; Muse Spark Open on DrugDiscoveryBench), and `xhigh` rows for models
+whose catalog levels have no `xhigh` (GLM 5.3, GLM 5.3 Flash, DeepSeek V4.1
+Flash, Kimi K3.1 Pro). SWE Atlas Refactoring and Test Writing, and EnigmaEval,
+publish no row for a current model.

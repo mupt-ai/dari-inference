@@ -310,3 +310,22 @@ def test_invalid_mapping_file_reports_source_and_path(tmp_path: Path) -> None:
         model_mappings._load_mapping_file("artificial_analysis", path)
 
     assert str(path) in str(error.value)
+
+
+def test_scale_maps_gemini_4_rows_at_their_published_settings() -> None:
+    aliases = resolve_model_mapping(
+        load_model_mapping_index(),
+        source_id="scale_ai",
+        eval_id="evl_public_scale_prbench_legal",
+    )
+
+    assert {
+        model_id: {(alias.thinking_level, alias.upstream_label) for alias in found}
+        for model_id, found in aliases.items()
+        if model_id.startswith("google/gemini-4-")
+    } == {
+        "google/gemini-4-neon": {("xhigh", "Gemini 4 Neon xhigh")},
+        "google/gemini-4-hydrogen": {("xhigh", "Gemini 4 Hydrogen xhigh")},
+        "google/gemini-4-carbon": {("high", "Gemini 4 Carbon high")},
+        "google/gemini-4-argon": {("high", "Gemini 4 Argon high")},
+    }

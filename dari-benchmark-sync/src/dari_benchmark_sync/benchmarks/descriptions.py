@@ -1,10 +1,6 @@
 """User-facing descriptions keyed by public eval identity."""
 
 PUBLIC_BENCHMARK_DESCRIPTIONS = {
-    "evl_public_aa_apex_agents": (
-        "Tests whether an agent can carry out extended professional-services assignments using files and workplace tools. "
-        "Measures planning, tool use, and producing deliverables that satisfy a task rubric. The score is task performance expressed as a percentage."
-    ),
     "evl_public_aa_critpt": (
         "Tests research-level physics reasoning with problems requiring numerical, symbolic, or computational answers. "
         "Measures whether a model can solve unfamiliar scientific problems rather than recall textbook facts. The score is the percentage solved."
@@ -16,10 +12,6 @@ PUBLIC_BENCHMARK_DESCRIPTIONS = {
     "evl_public_aa_hle": (
         "Tests expert-level questions across mathematics, science, and the humanities that are deliberately difficult for frontier models. "
         "Useful for comparing advanced academic reasoning and specialist knowledge. The score is answer accuracy in Artificial Analysis's evaluation."
-    ),
-    "evl_public_aa_ifbench": (
-        "Tests whether a model follows precisely checkable instructions about its output, including unfamiliar combinations of constraints. "
-        "Measures reliable instruction-following rather than general answer quality. The score reflects compliance with the benchmark's requirements."
     ),
     "evl_public_aa_intelligence_index": (
         "Combines Artificial Analysis evaluations of reasoning, knowledge, coding, instruction-following, and agent capabilities into one index. "
@@ -40,14 +32,6 @@ PUBLIC_BENCHMARK_DESCRIPTIONS = {
     "evl_public_aa_scicode": (
         "Asks models to write code for scientific research problems that require both programming and domain knowledge. "
         "Measures translating mathematical and scientific reasoning into working implementations. The score reflects correctness on the scientific coding tasks."
-    ),
-    "evl_public_aa_tau2_telecom": (
-        "Simulates telecom support conversations in which an agent and customer must coordinate actions to fix a service problem. "
-        "Tests dialogue, policy-following, and tool use rather than isolated answers. The score reflects successful resolution of the support tasks."
-    ),
-    "evl_public_aa_terminalbench_hard": (
-        "Tests agents on difficult command-line tasks involving software, debugging, system administration, and data processing. "
-        "Measures completing work inside an executable environment. The score is task success for the Hard benchmark, kept separate from other Terminal-Bench versions."
     ),
     "evl_public_hil": (
         "Tests whether an agent notices missing or ambiguous information and asks a useful clarifying question instead of guessing. "
@@ -200,6 +184,10 @@ PUBLIC_BENCHMARK_DESCRIPTIONS = {
     "evl_public_aa_terminalbench_4_0": (
         "Tests harder terminal tasks across software, machine learning, science, operations, security, hardware, and media. "
         "Measures sustained tool use and problem-solving in executable environments. The score is task success for v4.0, which has different tasks and allowances from v2.1."
+    ),
+    "evl_public_aa_terminalbench_4_1": (
+        "Tests harder terminal tasks across software, machine learning, science, operations, security, hardware, and media. "
+        "Measures sustained tool use and problem-solving in executable environments. The score is task success for v4.1, which reruns v4.0's 66 tasks with updated verifiers."
     ),
     "evl_public_vals_biomysterybench": (
         "Asks agents to solve real-world bioinformatics mysteries from raw biological data. "
