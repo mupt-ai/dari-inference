@@ -1,0 +1,9 @@
+# Adding a Model
+
+Each engine lives in `dari_engine/engines/<engine>/`. Start with [Inkling](../dari_engine/engines/inkling/models.json): its `models.json` declares the public model ID, official repository, pinned revision, Python adapter module, and default context window. The Python runtime discovers these manifests, and the Dari CLI keeps a copy of them for its offline setup screen. No second model list or harness-specific registration is needed.
+
+- **New architecture:** Create a Python package (including `__init__.py`) under `engines/`. Put its adapter, checkpoint loader, tokenizer, cache, runtime, and kernels there. Follow [the adapter](../dari_engine/engines/inkling/backend.py): `resolve_snapshot(model, install)` must stay offline unless explicitly pulling; `max_context(snapshot)` reads the weight limit; `load(snapshot, context_window)` creates the runtime. See [the runtime](../dari_engine/engines/inkling/runtime.py) for the shared HTTP contract. Manifests and `metal/*.metal` ship automatically; declare any other asset formats or new dependencies in `pyproject.toml`.
+- **Compatible checkpoint:** Add another model ID to the same manifest only after verifying its weight layout, tokenizer, and kernel dimensions. Point it at the same adapter if it needs no new engine code.
+- **Shared services:** Keep model-specific code out of `dari_engine/server.py`, the transport handlers, and the harness launchers. One server process serves one model and owns its prefix cache.
+
+Before publishing a new entry, explicitly pull it, disconnect from the network, run `show` and `run`, and verify that `/v1/models` advertises its name and `/v1/chat/completions` returns a real answer with that name. Check prefix reuse, output correctness, and peak memory at the default context length against a reference implementation before claiming performance.
