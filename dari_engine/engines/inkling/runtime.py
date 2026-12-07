@@ -78,7 +78,6 @@ class Runtime:
             raise SystemExit(
                 f"--context-window must be between 1 and {maximum:,} tokens"
             )
-        self.model_max_length = maximum
         self.context_window = context_window
         self.softcap = config["text_config"]["final_logit_softcapping"]
         # A request without a temperature samples as the publisher does.

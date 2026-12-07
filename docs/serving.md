@@ -8,10 +8,6 @@ User and tool messages may carry images as `image_url` parts with base64 data UR
 
 A request without `temperature` samples at the publisher's `generation_config.json` temperature (1.0); greedy decoding repeats itself on long agent turns.
 
-## Native API
-
-`POST /api/generate` takes `prompt`; `POST /api/chat` takes `messages`. Both stream newline-delimited JSON by default. `num_ctx` overrides the server default for that request; `num_predict` caps output. These endpoints support text only: registry operations, Modelfiles, structured output, images, and native tool calls are not implemented. For function tools use `/v1/chat/completions`.
-
 ## Context Window
 
 Pass `--context-window` at startup, for example `./dari-inference --context-window 100000`. The server enforces the checkpoint's maximum and reports its default `context_window` at `GET /v1/models`. A request's output budget is capped at the room its prompt leaves; only a prompt that fills the window is refused. The official-weight benchmarks on the M4 Pro cover up to 50,000 tokens; a larger setting is not a guarantee it will fit in memory.

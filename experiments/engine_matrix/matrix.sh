@@ -19,7 +19,7 @@ run() { # name
     w=${1#ours-}
     (cd $HERE/../.. && ./dari-inference --port 8081 --context-window 50000 --weights $w > $B/$T-$1.log 2>&1 &)
     wait_up http://127.0.0.1:8081/v1/models
-    $B/suite.sh ollama http://127.0.0.1:8081 inkling-2-mini $T-$1
+    $B/suite.sh openai http://127.0.0.1:8081 inkling-2-mini $T-$1
     pkill -f dari_engine.cli ;;
   mtplx-quality|mtplx-bare-speed)
     pack=${1#mtplx-}

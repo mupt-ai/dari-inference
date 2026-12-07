@@ -47,10 +47,9 @@ class ChatHandler(BaseHTTPRequestHandler):
         self.reply(200, {"object": "list", "data": [entry]})
 
     def do_POST(self):
-        native = self.path in ("/api/chat", "/api/generate", "/api/show")
-        if not native and self.path != "/v1/chat/completions":
+        if self.path not in ("/v1/chat/completions", "/v1/completions"):
             return self.send_error(404)
-        if not native and self.headers.get_content_type() != "application/json":
+        if self.headers.get_content_type() != "application/json":
             return self.send_error(415, "Expected application/json")
         if self.headers.get("Origin") or self.headers.get("Host", "").split(":")[
             0
@@ -64,47 +63,32 @@ class ChatHandler(BaseHTTPRequestHandler):
             error = self.server.load_error
             return self.reply(
                 503,
-                {"error": error if native else {"message": error, "type": "server_error"}},
+                {"error": {"message": error, "type": "server_error"}},
             )
         # One model serves every session: requests take turns, while
         # /v1/models still answers a session that is starting.
         with self.server.busy:
-            self.answer(native)
+            self.answer()
 
-    def answer(self, native):
+    def answer(self):
         name = self.server.model_name
-        backend = self.server.model.backend
         runtime = self.server.runtime
+        # /v1/completions continues text already rendered with the chat
+        # template, so every engine can be given the same tokens to compare.
+        raw = self.path == "/v1/completions"
         try:
             size = int(self.headers.get("Content-Length", 0))
             if not 0 < size <= LARGEST_REQUEST:
                 raise ValueError("Invalid request size")
             request = json.loads(self.rfile.read(size))
-            if self.path == "/api/show":
-                model = request.get("model") or request.get("name")
-                if model not in (name, name + ":latest"):
-                    return self.reply(404, {"error": f"model {model!r} not found"})
-                return self.reply(
-                    200,
-                    {
-                        "capabilities": ["completion"],
-                        "details": {
-                            "family": backend.FAMILY,
-                            "format": backend.WEIGHT_FORMAT,
-                        },
-                        "model_info": {
-                            "general.architecture": backend.FAMILY,
-                            f"{backend.FAMILY}.context_length": runtime.model_max_length,
-                        },
-                    },
-                )
-            if native:
-                from dari_engine.ollama import generate
-
-                return generate(self, request)
             if request["model"] != name:
                 raise ValueError(f"Expected model {name}")
-            messages, tools = prepare(request)
+            if raw:
+                if not isinstance(request["prompt"], str):
+                    raise TypeError("Expected prompt string")
+                tools = []
+            else:
+                messages, tools = prepare(request)
             stream_options = request.get("stream_options") or {}
             if not isinstance(stream_options, dict):
                 raise TypeError("Expected stream_options object")
@@ -112,13 +96,19 @@ class ChatHandler(BaseHTTPRequestHandler):
                 request.get("max_completion_tokens", request.get("max_tokens", 512))
             )
             temperature = float(request.get("temperature", runtime.temperature))
-            ids = runtime.prompt(messages, tools, request.get("reasoning_effort"))
+            ids = (
+                runtime.encode_raw(request["prompt"])
+                if raw
+                else runtime.prompt(messages, tools, request.get("reasoning_effort"))
+            )
             if limit < 1 or not 0 <= temperature <= 2:
                 raise ValueError(
                     "Expected positive output token budget and temperature between 0 and 2"
                 )
             # A client sizes its budget from its own token estimate, which can
             # run low; the output gets the room the prompt leaves.
+            if not ids:
+                raise ValueError("Expected a prompt with at least one token")
             room = runtime.context_window - len(ids)
             if room < 1:
                 raise ValueError(
@@ -129,15 +119,11 @@ class ChatHandler(BaseHTTPRequestHandler):
         except (TypeError, ValueError, KeyError) as error:
             return self.reply(
                 400,
-                {
-                    "error": str(error)
-                    if native
-                    else {"message": str(error), "type": "invalid_request_error"}
-                },
+                {"error": {"message": str(error), "type": "invalid_request_error"}},
             )
 
         meta = {
-            "id": "chatcmpl-" + uuid.uuid4().hex,
+            "id": ("cmpl-" if raw else "chatcmpl-") + uuid.uuid4().hex,
             "model": name,
             "created": int(time.time()),
         }
@@ -148,6 +134,10 @@ class ChatHandler(BaseHTTPRequestHandler):
             {t["function"]["name"] for t in tools},
         )
 
+        def text(delta):
+            # A raw continuation is all the text the model wrote, thinking too.
+            return delta.get("reasoning_content", "") + delta.get("content", "")
+
         def usage(count):
             return {
                 "prompt_tokens": len(ids),
@@ -157,9 +147,10 @@ class ChatHandler(BaseHTTPRequestHandler):
             }
 
         if not request.get("stream"):
-            parts, thinking, calls = [], [], []
+            parts, thinking, calls, written = [], [], [], []
             try:
                 for delta, reason, count in output:
+                    written.append(text(delta))
                     if "content" in delta:
                         parts.append(delta["content"])
                     if "reasoning_content" in delta:
@@ -179,12 +170,17 @@ class ChatHandler(BaseHTTPRequestHandler):
                 message["reasoning_content"] = "".join(thinking)
             if calls:
                 message["tool_calls"] = calls
+            choice = (
+                {"index": 0, "text": "".join(written), "finish_reason": reason}
+                if raw
+                else {"index": 0, "message": message, "finish_reason": reason}
+            )
             self.reply(
                 200,
                 dict(
                     **meta,
-                    object="chat.completion",
-                    choices=[{"index": 0, "message": message, "finish_reason": reason}],
+                    object="text_completion" if raw else "chat.completion",
+                    choices=[choice],
                     usage=usage(count),
                 ),
             )
@@ -194,15 +190,21 @@ class ChatHandler(BaseHTTPRequestHandler):
         self.end_headers()
 
         def emit(delta, finish=None):
+            choice = (
+                {"index": 0, "text": text(delta)}
+                if raw
+                else {"index": 0, "delta": delta}
+            )
             chunk = dict(
                 **meta,
-                object="chat.completion.chunk",
-                choices=[{"index": 0, "delta": delta, "finish_reason": finish}],
+                object="text_completion" if raw else "chat.completion.chunk",
+                choices=[{**choice, "finish_reason": finish}],
             )
             self.wfile.write(("data: " + json.dumps(chunk) + "\n\n").encode())
 
         try:
-            emit({"role": "assistant"})
+            if not raw:
+                emit({"role": "assistant"})
             for delta, reason, count in output:
                 if delta:
                     emit(delta)
@@ -211,7 +213,7 @@ class ChatHandler(BaseHTTPRequestHandler):
             if stream_options.get("include_usage"):
                 chunk = dict(
                     **meta,
-                    object="chat.completion.chunk",
+                    object="text_completion" if raw else "chat.completion.chunk",
                     choices=[],
                     usage=usage(count),
                 )

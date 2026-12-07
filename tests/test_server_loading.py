@@ -33,14 +33,14 @@ class Backend:
             raise RuntimeError(self.error)
         return SimpleNamespace(
             context_window=context_window,
-            model_max_length=context_window,
             temperature=1.0,
             cached_tokens=0,
             rest=lambda: None,
             prompt=self.prompt,
+            encode_raw=lambda text: [0] * len(text),
             # Writes until its budget runs out.
             events=lambda ids, limit, temperature, tools: iter(
-                [({"content": "ok"}, "length", limit)]
+                [({"reasoning_content": "hm "}, None, 1), ({"content": "ok"}, "length", limit)]
             ),
         )
 
@@ -66,12 +66,10 @@ def start(backend):
     raise AssertionError("engine never published its port")
 
 
-def chat(base, **fields):
+def chat(base, messages=({"role": "user", "content": "hi"},), **fields):
     request = urllib.request.Request(
         base + "/v1/chat/completions",
-        data=json.dumps(
-            {"model": "m", "messages": [{"role": "user", "content": "hi"}], **fields}
-        ).encode(),
+        data=json.dumps({"model": "m", "messages": messages, **fields}).encode(),
         headers={"Content-Type": "application/json"},
         method="POST",
     )
@@ -82,31 +80,35 @@ def chat(base, **fields):
         return error.code, json.load(error)
 
 
+def complete(base, prompt, **fields):
+    request = urllib.request.Request(
+        base + "/v1/completions",
+        data=json.dumps({"model": "m", "prompt": prompt, **fields}).encode(),
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=5) as response:
+            return response.status, response.read().decode()
+    except urllib.error.HTTPError as error:
+        return error.code, error.read().decode()
+
+
 def models(base):
     with urllib.request.urlopen(base + "/v1/models", timeout=2) as response:
         return json.load(response)["data"][0]
 
 
-def show(base):
-    request = urllib.request.Request(
-        base + "/api/show", data=json.dumps({"model": "m"}).encode(), method="POST"
-    )
-    try:
-        with urllib.request.urlopen(request, timeout=5) as response:
-            return response.status, json.load(response)
-    except urllib.error.HTTPError as error:
-        return error.code, json.load(error)
-
-
 class Loading(unittest.TestCase):
     def test_reports_loading_and_holds_requests_until_ready(self):
-        backend = Backend()
+        backend = Backend(prompt_tokens=10)
+        backend.answer.set()
         base = start(backend)
         entry = models(base)
         self.assertEqual((entry["status"], entry["context_window"]), ("loading", 4096))
 
         result = []
-        waiting = threading.Thread(target=lambda: result.append(show(base)))
+        waiting = threading.Thread(target=lambda: result.append(chat(base)))
         waiting.start()
         time.sleep(0.3)
         self.assertEqual(result, [], "a request during load must wait, not fail")
@@ -123,10 +125,9 @@ class Loading(unittest.TestCase):
         entry = models(base)
         self.assertEqual(entry["status"], "failed")
         self.assertIn("out of memory", entry["error"])
-        status, body = show(base)
+        status, body = chat(base)
         self.assertEqual(status, 503)
-        self.assertIn("out of memory", body["error"])
-
+        self.assertIn("out of memory", body["error"]["message"])
 
 
 class Budget(unittest.TestCase):
@@ -146,10 +147,37 @@ class Budget(unittest.TestCase):
         status, body = chat(self.serve(1000), max_tokens=500)
         self.assertEqual(body["usage"]["completion_tokens"], 500)
 
+    def test_a_raw_completion_continues_the_text_it_is_given(self):
+        base = self.serve(None)
+        status, body = complete(base, "x" * 4000, max_tokens=500)
+        body = json.loads(body)
+        self.assertEqual((status, body["object"]), (200, "text_completion"))
+        self.assertEqual(body["choices"][0]["text"], "hm ok")
+        self.assertEqual(body["usage"]["completion_tokens"], 96)
+
+    def test_a_raw_completion_streams_text_and_usage(self):
+        base = self.serve(None)
+        status, body = complete(
+            base, "hi", stream=True, stream_options={"include_usage": True}
+        )
+        chunks = [
+            json.loads(line[6:]) for line in body.splitlines()
+            if line.startswith("data: ") and line != "data: [DONE]"
+        ]
+        self.assertEqual(status, 200)
+        self.assertEqual("".join(c["choices"][0]["text"] for c in chunks if c["choices"]), "hm ok")
+        self.assertEqual(chunks[-1]["usage"]["prompt_tokens"], 2)
+
+    def test_an_empty_raw_prompt_is_refused(self):
+        status, body = complete(self.serve(None), "")
+        self.assertEqual(status, 400)
+        self.assertIn("at least one token", body)
+
     def test_a_prompt_that_fills_the_window_is_refused(self):
         status, body = chat(self.serve(4096), max_tokens=500)
         self.assertEqual(status, 400)
         self.assertIn("4096 prompt tokens do not fit", body["error"]["message"])
+
 
 
 class Sharing(unittest.TestCase):

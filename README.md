@@ -1,6 +1,6 @@
 # Dari Inference
 
-A Metal inference engine for Apple Silicon. Serves Inkling 2 Mini with the official Thinking Machines weights over an OpenAI-compatible and Ollama-style HTTP API, with speculative decoding and prefix caching.
+A Metal inference engine for Apple Silicon. Serves Inkling 2 Mini with the official Thinking Machines weights over an OpenAI-compatible HTTP API, with speculative decoding and prefix caching.
 
 The [Dari CLI](https://github.com/mupt-ai/dari) uses it for `--local` launches, but the engine needs nothing from Dari.
 
@@ -35,8 +35,8 @@ Options: `--port`, `--context-window` (default 50,000 tokens including output), 
 ## API
 
 - `POST /v1/chat/completions`: streaming or not, with function tools and image input.
+- `POST /v1/completions`: continues text you have already rendered with the chat template, so engines can be compared on identical tokens. Text only, no tools.
 - `GET /v1/models`
-- `POST /api/generate` and `POST /api/chat`: Ollama-style, text only.
 
 ## Docs
 
