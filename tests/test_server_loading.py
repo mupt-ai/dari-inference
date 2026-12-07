@@ -20,7 +20,8 @@ class Backend:
     FAMILY = "fake"
     WEIGHT_FORMAT = "fake"
 
-    def __init__(self, error=None):
+    def __init__(self, error=None, prompt_tokens=None):
+        self.prompt_tokens = prompt_tokens  # None: the prompt is refused.
         self.release = threading.Event()
         self.prompted = threading.Event()  # A chat request reached the model.
         self.answer = threading.Event()  # ...and may finish.
@@ -34,14 +35,21 @@ class Backend:
             context_window=context_window,
             model_max_length=context_window,
             temperature=1.0,
+            cached_tokens=0,
             rest=lambda: None,
             prompt=self.prompt,
+            # Writes until its budget runs out.
+            events=lambda ids, limit, temperature, tools: iter(
+                [({"content": "ok"}, "length", limit)]
+            ),
         )
 
     def prompt(self, messages, tools, effort=None):
         self.prompted.set()
         self.answer.wait()
-        raise ValueError("done")
+        if self.prompt_tokens is None:
+            raise ValueError("done")
+        return [0] * self.prompt_tokens
 
 
 def start(backend):
@@ -58,17 +66,20 @@ def start(backend):
     raise AssertionError("engine never published its port")
 
 
-def chat(base):
+def chat(base, **fields):
     request = urllib.request.Request(
         base + "/v1/chat/completions",
-        data=json.dumps({"model": "m", "messages": [{"role": "user", "content": "hi"}]}).encode(),
+        data=json.dumps(
+            {"model": "m", "messages": [{"role": "user", "content": "hi"}], **fields}
+        ).encode(),
         headers={"Content-Type": "application/json"},
         method="POST",
     )
     try:
-        urllib.request.urlopen(request, timeout=5)
+        with urllib.request.urlopen(request, timeout=5) as response:
+            return response.status, json.load(response)
     except urllib.error.HTTPError as error:
-        return error.code
+        return error.code, json.load(error)
 
 
 def models(base):
@@ -116,6 +127,29 @@ class Loading(unittest.TestCase):
         self.assertEqual(status, 503)
         self.assertIn("out of memory", body["error"])
 
+
+
+class Budget(unittest.TestCase):
+    def serve(self, prompt_tokens):
+        backend = Backend(prompt_tokens=prompt_tokens)
+        backend.release.set()
+        backend.answer.set()
+        return start(backend)
+
+    def test_output_gets_the_room_the_prompt_leaves(self):
+        # A client that undercounts its prompt asks for more than fits.
+        status, body = chat(self.serve(4000), max_tokens=500)
+        self.assertEqual(status, 200)
+        self.assertEqual(body["usage"]["completion_tokens"], 96)
+
+    def test_a_budget_that_fits_is_kept(self):
+        status, body = chat(self.serve(1000), max_tokens=500)
+        self.assertEqual(body["usage"]["completion_tokens"], 500)
+
+    def test_a_prompt_that_fills_the_window_is_refused(self):
+        status, body = chat(self.serve(4096), max_tokens=500)
+        self.assertEqual(status, 400)
+        self.assertIn("4096 prompt tokens do not fit", body["error"]["message"])
 
 
 class Sharing(unittest.TestCase):

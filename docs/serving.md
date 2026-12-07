@@ -14,7 +14,7 @@ A request without `temperature` samples at the publisher's `generation_config.js
 
 ## Context Window
 
-Pass `--context-window` at startup, for example `./dari-inference --context-window 100000`. The server enforces the checkpoint's maximum and reports its default `context_window` at `GET /v1/models`. The official-weight benchmarks on the M4 Pro cover up to 50,000 tokens; a larger setting is not a guarantee it will fit in memory.
+Pass `--context-window` at startup, for example `./dari-inference --context-window 100000`. The server enforces the checkpoint's maximum and reports its default `context_window` at `GET /v1/models`. A request's output budget is capped at the room its prompt leaves; only a prompt that fills the window is refused. The official-weight benchmarks on the M4 Pro cover up to 50,000 tokens; a larger setting is not a guarantee it will fit in memory.
 
 ## Prefix Caching
 

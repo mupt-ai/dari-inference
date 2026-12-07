@@ -117,11 +117,15 @@ class ChatHandler(BaseHTTPRequestHandler):
                 raise ValueError(
                     "Expected positive output token budget and temperature between 0 and 2"
                 )
-            if len(ids) + limit > runtime.context_window:
+            # A client sizes its budget from its own token estimate, which can
+            # run low; the output gets the room the prompt leaves.
+            room = runtime.context_window - len(ids)
+            if room < 1:
                 raise ValueError(
-                    f"{len(ids)} prompt + {limit} requested output tokens exceed "
-                    f"the {runtime.context_window:,}-token context window"
+                    f"{len(ids)} prompt tokens do not fit the "
+                    f"{runtime.context_window:,}-token context window"
                 )
+            limit = min(limit, room)
         except (TypeError, ValueError, KeyError) as error:
             return self.reply(
                 400,
