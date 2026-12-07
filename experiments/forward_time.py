@@ -19,7 +19,9 @@ rt = Runtime(
     os.environ.get("WEIGHTS", "official"),
 )
 ids = json.load(open("experiments/engine_matrix/ids4k-prose.json"))
-ids = (ids * 4)[: int(os.environ.get("CONTEXT", len(ids)))]  # Prompt tokens before the block.
+ids = (ids * 4)[
+    : int(os.environ.get("CONTEXT", len(ids)))
+]  # Prompt tokens before the block.
 gen = rt.generate(ids, 1, 0.0)
 next(gen)
 list(gen)

@@ -49,20 +49,34 @@ for path in sys.argv[2:]:
                 k += 1
             return k
 
-        rows.append([prefix(draft, want), prefix(draft, got) if got else -1, prefix(got, want) if got else -1, len(got)])
+        rows.append(
+            [
+                prefix(draft, want),
+                prefix(draft, got) if got else -1,
+                prefix(got, want) if got else -1,
+                len(got),
+            ]
+        )
         logits, features = rt.model(mx.array([[ref[p]]]), cur.layers, taps=True)
         rt.draft.extend(cur.draft, features)
         mx.eval(cur.draft["kv"], logits)
     out[Path(path).name] = rows
     have = [r for r in rows if r[3]]
-    print(f"{Path(path).name}: {len(rows)} positions, {len(have)} with a copy candidate")
+    print(
+        f"{Path(path).name}: {len(rows)} positions, {len(have)} with a copy candidate"
+    )
     for name, pick in (
         ("agree on all 7", lambda r: r[1] == 7),
         ("disagree, draft right further", lambda r: r[1] < 7 and r[0] > r[1]),
         ("disagree, copy right further", lambda r: r[1] < 7 and r[2] > r[1]),
-        ("disagree, both wrong there", lambda r: r[1] < 7 and r[0] <= r[1] and r[2] <= r[1]),
+        (
+            "disagree, both wrong there",
+            lambda r: r[1] < 7 and r[0] <= r[1] and r[2] <= r[1],
+        ),
     ):
         group = [r for r in have if pick(r)]
         if group:
-            print(f"   {name:30} {len(group):4}  copy matched mean {sum(r[2] for r in group) / len(group):5.1f}  draft matched mean {sum(r[0] for r in group) / len(group):.1f}")
+            print(
+                f"   {name:30} {len(group):4}  copy matched mean {sum(r[2] for r in group) / len(group):5.1f}  draft matched mean {sum(r[0] for r in group) / len(group):.1f}"
+            )
 Path(sys.argv[1]).write_text(json.dumps(out))

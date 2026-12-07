@@ -24,7 +24,11 @@ class ListModels(unittest.TestCase):
             self.assertEqual(os.listdir(empty), [])
         self.assertEqual(
             out.splitlines(),
-            ["NAME            STATUS", "inkling-2-mini  not installed"],
+            [
+                "NAME            STATUS",
+                "inkling-2-mini  not installed",
+                "qwen4-35b-a3b   not installed",
+            ],
         )
 
 

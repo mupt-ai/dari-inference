@@ -27,22 +27,30 @@ _kernel = mx.fast.metal_kernel(
 )
 
 
-def affine_rows(x, w, scales, biases, bits):
-    """``x @ dequantize(w).T`` for a few rows of *x*, group size 64."""
+def affine_rows(x, w, scales, biases, bits, dtype=mx.bfloat16):
+    """``x @ dequantize(w).T`` for a few rows of *x*, group size 64, computed
+    and returned in *dtype*."""
     *lead, k = x.shape
     n = w.shape[0]
-    x = x.reshape(-1, k).astype(mx.bfloat16)
+    x = x.reshape(-1, k).astype(dtype)
     assert k % (512 // bits) == 0
 
     def tile(rows):
         m = rows.shape[0]
         return _kernel(
             inputs=[rows, w, scales, biases],
-            template=[("M", m), ("K", k), ("N", n), ("BITS", bits), ("SPLIT", SPLIT)],
+            template=[
+                ("M", m),
+                ("K", k),
+                ("N", n),
+                ("BITS", bits),
+                ("SPLIT", SPLIT),
+                ("T", dtype),
+            ],
             grid=(32 * SPLIT * ((n + 7) // 8), 1, 1),
             threadgroup=(32 * SPLIT, 1, 1),
             output_shapes=[(m, n)],
-            output_dtypes=[mx.bfloat16],
+            output_dtypes=[dtype],
         )[0]
 
     out = [tile(x[i : i + 8]) for i in range(0, x.shape[0], 8)]

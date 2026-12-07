@@ -12,7 +12,12 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse
 
-port, upstream, log, model = int(sys.argv[1]), urlparse(sys.argv[2]), sys.argv[3], sys.argv[4]
+port, upstream, log, model = (
+    int(sys.argv[1]),
+    urlparse(sys.argv[2]),
+    sys.argv[3],
+    sys.argv[4],
+)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -29,9 +34,13 @@ class Handler(BaseHTTPRequestHandler):
             request["model"] = model
             if os.environ.get("BENCH_TEMPERATURE"):  # else each engine's own default
                 request["temperature"] = float(os.environ["BENCH_TEMPERATURE"])
-            if os.environ.get("BENCH_EFFORT"):  # the same thinking effort for every engine
+            if os.environ.get(
+                "BENCH_EFFORT"
+            ):  # the same thinking effort for every engine
                 request["reasoning_effort"] = os.environ["BENCH_EFFORT"]
-            record["max_tokens"] = request.get("max_tokens", request.get("max_completion_tokens"))
+            record["max_tokens"] = request.get(
+                "max_tokens", request.get("max_completion_tokens")
+            )
             request.setdefault("stream_options", {})["include_usage"] = True
             record["messages"] = len(request.get("messages", []))
             body = json.dumps(request).encode()
@@ -39,8 +48,12 @@ class Handler(BaseHTTPRequestHandler):
                 n = len(os.listdir(os.environ["BENCH_BODIES"]))
                 with open(f"{os.environ['BENCH_BODIES']}/{n:03}.json", "wb") as f:
                     f.write(body)
-        conn = http.client.HTTPConnection(upstream.hostname, upstream.port, timeout=3600)
-        conn.request(self.command, self.path, body, {"Content-Type": "application/json"})
+        conn = http.client.HTTPConnection(
+            upstream.hostname, upstream.port, timeout=3600
+        )
+        conn.request(
+            self.command, self.path, body, {"Content-Type": "application/json"}
+        )
         resp = conn.getresponse()
         self.send_response(resp.status)
         for k, v in resp.getheaders():
@@ -60,13 +73,20 @@ class Handler(BaseHTTPRequestHandler):
                 chunk = json.loads(line[6:])
                 for c in chunk.get("choices", []):
                     d = c.get("delta", {})
-                    if d.get("content") or d.get("tool_calls") or d.get("reasoning_content") or d.get("reasoning"):
+                    if (
+                        d.get("content")
+                        or d.get("tool_calls")
+                        or d.get("reasoning_content")
+                        or d.get("reasoning")
+                    ):
                         chunks += 1
                         if first is None:
                             first = time.time()
                 if chunk.get("usage"):
                     record["usage"] = chunk["usage"]
-                if chunk.get("metrics"):  # An engine's own clocks, where it reports them.
+                if chunk.get(
+                    "metrics"
+                ):  # An engine's own clocks, where it reports them.
                     record["metrics"] = chunk["metrics"]
         record.update(end=time.time(), first=first, chunks=chunks, status=resp.status)
         if body and not request.get("stream"):

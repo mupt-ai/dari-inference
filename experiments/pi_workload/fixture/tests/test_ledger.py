@@ -34,7 +34,9 @@ class LedgerTest(unittest.TestCase):
         self.assertEqual([t.description for t in got], ["coffee", "salary", "rent"])
 
     def test_monthly_totals(self):
-        self.assertEqual(monthly_totals(sample()), {"2026-01": 199550, "2026-02": -123505})
+        self.assertEqual(
+            monthly_totals(sample()), {"2026-01": 199550, "2026-02": -123505}
+        )
 
     def test_format_cents(self):
         self.assertEqual(format_cents(1234), "$12.34")
@@ -42,7 +44,9 @@ class LedgerTest(unittest.TestCase):
         self.assertEqual(format_cents(100), "$1.00")
 
     def test_by_tag(self):
-        self.assertEqual([t.description for t in sample().by_tag("home")], ["rent", "flowers"])
+        self.assertEqual(
+            [t.description for t in sample().by_tag("home")], ["rent", "flowers"]
+        )
 
     def test_empty_description(self):
         with self.assertRaises(ValueError):

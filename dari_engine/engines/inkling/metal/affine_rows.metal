@@ -14,7 +14,7 @@ uint lane = thread_index_in_simdgroup, simd = simdgroup_index_in_threadgroup;
 uint qid = lane / 4, fm = (qid & 4) + (lane / 2) % 4, fn = (qid & 2) * 2 + (lane % 2) * 2;
 uint n0 = threadgroup_position_in_grid.x * 8, channel = min(n0 + fm, uint(N - 1));
 const device uchar *weights = (const device uchar *)w + channel * BYTES + (fn / 2) * 16;
-const device bfloat *xs[2] = {a + min(fn, uint(M - 1)) * K, a + min(fn + 1, uint(M - 1)) * K};
+const device T *xs[2] = {a + min(fn, uint(M - 1)) * K, a + min(fn + 1, uint(M - 1)) * K};
 float live[2] = {float(fn < M), float(fn + 1 < M)};
 simdgroup_float8x8 acc = make_filled_simdgroup_matrix<float, 8, 8>(0.f);
 for (uint kb = simd * BLOCK; kb < K; kb += SPLIT * BLOCK) {
@@ -27,9 +27,8 @@ for (uint kb = simd * BLOCK; kb < K; kb += SPLIT * BLOCK) {
     for (uint r = 0; r < 2; r++)
 #pragma unroll
         for (uint i = 0; i < P / 2; i += 4) {
-            float4 v = float4(*(const device bfloat4 *)(xs[r] + xk + i)) * live[r];
             for (uint c = 0; c < 4; c++)
-                x[r][i + c] = v[c];
+                x[r][i + c] = float(xs[r][xk + i + c]) * live[r];
         }
 #pragma unroll
     for (uint t = 0; t < P / 2; t++) {
@@ -62,7 +61,7 @@ if (SPLIT > 1) {
 }
 if (n0 + fm < N) {
     if (fn < M)
-        out[fn * N + n0 + fm] = bfloat(c.x);
+        out[fn * N + n0 + fm] = T(c.x);
     if (fn + 1 < M)
-        out[(fn + 1) * N + n0 + fm] = bfloat(c.y);
+        out[(fn + 1) * N + n0 + fm] = T(c.y);
 }

@@ -19,14 +19,29 @@ for path in bodies:
     row = {"body": path.rsplit("/", 1)[-1]}
     for attempt in ("first", "second"):
         start = time.time()
-        req = urllib.request.Request(url + "/v1/chat/completions", data, {"Content-Type": "application/json"})
+        req = urllib.request.Request(
+            url + "/v1/chat/completions", data, {"Content-Type": "application/json"}
+        )
         reply = json.loads(urllib.request.urlopen(req, timeout=3600).read())
         u, m = reply["usage"], reply["choices"][0]["message"]
         row[attempt] = time.time() - start
-        row.update(prompt=u["prompt_tokens"], gen=u["completion_tokens"], cached=(u.get("prompt_tokens_details") or {}).get("cached_tokens"))
-        row["text"] = (m.get("reasoning_content") or "") + "|" + (m.get("content") or "") + "|" + json.dumps([c["function"] for c in m.get("tool_calls") or []])
+        row.update(
+            prompt=u["prompt_tokens"],
+            gen=u["completion_tokens"],
+            cached=(u.get("prompt_tokens_details") or {}).get("cached_tokens"),
+        )
+        row["text"] = (
+            (m.get("reasoning_content") or "")
+            + "|"
+            + (m.get("content") or "")
+            + "|"
+            + json.dumps([c["function"] for c in m.get("tool_calls") or []])
+        )
     rows.append(row)
-    print(f"{row['body']} prompt {row['prompt']:5} gen {row['gen']:5} first {row['first']:6.2f}s second {row['second']:6.2f}s  {row['gen'] / row['second']:6.1f} tok/s", flush=True)
+    print(
+        f"{row['body']} prompt {row['prompt']:5} gen {row['gen']:5} first {row['first']:6.2f}s second {row['second']:6.2f}s  {row['gen'] / row['second']:6.1f} tok/s",
+        flush=True,
+    )
 json.dump(rows, open(out, "w"))
 gen, secs = sum(r["gen"] for r in rows), sum(r["second"] for r in rows)
 print(f"TOTAL gen {gen} in {secs:.1f}s = {gen / secs:.1f} tok/s")

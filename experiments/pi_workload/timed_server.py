@@ -60,7 +60,9 @@ def hooked(*args):
         timed.__wrapped__, planned.__wrapped__ = Runtime.generate, Runtime.plan
         Runtime.generate, Runtime.plan = timed, planned
         if os.environ.get("DRAFT"):
-            Runtime.__init__ = partialmethod(Runtime.__init__, draft=os.environ["DRAFT"])
+            Runtime.__init__ = partialmethod(
+                Runtime.__init__, draft=os.environ["DRAFT"]
+            )
     return load(*args)
 
 

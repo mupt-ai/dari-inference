@@ -12,6 +12,7 @@ dependencies = [
     "mlx-lm @ git+https://github.com/ml-explore/mlx-lm@e2b5bbd3bd9d186dea895e60802aa765e70b9d93",
     "numpy>=2",
     "pillow>=11",
+    "tiktoken>=0.12",
 ]
 
 [project.scripts]

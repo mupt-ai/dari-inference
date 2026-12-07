@@ -12,7 +12,10 @@ from dari_engine.engines.inkling.affine_rows import affine_rows
 
 N, K = int(sys.argv[1]), int(sys.argv[2])
 BITS = int(sys.argv[3]) if len(sys.argv) > 3 else 4
-ws = [mx.quantize(mx.random.normal((N, K)) * 0.02, group_size=64, bits=BITS) for _ in range(12)]
+ws = [
+    mx.quantize(mx.random.normal((N, K)) * 0.02, group_size=64, bits=BITS)
+    for _ in range(12)
+]
 mx.eval(ws)
 
 
@@ -37,11 +40,15 @@ def qmm(x, w, s, b):
 
 
 def rows8(x, w, s, b):
-    parts = [affine_rows(x[:, i : i + 8], w, s, b, BITS) for i in range(0, x.shape[1], 8)]
+    parts = [
+        affine_rows(x[:, i : i + 8], w, s, b, BITS) for i in range(0, x.shape[1], 8)
+    ]
     return parts[0] if len(parts) == 1 else mx.concatenate(parts, axis=1)
 
 
 gb = 48 * N * K * BITS / 8 / 1e9
 for rows in (1, 2, 3, 4, 8, 16, 24):
     a, b = chain(rows, qmm), chain(rows, rows8)
-    print(f"rows {rows:2}: quantized_matmul {a:6.1f} ms ({gb / a * 1000:5.0f} GB/s)   affine_rows {b:6.1f} ms ({gb * ((rows + 7) // 8) / b * 1000:5.0f} GB/s)")
+    print(
+        f"rows {rows:2}: quantized_matmul {a:6.1f} ms ({gb / a * 1000:5.0f} GB/s)   affine_rows {b:6.1f} ms ({gb * ((rows + 7) // 8) / b * 1000:5.0f} GB/s)"
+    )

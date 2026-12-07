@@ -7,7 +7,7 @@ from .model import Transaction
 
 
 def parse_amount(text):
-    """"12.34" -> 1234 cents, "-0.5" -> -50 cents."""
+    """ "12.34" -> 1234 cents, "-0.5" -> -50 cents."""
     text = text.strip()
     negative = text.startswith("-")
     whole, _, frac = text.lstrip("-").partition(".")
@@ -21,4 +21,6 @@ def parse_rows(lines):
             continue
         day, description, amount, account, *rest = row
         tags = [t for t in (rest[0].split(";") if rest else []) if t]
-        yield Transaction(date.fromisoformat(day), description, parse_amount(amount), account, tags)
+        yield Transaction(
+            date.fromisoformat(day), description, parse_amount(amount), account, tags
+        )
