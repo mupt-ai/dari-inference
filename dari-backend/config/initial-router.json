@@ -1,7 +1,0 @@
-{
-  "alias": "default",
-  "name": "Dari Recommended Router",
-  "speculative_routing": true,
-  "primary_retries": 3,
-  "eval_score_imputation": true
-}

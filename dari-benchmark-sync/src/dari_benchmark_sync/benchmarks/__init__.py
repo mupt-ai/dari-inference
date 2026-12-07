@@ -1,1 +1,0 @@
-"""Public benchmark extractor registry."""

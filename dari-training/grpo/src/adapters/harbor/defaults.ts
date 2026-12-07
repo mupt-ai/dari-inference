@@ -1,2 +1,0 @@
-export const DEFAULT_HARBOR_IMAGE_BUILD_CONCURRENCY = 5;
-export const HARBOR_TASK_SOURCE = "harbor";

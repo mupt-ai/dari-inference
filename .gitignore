@@ -1,24 +1,6 @@
-# OS / editors
-.DS_Store
-*.swp
-.idea/
-.vscode/
-
-# Python
+.venv/
 __pycache__/
 *.py[cod]
-.venv/
 *.egg-info/
-
-# Tooling caches
-.pytest_cache/
-.ruff_cache/
-.mypy_cache/
-node_modules/
-node_modules
-.playwright-mcp/
-.pi-subagents/
-
-# Secrets
-.env
-.env.local
+build/
+dist/
