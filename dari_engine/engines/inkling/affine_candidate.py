@@ -12,6 +12,7 @@ import mlx.core as mx
 
 from .fused_candidate import FusedModel
 from .inkling_model import linear
+from .matrix_device import matrix_accelerator
 from .mlx_headers import KERNELS, expand_headers, read_header
 from .shaders import load_shader
 
@@ -39,7 +40,7 @@ def _projection_kernel():
     impl = impl.replace("const constant int&", "int")
     return mx.fast.metal_kernel(
         name="inkling_affine_attention_64x64",
-        input_names=["x", "w", "s", "b"],
+        input_names=["x", "w", "s", "b", "rows"],
         output_names=["y"],
         header=header + "\n" + quantized[:loader_end] + "\n" + impl,
         source=load_shader("affine_attention_64x64.metal"),
@@ -54,9 +55,16 @@ def _project(w, p, x, live=None):
     m, k = x.shape[1:]
     if n < 1024 or k % 64 or x.dtype != mx.bfloat16:
         return linear(w, p, x)
+    if matrix_accelerator():
+        # The accelerator multiplies BF16 matrices faster than any 4-bit
+        # product, by more than unpacking the weights first costs.
+        unpacked = mx.dequantize(
+            weight, w[p + ".scales"], w[p + ".biases"], group_size=64, bits=4
+        )
+        return x @ unpacked.T
     return _projection_kernel()(
-        inputs=[x, weight, w[p + ".scales"], w[p + ".biases"]],
-        template=[("M", m), ("K", k), ("N", n), ("ALIGNED", n % 64 == 0)],
+        inputs=[x, weight, w[p + ".scales"], w[p + ".biases"], mx.array([m])],
+        template=[("K", k), ("N", n), ("ALIGNED", n % 64 == 0)],
         grid=(128 * ((n + 63) // 64), (m + 63) // 64, 1),
         threadgroup=(128, 1, 1),
         output_shapes=[(1, m, n)],
