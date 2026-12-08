@@ -8,7 +8,8 @@
 // value heads), then the output gate z, then per value head the logits of beta and of the decay.
 // `kept` is the filter's state: the rows before these. `back` [TAPS, R] names, per tap, the row
 // each row reads among the kept rows followed by these. `within[i, j]` is 1 where row j is row
-// i or above it. The rule is delta_rule.metal's; `states` is the state after each row.
+// i or above it. The rule is delta_rule.metal's. No state is written: the one after the row
+// that ends the committed path is folded from `keys`, `deltas` and `decays` (delta_fold.metal).
 constexpr uint C = 2 * KH * KD + VH * VD, SHARE = VH / KH, SIMDS = (VD + 31) / 32;
 static_assert(KD == VD, "a thread is a column of the value head and a dimension of the key head");
 uint c = thread_index_in_threadgroup, vh = threadgroup_position_in_grid.x, kh = vh / SHARE;
@@ -113,18 +114,13 @@ for (uint i = 0; i < R; i++) {
     d[i] = beta[i] * acc;
     o[i] = sum + kq[i][i] * d[i];
 }
-// The state after each row: S_i = e^cum_i S + sum_j e^(cum_i - cum_j) k_j (x) delta_j.
+// What the state after any row takes (delta_fold.metal): this column of each row's delta, this
+// dimension of its unit key, and the head's log decay to it.
 for (uint i = 0; i < R; i++) {
-    float from_state = exp(cum[i]);
-    float w[R];
-    for (uint j = 0; j < R; j++)
-        w[j] = within[i * R + j] == 0 ? 0 : exp(cum[i] - cum[j]) * d[j];
-    for (uint kd = 0; kd < KD; kd++) {
-        float s = from_state * S[(vh * KD + kd) * VD + c];
-        for (uint j = 0; j <= i; j++)
-            s += w[j] * tk[j * KD + kd];
-        states[((i * VH + vh) * KD + kd) * VD + c] = s;
-    }
+    deltas[(i * VH + vh) * VD + c] = d[i];
+    keys[(i * VH + vh) * KD + c] = tk[i * KD + c];
+    if (c == 0)
+        decays[i * VH + vh] = cum[i];
 }
 // The output: each head at unit RMS, scaled by `norm` and gated by sigmoid(z).
 threadgroup float sizes[SIMDS][R];

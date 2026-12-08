@@ -26,40 +26,42 @@ class Target:
         )
 
 
-def checkpoint(directory, rng, successor=True):
+def checkpoint(directory, rng, successor=True, hidden=HIDDEN, vocab=VOCAB):
+    """A random draft for a target of `hidden` channels and `vocab` tokens."""
+
     def r(*shape, scale=0.1):
         return mx.array((rng.standard_normal(shape) * scale).astype(np.float32))
 
     w = {
-        "fc.weight": r(HIDDEN, TAPS * HIDDEN),
-        "hidden_norm.weight": mx.ones(HIDDEN),
-        "norm.weight": mx.ones(HIDDEN),
-        "candidate_selector.hidden_projection.weight": r(RANK, HIDDEN),
-        "candidate_selector.predecessor_codebook": r(VOCAB, RANK),
-        "candidate_selector.successor_codebook": r(VOCAB, RANK)
+        "fc.weight": r(hidden, TAPS * hidden),
+        "hidden_norm.weight": mx.ones(hidden),
+        "norm.weight": mx.ones(hidden),
+        "candidate_selector.hidden_projection.weight": r(RANK, hidden),
+        "candidate_selector.predecessor_codebook": r(vocab, RANK),
+        "candidate_selector.successor_codebook": r(vocab, RANK)
         if successor
-        else mx.zeros((VOCAB, RANK)),
+        else mx.zeros((vocab, RANK)),
     }
     for i in range(LAYERS):
         p, a = f"layers.{i}.", f"layers.{i}.self_attn."
         w |= {
-            p + "input_layernorm.weight": mx.ones(HIDDEN),
-            p + "post_attention_layernorm.weight": mx.ones(HIDDEN),
+            p + "input_layernorm.weight": mx.ones(hidden),
+            p + "post_attention_layernorm.weight": mx.ones(hidden),
             a + "q_norm.weight": mx.ones(HEAD_DIM),
             a + "k_norm.weight": mx.ones(HEAD_DIM),
-            a + "q_proj.weight": r(HEADS * HEAD_DIM, HIDDEN),
-            a + "k_proj.weight": r(KV_HEADS * HEAD_DIM, HIDDEN),
-            a + "v_proj.weight": r(KV_HEADS * HEAD_DIM, HIDDEN),
-            a + "o_proj.weight": r(HIDDEN, HEADS * HEAD_DIM),
-            p + "mlp.gate_proj.weight": r(INTER, HIDDEN),
-            p + "mlp.up_proj.weight": r(INTER, HIDDEN),
-            p + "mlp.down_proj.weight": r(HIDDEN, INTER),
+            a + "q_proj.weight": r(HEADS * HEAD_DIM, hidden),
+            a + "k_proj.weight": r(KV_HEADS * HEAD_DIM, hidden),
+            a + "v_proj.weight": r(KV_HEADS * HEAD_DIM, hidden),
+            a + "o_proj.weight": r(hidden, HEADS * HEAD_DIM),
+            p + "mlp.gate_proj.weight": r(INTER, hidden),
+            p + "mlp.up_proj.weight": r(INTER, hidden),
+            p + "mlp.down_proj.weight": r(hidden, INTER),
         }
         for conv in ("attention_conv", "mlp_conv"):
-            identity = np.zeros((2, 2, HIDDEN), np.float32)
+            identity = np.zeros((2, 2, hidden), np.float32)
             identity[:, 0] = 1  # This row's own channels, nothing from the row before.
             w[p + conv + ".base_kernel"] = mx.array(identity)
-            w[p + conv + ".kernel_projection.weight"] = r(4 * HIDDEN // 16, HIDDEN)
+            w[p + conv + ".kernel_projection.weight"] = r(4 * hidden // 16, hidden)
     mx.save_safetensors(str(Path(directory) / "model.safetensors"), w)
     config = {
         "num_hidden_layers": LAYERS,

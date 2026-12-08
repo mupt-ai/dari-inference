@@ -30,7 +30,7 @@ from .delta import MAX_ROWS
 from .delta import chain as delta_chain
 from .delta import few as delta_few
 from .delta import rows as delta_rows
-from .weights import Packed, join, lin, widen
+from .weights import Packed, join, lin, tiled, widen
 from .weights import rows as embedding
 
 # A Mac with memory to spare beyond the weights (about 21 GiB) and the system.
@@ -170,9 +170,10 @@ def take(t, at):
 
 
 STEP = 4096  # Storage grows by this many rows: few distinct buffer sizes.
-MIX_ROWS = (
-    8  # The mix kernels read their weights once a row; wider, MLX's product wins.
-)
+# The mix kernels read their two matrices once a row (4 MB, 81 times a
+# forward): from four rows to sixteen the eight-row tiles read them once
+# for all, and wider MLX's product wins.
+MIX_TILED = (4, 16)
 # On M5 GPUs the experts of rows read in half precision go sorted through
 # MLX's product, but for these row counts, where the tiles are faster.
 GROUPED = weights.FAST and weights.matrix_accelerator()
@@ -503,8 +504,17 @@ class Model:
     def _mix(self, r, h, n=None):
         """Read one vector from the streams; how much to write back to each."""
         H = self.hidden
-        if streams.fits(r) and h.shape[0] <= MIX_ROWS:
+        if streams.fits(r) and h.shape[0] < MIX_TILED[0]:
             return streams.mix(r, h, H)
+        if streams.fits(r) and h.shape[0] <= MIX_TILED[1]:
+            # A verification block: both matrices read once for its rows.
+            if "both" not in r:
+                r["both"] = join([r["down"], r["inject"]])[0]
+            low = r["down"].shape[0]
+            n = rms(h, r["norm"], H)
+            down = tiled(n, r["both"])
+            gate = mx.sigmoid(tiled(squashed(down[:, :low]), r["up"]))
+            return blend(gate, n, H), injection(down[:, low:])
         if h.shape[0] >= weights.WIDE and streams.fits_wide(r, H):
             mixed, rest = streams.wide(r, h, H, squashed, n)
             return mixed, injection(rest) if "inject" in r else None
@@ -577,11 +587,11 @@ class Model:
         part["conv"] = lambda path: take(history, rows.tail(path, keep, keep))
         taps = layer["conv"].shape[1]
         if R <= ENDS:
-            # A few rows: the layer in one launch, with the state after each
-            # (any of them may end the committed path).
+            # A few rows: the layer in one launch; the state is folded for
+            # the row the committed path ends at.
             back = np.stack([rows.back(taps - 1 - j, keep) for j in range(taps)])
             S = s["S"]
-            gated, states = delta_few(
+            gated, state = delta_few(
                 S,
                 s["conv"],
                 read,
@@ -593,7 +603,7 @@ class Model:
                 layer["norm"],
                 (kh, kd, heads, vd),
             )
-            part["S"] = lambda path: states[path[-1]] if path else S
+            part["S"] = state
             return lin(gated, layer["out"])
         beta = mx.sigmoid(read[:, z_end:b_end])
         g = decay(read[:, b_end:], layer["dt"], layer["decay"])
@@ -916,15 +926,29 @@ class Head:
         h = (h + token[:, None, :]).reshape(len(tokens), -1)
         return m._run(self.layers, self.mixer, state, tokens, rows, h)
 
-    def draft(self, state, streams, token, count):
-        """`count` greedy tokens after `token`, which followed the row whose
-        streams these are. The steps stay on the GPU (the head reads no
-        n-gram table, so needs no token on the CPU) until the list is read."""
-        drafted, token = [], mx.array([token])
+    def draft(self, state, streams, token, count, sure=0.0, more=0.0):
+        """Up to `count` greedy tokens after `token`, which followed the row
+        whose streams these are.
+
+        A draft is kept while the head's probability that it and the drafts
+        before it all hold stays at `sure` or above, and the head goes on to
+        another while that probability stays at `more` or above: a draft
+        costs a step of the head and a verified row, which an unlikely one
+        does not repay. Without either the steps stay on the GPU (the head
+        reads no n-gram table, so needs no token on the CPU) until the list
+        is read."""
+        drafted, token, held = [], mx.array([token]), 1.0
         for _ in range(count):
             pending = self.forward(state, streams, token)
             token = mx.argmax(pending.logits, axis=-1)
             state, streams = pending.commit([0]), pending.streams
+            if sure or more:
+                best = mx.max(pending.logits, axis=-1)
+                held *= mx.exp(best - mx.logsumexp(pending.logits, axis=-1)).item()
             del pending  # Before the next forward: see Pending.
+            if held < sure:
+                break
             drafted.append(token)
+            if held < more:
+                break
         return mx.concatenate(drafted).tolist() if drafted else []

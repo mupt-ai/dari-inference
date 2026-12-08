@@ -2,6 +2,7 @@
 Metal engine. List/show never load Metal."""
 
 import json
+import os
 from pathlib import Path
 
 from huggingface_hub import snapshot_download
@@ -36,7 +37,10 @@ def load(snapshot, context_window, weights="4bit"):
     # Freed buffers of every size a growing context passes through otherwise
     # stay cached: 14 GB of them after a 3K prompt.
     mx.set_cache_limit(1 << 30)
-    return Runtime(snapshot, context_window)
+    # A DFlash 2 draft model for this checkpoint, where the user has one: the
+    # directory of its config.json and model.safetensors.
+    draft = os.environ.get("QWEN4_DRAFT")
+    return Runtime(snapshot, context_window, Path(draft) if draft else None)
 
 
 def resolve_snapshot(model, install):

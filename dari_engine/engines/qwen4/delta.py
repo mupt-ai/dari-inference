@@ -41,28 +41,55 @@ _few = mx.fast.metal_kernel(
     input_names=[
         "S", "kept", "read", "back", "conv", "within", "dt", "rate", "norm",
     ],
-    output_names=["gated", "states"],
+    output_names=["gated", "keys", "deltas", "decays"],
     source=shader("delta_few.metal"),
 )  # fmt: skip
 
+_fold = mx.fast.metal_kernel(
+    name="qwen4_delta_fold",
+    input_names=["S", "keys", "deltas", "decays", "path", "last"],
+    output_names=["state"],
+    source=shader("delta_fold.metal"),
+)
+
 
 def few(S, kept, read, back, conv, within, dt, rate, norm, dims):
-    """A layer for a few rows in one launch: (gated output [R, VH * VD], the
-    state after each row [R, VH, KD, VD]). `read` is the rows' whole input
-    projection, `kept` the filter's state."""
+    """A layer for a few rows in one launch: the gated output [R, VH * VD]
+    and `state(path)`, the state after the rows of a path from the root.
+    `read` is the rows' whole input projection, `kept` the filter's state.
+
+    Writing the state after every row cost more than the rest of the layer
+    from a few rows on (a megabyte a row and layer, of which one is kept):
+    the kernel hands back what any of them is made of, and `state` folds the
+    one the committed path ends at."""
     kh, kd, vh, vd = dims
     count = read.shape[0]
-    return _few(
+    shape = [("KH", kh), ("KD", kd), ("VH", vh), ("VD", vd), ("R", count)]
+    gated, keys, deltas, decays = _few(
         inputs=[S, kept, read, back, conv, within, dt, rate, norm],
-        template=[
-            ("KH", kh), ("KD", kd), ("VH", vh), ("VD", vd), ("R", count),
-            ("TAPS", conv.shape[1]),
-        ],
+        template=[*shape, ("TAPS", conv.shape[1])],
         grid=(vd * vh, 1, 1),
         threadgroup=(vd, 1, 1),
-        output_shapes=[(count, vh * vd), (count, vh, kd, vd)],
-        output_dtypes=[mx.float32, mx.float32],
+        output_shapes=[(count, vh * vd), (count, vh, kd), (count, vh, vd), (count, vh)],
+        output_dtypes=[mx.float32] * 4,
     )  # fmt: skip
+
+    def state(path):
+        if not path:
+            return S
+        on = [0.0] * count
+        for row in path:
+            on[row] = 1.0
+        return _fold(
+            inputs=[S, keys, deltas, decays, mx.array(on), mx.array([path[-1]], mx.uint32)],
+            template=shape,
+            grid=(vd, kd, vh),
+            threadgroup=(32, 1, 1),
+            output_shapes=[(vh, kd, vd)],
+            output_dtypes=[mx.float32],
+        )[0]  # fmt: skip
+
+    return gated, state
 
 
 _weights = mx.fast.metal_kernel(

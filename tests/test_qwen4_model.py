@@ -2,6 +2,7 @@
 state that commits one path of a forward continues as if the rest never ran."""
 
 import json
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -13,9 +14,11 @@ from unittest import mock
 from dari_engine.engines.qwen4 import decode, delta, experts, model as model_module
 from dari_engine.engines.qwen4 import weights as weights_module
 from dari_engine.engines.qwen4.decode import Decoder, pick
+from dari_engine.engines.qwen4.dflash import DFlash, Window
 from dari_engine.engines.qwen4.model import Head, Model
 from dari_engine.engines.qwen4.weights import Packed, from_reference
 from tests.qwen4_tiny import CONFIG, tokens, weights
+from tests.test_qwen4_dflash import checkpoint as draft_checkpoint
 
 
 def setUpModule():
@@ -253,7 +256,7 @@ class DraftHead(unittest.TestCase):
             state = self.draft.state
             forward = self.draft.forward
 
-            def draft(head, state, streams, token, count):
+            def draft(head, state, streams, token, count, *gates):
                 at = state.pos + 1 - len(prompt) + 1
                 return [*expected[at : at + count - 1], 0][:count]
 
@@ -262,6 +265,126 @@ class DraftHead(unittest.TestCase):
             decoder.start(prompt)
             self.assertEqual(list(decoder.tokens(24)), expected)
         self.assertGreater(decoder.kept, 12)
+
+    def test_the_head_drafts_while_it_is_sure(self):
+        prompt = tokens().tolist()[:30]
+        decoder = Decoder(self.model, self.draft, 3)
+        decoder.start(prompt)
+        heading, streams, token = decoder.drafting[0], decoder.streams, decoder.token
+        every = self.draft.draft(heading, streams, token, 3)
+        self.assertEqual(len(every), 3)
+        # Never sure enough to keep a draft; sure enough for one, not for more.
+        self.assertEqual(self.draft.draft(heading, streams, token, 3, sure=1.1), [])
+        self.assertEqual(self.draft.draft(heading, streams, token, 3, more=1.1), every[:1])
+        self.assertEqual(self.draft.draft(heading, streams, token, 3, 1e-9, 1e-9), every)
+
+    def test_a_draft_models_blocks_decode_the_same_tokens(self):
+        prompt = tokens().tolist()[:30]
+        plain = Decoder(self.model)
+        plain.start(prompt)
+        expected = list(plain.tokens(24))
+
+        class Right:
+            """A draft model that drafts what the model will say, then one
+            wrong token, and is sure of every one."""
+
+            block, layer_ids = 8, (0,)
+
+            def state(flash):
+                return Window()
+
+            def read(flash, window, taps, count=None):
+                return Window(pos=window.pos + taps[0][:count].shape[0])
+
+            def keys(flash, window):
+                return window.layers
+
+            def draft(flash, window, token, depth):
+                at = window.pos - len(prompt) + 1
+                return [*expected[at : at + depth - 1], 0][:depth], [1.0] * depth
+
+        for drafts in ({}, {"head": self.draft, "drafts": 3}):
+            decoder = Decoder(self.model, flash=Right(), **drafts)
+            decoder.start(prompt)
+            self.assertEqual(list(decoder.tokens(24)), expected)
+            self.assertGreater(decoder.kept, 8)
+
+    def test_a_client_that_stops_inside_a_round_keeps_its_cache(self):
+        prompt = tokens().tolist()[:30]
+        plain = Decoder(self.model)
+        plain.start(prompt)
+        expected = list(plain.tokens(24))
+
+        class Right:
+            """Drafts seven of the model's own tokens a round."""
+
+            block, layer_ids = 8, (0,)
+
+            def state(flash):
+                return Window()
+
+            def read(flash, window, taps, count=None):
+                return Window(pos=window.pos + taps[0][:count].shape[0])
+
+            def keys(flash, window):
+                return window.layers
+
+            def draft(flash, window, token, depth):
+                at = window.pos - len(prompt) + 1
+                return expected[at : at + depth], [1.0] * depth
+
+        for drafts in ({}, {"head": self.draft, "drafts": 3}):
+            decoder = Decoder(self.model, flash=Right(), **drafts)
+            decoder.start(prompt)
+            answer = decoder.tokens(24)
+            taken = [next(answer) for _ in range(5)]  # Three into a round of eight.
+            answer.close()
+            self.assertEqual(taken, expected[:5])
+            # The next turn has what the client took, and something new.
+            decoder.start(prompt + taken + [7, 8, 9])
+            self.assertEqual(decoder.reused, len(prompt) + 5)
+            again = Decoder(self.model)
+            again.start(prompt + taken + [7, 8, 9])
+            self.assertEqual(list(decoder.tokens(6)), list(again.tokens(6)))
+
+    def test_a_draft_model_follows_the_models_streams(self):
+        prompt = tokens().tolist()[:30]
+        plain = Decoder(self.model)
+        plain.start(prompt)
+        expected = list(plain.tokens(24))
+        with tempfile.TemporaryDirectory() as d:
+            draft_checkpoint(
+                d,
+                np.random.default_rng(0),
+                hidden=CONFIG["hidden_size"],
+                vocab=CONFIG["vocab_size"],
+            )
+            flash = DFlash(d, self.model)
+        # A random draft is sure of nothing: verify what it drafts anyway.
+        with mock.patch.object(Decoder, "SURE", 0.0):
+            decoder = Decoder(self.model, flash=flash)
+            decoder.start(prompt)
+            self.assertEqual(list(decoder.tokens(24)), expected)
+        self.assertGreater(decoder.drafted, 24)
+        # It attends to its last positions only, however long the text.
+        window = decoder.drafting[1]
+        self.assertEqual(window.pos, decoder.state.pos)
+        self.assertEqual(flash.keys(window)[0][0].shape[2], flash.window)
+
+    def test_the_draft_ahead_drafts_and_the_other_gets_its_turns(self):
+        decoder = Decoder(self.model, self.draft, 2, flash=object())
+        used = []
+        for _ in range(60):
+            name = decoder._draft()
+            used.append(name)
+            # The draft model yields six tokens in 60 ms, the head two in 30.
+            decoder._yielded(name, *((6, 0.06) if name == "flash" else (2, 0.03)))
+        self.assertEqual(used[:4], ["flash", "flash", "head", "head"])
+        self.assertEqual(used[4:20], ["flash"] * 16)
+        self.assertEqual(used[20:22], ["head"] * 2)
+        # The head came back well behind: it waits twice as long for its next.
+        self.assertEqual(used[22:54], ["flash"] * 32)
+        self.assertEqual(used[54:56], ["head"] * 2)
 
     def test_a_continued_prompt_reads_only_the_new_tokens(self):
         ids = tokens().tolist()

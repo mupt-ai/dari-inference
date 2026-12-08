@@ -1,8 +1,12 @@
 """Greedy decoding that verifies drafted tokens a block at a time.
 
-A round drafts a few tokens with the checkpoint's draft head, runs the model
-once over the pending token and the drafts, keeps the drafts the model agrees
-with, and takes the model's own pick after them. The tokens are those of
+A round drafts a few tokens with the checkpoint's draft head, or a block of
+them with a DFlash draft model, runs the model once over the pending token
+and the drafts, keeps the drafts the model agrees with, and takes the model's
+own pick after them. With both drafts at hand a round uses the one that has
+lately yielded more tokens a second: the draft model on code, lists and tool
+calls, where most of its block holds, and the head on prose, where neither
+gets far and the head costs a third as much. The tokens are those of
 decoding one at a time, up to rounding: a product of several rows sums in a
 different order than one of a single row, and where two experts are tied at
 the router's cutoff the other one can get picked, which moves the state by a
@@ -10,6 +14,8 @@ few percent. That happens about once in 60,000 routings, so a verified and a
 plain decode can part ways after a thousand tokens or so (they did not in the
 first 128 of the runs here).
 """
+
+import time
 
 import mlx.core as mx
 
@@ -43,15 +49,32 @@ def pick(logits, temperature):
 
 
 class Decoder:
-    def __init__(self, model, head=None, drafts=3):
-        self.model, self.head, self.drafts = model, head, drafts if head else 0
+    # A drafted row is verified while its draft is this sure that it and the
+    # drafts before it all hold: a row costs a sixth of a round, and one more
+    # token is worth a round's time over the tokens it yields.
+    SURE = 0.5
+    # The draft head, which drafts a token a step, goes on to another while
+    # it is this sure of those it has: on prose it stops at one and costs
+    # what one draft always did, on tool calls it goes to three.
+    MORE = 0.9
+    LATELY = 0.9  # What a draft's tokens and seconds keep of the rounds before.
+    TRY, RARELY = 16, 128  # Rounds between two of the draft that is behind.
+
+    def __init__(self, model, head=None, drafts=3, flash=None):
+        """`head` is the checkpoint's draft head, verified `drafts` tokens a
+        round; `flash` a DFlash draft model."""
+        self.model, self.head, self.flash = model, head, flash
+        self.drafts = drafts if head else 0
         self.rounds = self.drafted = self.kept = 0
         self.ids = []  # The tokens the state has read, in order.
-        # Resumable states: (tokens read, state, draft head's state, streams).
+        # Resumable states: (tokens read, state, the drafts' states, streams).
         self.latest = self.base = ([], None, None, None)
         self.openings = []  # States after openings, the last used first.
         self.others = []  # The marks of the conversations before this one.
         self.reused = 0  # Of the last prompt, how many tokens were not read again.
+        # Each draft's tokens, seconds and rounds lately, the rounds since
+        # the one behind had its two, and how many it waits for the next.
+        self.lately, self.ahead, self.wait = {}, 0, self.TRY
 
     def start(self, prompt, temperature=0.0, opening=0):
         """Read the prompt; the first generated token is then pending. A
@@ -59,7 +82,7 @@ class Decoder:
         conversation) reads only what is new. `opening` is how many of its
         first tokens other conversations will start with too (the system
         prompt and tools): the state after them is kept for those."""
-        model, head = self.model, self.head
+        model, head, flash = self.model, self.head, self.flash
         # Resume from the state after the last answer, or failing that (the
         # answer reads differently in the new prompt) from the one after the
         # last prompt, or (another conversation) from where one before this
@@ -71,7 +94,8 @@ class Decoder:
             if ids and 0 < len(ids) < len(prompt) and prompt[: len(ids)] == ids:
                 if any(mark is kept for kept in self.openings):
                     # It stays for the conversations after, the last used first.
-                    state, drafting = state.copy(), drafting and drafting.copy()
+                    state = state.copy()
+                    drafting = tuple(d and d.copy() for d in drafting)
                     rest = [kept for kept in self.openings if kept is not mark]
                     self.openings = [mark, *rest]
                 self.ids, self.state, self.drafting = ids, state, drafting
@@ -80,7 +104,7 @@ class Decoder:
         else:
             mark = None
             self.state = model.state()
-            self.drafting = head.state() if head else None
+            self.drafting = (head and head.state(), flash and flash.state())
             streams, self.ids, self.reused = None, [], 0
         if not any(mark is kept for kept in before):
             # The conversation left may come back, as may the one before it;
@@ -97,8 +121,12 @@ class Decoder:
         starts = [*range(0, cut, CHUNK), *range(cut, len(prompt), CHUNK)]
         for i, end in zip(starts, [*starts[1:], len(prompt)]):
             chunk = prompt[i:end]
-            pending = model.forward(self.state, chunk, last=True)
+            taps = flash.layer_ids if flash else ()
+            pending = model.forward(self.state, chunk, last=True, taps=taps)
             self.state = pending.commit(range(len(chunk)))
+            heading, window = self.drafting
+            if flash:
+                window = flash.read(window, pending.taps)
             if head:
                 # The head pairs each row's streams with the token after it.
                 before = pending.streams[:-1]
@@ -106,9 +134,10 @@ class Decoder:
                     before = mx.concatenate([streams, before])
                 paired = chunk if streams is not None else chunk[1:]
                 if paired:
-                    self.drafting = head.forward(self.drafting, before, paired).commit(
+                    heading = head.forward(heading, before, paired).commit(
                         range(len(paired))
                     )
+            self.drafting = (heading, window)
             streams, logits = pending.streams[-1:], pending.logits[-1:]
             # Dropped before the next forward: see Pending.
             del pending
@@ -117,7 +146,7 @@ class Decoder:
                 mark = (
                     self.ids[:opening],
                     self.state.copy(),
-                    self.drafting.copy() if head else None,
+                    tuple(d and d.copy() for d in self.drafting),
                     streams,
                 )
                 self.openings = [mark, *self.openings][:OPENINGS]
@@ -126,8 +155,63 @@ class Decoder:
         self.token = int(pick(logits, temperature)[0])
 
     def _settle(self, *arrays):
-        states = self.state.layers + (self.drafting.layers if self.head else [])
-        mx.eval(*arrays, *[v for s in states for v in s.values()])
+        heading, window = self.drafting
+        states = [v for s in self.state.layers for v in s.values()]
+        if heading:
+            states += [v for s in heading.layers for v in s.values()]
+        if window:
+            states += [z for pair in self.flash.keys(window) for z in pair]
+        mx.eval(*arrays, *states)
+
+    def _draft(self):
+        """The draft this round uses: "flash", "head" or None. Each has two
+        rounds first; then the one ahead in tokens a second, but for two
+        rounds of the other every so often, since the text changes under
+        them: every TRY rounds, and half as often each time the other comes
+        back well behind."""
+        both = [name for name in ("flash", "head") if getattr(self, name)]
+        if len(both) < 2:
+            return both[0] if both else None
+        for name in both:
+            if self.lately.get(name, (0, 0, 0))[2] < 2:
+                return name
+        rate = {name: self.lately[name][0] / self.lately[name][1] for name in both}
+        first, other = sorted(both, key=lambda name: -rate[name])
+        self.ahead += 1
+        if self.ahead <= self.wait:
+            return first
+        if self.ahead == self.wait + 2:
+            self.ahead = 0
+            behind = rate[other] < 0.8 * rate[first]
+            self.wait = min(2 * self.wait, self.RARELY) if behind else self.TRY
+        return other
+
+    def _yielded(self, name, tokens, seconds):
+        had, took, rounds = self.lately.get(name, (0, 0, 0))
+        self.lately[name] = (
+            self.LATELY * had + tokens,
+            self.LATELY * took + seconds,
+            rounds + 1,
+        )
+
+    def _keep(self, before, pending, block, count):
+        """Commit the first `count` rows of a round's forward from the marks
+        `before` it."""
+        ids, state, (heading, window), streams = before
+        path = range(count)
+        self.ids = ids + block[:count]
+        self.state = pending.commit(path)
+        # Both drafts follow every round, whichever drafted it. Neither is
+        # computed until its draft reads it: the one not in use costs
+        # nothing until its next rounds, which catch up in one pass.
+        if self.flash:
+            window = self.flash.read(window, pending.taps, count)
+        if self.head:
+            rows = mx.concatenate([streams, pending.streams[: count - 1]])
+            heading = self.head.forward(heading, rows, block[:count]).commit(path)
+        self.drafting = (heading, window)
+        self.streams = pending.streams[count - 1 : count]
+        self.latest = (self.ids, self.state, self.drafting, self.streams)
 
     def tokens(self, limit, temperature=0.0):
         """Up to `limit` tokens, as they are settled. At a temperature above
@@ -135,20 +219,39 @@ class Decoder:
         draw: a draft is one token, so it is accepted with its probability and
         otherwise the draw (which is not it) stands in, as in sampling one
         token at a time."""
-        model, head = self.model, self.head
+        model, head, flash = self.model, self.head, self.flash
         sent = 0
         while sent < limit:
-            count = min(self.drafts, limit - sent - 1)
-            drafted = (
-                head.draft(self.drafting, self.streams, self.token, count)
-                if count > 0
-                else []
-            )
+            began = time.perf_counter()
+            room = limit - sent - 1
+            heading, window = self.drafting
+            name = self._draft() if room > 0 else None
+            if name == "flash":
+                most = min(flash.block - 1, room)
+                drafted, sure = flash.draft(window, self.token, most)
+                # The rows worth verifying: see SURE.
+                held, keep = 1.0, 0
+                while keep < len(drafted) and held * sure[keep] >= self.SURE:
+                    held *= sure[keep]
+                    keep += 1
+                drafted = drafted[:keep]
+            elif name == "head":
+                count = min(self.drafts, room)
+                drafted = head.draft(
+                    heading, self.streams, self.token, count, self.SURE, self.MORE
+                )
+            else:
+                drafted = []
             block = [self.token, *drafted]
             # The round's first token is settled already: sent before the
-            # forward that reads it, which settles the drafts after it.
+            # forward that reads it, which settles the drafts after it. The
+            # time the client takes over it is not the draft's.
+            spent = time.perf_counter() - began
             yield self.token
-            pending = model.forward(self.state, block)
+            began = time.perf_counter()
+            pending = model.forward(
+                self.state, block, taps=flash.layer_ids if flash else ()
+            )
             picks = pick(pending.logits, temperature).tolist()
             kept = 0
             while kept < len(drafted) and drafted[kept] == picks[kept]:
@@ -158,18 +261,22 @@ class Decoder:
                 self.drafted + len(drafted),
                 self.kept + kept,
             )
-            path = range(kept + 1)
-            self.ids = self.ids + block[: kept + 1]
-            self.state = pending.commit(path)
-            if head:
-                before = mx.concatenate([self.streams, pending.streams[:kept]])
-                self.drafting = head.forward(
-                    self.drafting, before, block[: kept + 1]
-                ).commit(path)
-            # Left lazy: the next round's reads evaluate it with its own work.
-            self.streams = pending.streams[kept : kept + 1]
-            del pending  # Before the next forward: see Pending.
-            self.latest = (self.ids, self.state, self.drafting, self.streams)
+            before = (self.ids, self.state, self.drafting, self.streams)
+            self._keep(before, pending, block, kept + 1)
             self.token = picks[kept]
-            yield from block[1 : kept + 1]
+            if name:
+                self._yielded(name, kept + 1, spent + time.perf_counter() - began)
+            taken = 1
+            try:
+                for token in block[1 : kept + 1]:
+                    taken += 1
+                    yield token
+            except GeneratorExit:
+                # The client stopped inside the round (the answer ended):
+                # the state keeps the tokens it took and no more, so that
+                # its next prompt, which has just those, continues it.
+                self._keep(before, pending, block, taken)
+                raise
+            finally:
+                del pending  # Before the next forward: see Pending.
             sent += kept + 1

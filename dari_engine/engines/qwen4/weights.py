@@ -103,6 +103,12 @@ def chunk(x, w):
     return half(x, w) if wide else lin(x, w)
 
 
+def tiled(x, w):
+    """x @ w' for a few rows through the eight-row tiles, which read the
+    packed matrix once for all of them."""
+    return affine_rows(x, w.weight, w.scales, w.biases, w.bits, mx.float32)
+
+
 def lin(x, w):
     """x @ w' for a float or a packed matrix, or a stack of them."""
     if not isinstance(w, Packed):
@@ -116,7 +122,7 @@ def lin(x, w):
     if packed and 2 <= x.shape[0] <= 4 and w.shape[0] >= 2048 and x.shape[1] % 256 == 0:
         return few(x, w)
     if packed and 5 <= x.shape[0] <= 24 and w.shape[0] >= 1024:
-        return affine_rows(x, w.weight, w.scales, w.biases, w.bits, mx.float32)
+        return tiled(x, w)
     return mx.quantized_matmul(x, w.weight, w.scales, w.biases, True, w.group, w.bits)
 
 
