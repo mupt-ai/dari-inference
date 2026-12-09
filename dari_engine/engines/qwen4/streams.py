@@ -48,17 +48,17 @@ def mix(r, h, hidden):
             down.weight, down.scales, down.biases,
             inject.weight, inject.scales, inject.biases,
         ],
-        template=[("K", width), ("D", low), ("STREAMS", streams)],
-        grid=(32 * (low + streams), rows, 1),
+        template=[("K", width), ("D", low), ("STREAMS", streams), ("ROWS", rows)],
+        grid=(32 * (low + streams), 1, 1),
         threadgroup=(32, 1, 1),
         output_shapes=[(rows, low), (rows, streams), (rows, streams)],
         output_dtypes=[mx.float32, mx.float32, mx.float32],
     )  # fmt: skip
     mixed = _up(
         inputs=[h, inv, r["norm"], bottleneck, up.weight, up.scales, up.biases],
-        template=[("H", hidden), ("D", low), ("STREAMS", streams)],
-        grid=(hidden, rows, 1),
-        threadgroup=(32, 1, 1),
+        template=[("H", hidden), ("D", low), ("STREAMS", streams), ("ROWS", rows)],
+        grid=(32 * hidden, 1, 1),
+        threadgroup=(256, 1, 1),
         output_shapes=[(rows, hidden)],
         output_dtypes=[mx.float32],
     )[0]

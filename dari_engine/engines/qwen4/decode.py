@@ -58,7 +58,11 @@ class Decoder:
     # what one draft always did, on tool calls it goes to three.
     MORE = 0.9
     LATELY = 0.9  # What a draft's tokens and seconds keep of the rounds before.
-    TRY, RARELY = 16, 128  # Rounds between two of the draft that is behind.
+    # Rounds between turns of the draft that is behind, and the rounds of a
+    # turn: a round's yield swings with the text, and two rounds are too few
+    # to tell one draft from the other (the one behind then wins a turn by
+    # luck and holds rounds it loses).
+    TRY, RARELY, TURN = 16, 128, 4
 
     def __init__(self, model, head=None, drafts=3, flash=None):
         """`head` is the checkpoint's draft head, verified `drafts` tokens a
@@ -165,7 +169,7 @@ class Decoder:
 
     def _draft(self):
         """The draft this round uses: "flash", "head" or None. Each has two
-        rounds first; then the one ahead in tokens a second, but for two
+        rounds first; then the one ahead in tokens a second, but for TURN
         rounds of the other every so often, since the text changes under
         them: every TRY rounds, and half as often each time the other comes
         back well behind."""
@@ -180,7 +184,7 @@ class Decoder:
         self.ahead += 1
         if self.ahead <= self.wait:
             return first
-        if self.ahead == self.wait + 2:
+        if self.ahead == self.wait + self.TURN:
             self.ahead = 0
             behind = rate[other] < 0.8 * rate[first]
             self.wait = min(2 * self.wait, self.RARELY) if behind else self.TRY

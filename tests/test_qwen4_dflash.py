@@ -25,6 +25,9 @@ class Target:
             rng.standard_normal((VOCAB, HIDDEN)).astype(np.float32)
         )
 
+    def drafting_head(self):
+        return self.head
+
 
 def checkpoint(directory, rng, successor=True, hidden=HIDDEN, vocab=VOCAB):
     """A random draft for a target of `hidden` channels and `vocab` tokens."""

@@ -26,11 +26,12 @@ import mlx.core as mx
 import numpy as np
 
 from . import experts, streams, weights
+from . import weights as weights_module
 from .delta import MAX_ROWS
 from .delta import chain as delta_chain
 from .delta import few as delta_few
 from .delta import rows as delta_rows
-from .weights import Packed, join, lin, tiled, widen
+from .weights import Packed, join, lin, narrow, tiled, widen
 from .weights import rows as embedding
 
 # A Mac with memory to spare beyond the weights (about 21 GiB) and the system.
@@ -38,8 +39,12 @@ ROOMY = mx.device_info()["memory_size"] >= 44 << 30
 # Rows per prompt forward: weights are read once for all, and the more routes
 # an expert gets the fuller its tiles of eight (512 rows read 6-8% faster than
 # 256, for about 1 GiB; on a 36 GB Mac that gigabyte goes to swap and a prompt
-# reads several times slower).
-CHUNK = 512 if ROOMY else 256
+# reads several times slower). On M5 chips the experts' products run on the
+# matrix units, which want more rows still (an M5 Pro's experts run 11
+# TFLOPS at 32 routes an expert and 15 at 64: a 4K-token prompt reads at
+# 2,005 tok/s in 1,024-row chunks and 2,123 in 2,048); an M4 Pro reads
+# 1,024-row chunks a quarter slower.
+CHUNK = (2048 if weights.matrix_accelerator() else 512) if ROOMY else 256
 
 
 _scores = mx.fast.metal_kernel(
@@ -54,6 +59,13 @@ _values = mx.fast.metal_kernel(
     input_names=["weight", "v", "index"],
     output_names=["out"],
     source=experts.shader("attend_values.metal"),
+)
+
+_pick = mx.fast.metal_kernel(
+    name="qwen4_attend_pick",
+    input_names=["dims", "scores", "fresh", "near", "spans"],
+    output_names=["index"],
+    source=experts.shader("attend_pick.metal"),
 )
 
 _chosen = mx.fast.metal_kernel(
@@ -170,10 +182,11 @@ def take(t, at):
 
 
 STEP = 4096  # Storage grows by this many rows: few distinct buffer sizes.
-# The mix kernels read their two matrices once a row (4 MB, 81 times a
-# forward): from four rows to sixteen the eight-row tiles read them once
-# for all, and wider MLX's product wins.
-MIX_TILED = (4, 16)
+# The mix kernels read their two matrices (4 MB, 81 times a forward) once
+# for all rows, but give each output one simdgroup: from seven rows to
+# sixteen the eight-row tiles spread the work wider, and past that MLX's
+# product wins.
+MIX_TILED = (7, 16)
 # On M5 GPUs the experts of rows read in half precision go sorted through
 # MLX's product, but for these row counts, where the tiles are faster.
 GROUPED = weights.FAST and weights.matrix_accelerator()
@@ -181,7 +194,9 @@ TILED_BETWEEN = range(40, 96)
 HALF = {'f16': mx.float16, 'bf16': mx.bfloat16}.get(os.environ.get('QWEN4_ATTEND', 'f16'), mx.float32)
 CHOOSERS = 256  # Threads choosing a row's blocks.
 ATTEND_ROWS = 16  # Up to this many rows attend in one kernel, over named tokens.
+ATTEND_BLOCK = 1024  # Rows of a chunk attending at once.
 SHARE = 8  # Tokens a simdgroup scores.
+SHARED_ROWS = 4  # From this many rows a simdgroup attends for heads sharing keys.
 WIDE = 8  # Value dimensions a simdgroup sums.
 NONE = 0xFFFFFFFF  # No token: a slot of a row's list it does not use.
 AHEAD = 1  # Layers set up before the GPU is given them.
@@ -339,6 +354,7 @@ class Model:
         if isinstance(self.head, Packed) and self.head.bits not in (4, 8):
             self.head_rows = widen(self.head)
         self.mixer = self._residual(w, "hyper_connection_mixer.")
+        self._drafting_head = None
         dim = int(
             c["head_dim"] * c["rope_parameters"].get("partial_rotary_factor", 1.0)
         )
@@ -350,6 +366,10 @@ class Model:
             self._layer(weights, f"layers.{i}.", kind, i + 1 in ple)
             for i, kind in enumerate(c["layer_types"])
         ]
+        if weights_module.INT8:
+            from . import int8
+
+            int8.prepare([self.layers, self.mixer])
 
     def _layer(self, weights, p, kind, ple):
         c = self.config
@@ -461,6 +481,17 @@ class Model:
         rows = Rows(np.arange(len(tokens)) - 1 if parents is None else parents)
         h = mx.tile(embedding(self.embed, mx.array(tokens)), (1, 4))
         return self._run(self.layers, self.mixer, state, tokens, rows, h, last, taps)
+
+    def drafting_head(self):
+        """The output matrix the drafts are scored by, made at first use: the
+        checkpoint's is half a gigabyte a read, and a draft is only a guess,
+        so a 4-bit copy scores it in half the traffic."""
+        if self._drafting_head is None:
+            head = self.head
+            packed = isinstance(head, Packed) and head.shape[1] % 128 == 0
+            wide = packed and head.bits > 4
+            self._drafting_head = narrow(head) if wide else self.head_rows
+        return self._drafting_head
 
     def _run(self, layers, mixer, state, tokens, rows, h, last=False, taps=()):
         H, count, parts, kept = self.hidden, len(tokens), [], {}
@@ -760,70 +791,83 @@ class Model:
         else:
             # Its own open block (static), its chosen committed blocks and its
             # chosen blocks among those this forward closes (on the GPU).
-            first_open = ((positions + 1) // group * group)[:, None]
-            near = np.zeros((R, open_ + R), dtype=bool)
-            near[:, :open_] = done * group + np.arange(open_)[None, :] >= first_open
-            near[:, open_:] = rows.within & (positions[None, :] >= first_open)
-            valid = np.ones((R, count), dtype=bool)
-            valid[:, done:] = rows.within[:, closing]
-            valid = mx.array(valid)
-            scores = mx.maximum(index_q @ groups[:count].T, 0).sum(axis=1)
             # Many blocks score exactly 0 (every head below 0). Which of
             # those fill the budget would be arbitrary, and a forward of other
             # rows could choose others and say something else; they rank
             # below the others, the earliest first, as the reference does
             # when asked to be deterministic. (Two positive scores tied at
             # the cutoff, once in 10^5 selections, stay arbitrary.)
-            rank = mx.where(scores > 0, scores, -1.0 - mx.arange(count))
-            rank = mx.where(valid, rank, -mx.inf)
-            near = mx.array(near)
+            first_open = ((positions + 1) // group * group)[:, None]
+            near = np.zeros((R, open_ + R), dtype=bool)
+            near[:, :open_] = done * group + np.arange(open_)[None, :] >= first_open
+            near[:, open_:] = rows.within & (positions[None, :] >= first_open)
+            scores = mx.maximum(index_q @ groups[:count].T, 0).sum(axis=1)
             if R <= ATTEND_ROWS:
-                top = mx.argpartition(-rank, budget - 1, axis=1)[:, :budget]
-                live = mx.take_along_axis(rank, top, axis=1) > -mx.inf
-                # Its chosen blocks among those this forward closes.
-                fresh = (
-                    (top[:, :, None] == done + mx.arange(len(closing)))
-                    & live[:, :, None]
-                ).any(axis=1)
-            else:
-                # Many rows: chosen on the GPU, where a sort would wait for it.
-                chosen = _chosen(
-                    inputs=[mx.array([count, budget], dtype=mx.uint32), rank],
-                    template=[("GROUP", CHOOSERS)],
+                # A few rows: the blocks chosen and their tokens named in one
+                # launch (see attend_pick.metal).
+                fresh = np.zeros((R, max(len(closing), 1)), dtype=bool)
+                fresh[:, : len(closing)] = rows.within[:, closing]
+                spans = np.zeros((max(len(closing), 1), open_ + R), dtype=bool)
+                np.put_along_axis(spans[: len(closing)], members, True, axis=1)
+                dims = [count, budget, done, open_, len(closing), R]
+                index = _pick(
+                    inputs=[
+                        mx.array(dims, dtype=mx.uint32),
+                        scores,
+                        mx.array(fresh),
+                        mx.array(near),
+                        mx.array(spans),
+                    ],
+                    template=[("GROUP", group), ("THREADS", CHOOSERS)],
                     grid=(CHOOSERS, R, 1),
                     threadgroup=(CHOOSERS, 1, 1),
-                    output_shapes=[(R, count)],
-                    output_dtypes=[mx.bool_],
+                    output_shapes=[(R, budget * group + open_ + R)],
+                    output_dtypes=[mx.uint32],
                 )[0]
-                fresh = chosen[:, done:]
+                out = self._attend(q, keys, values, index)
+                return lin(out * mx.sigmoid(gate), layer["o"])
+            valid = np.ones((R, count), dtype=bool)
+            valid[:, done:] = rows.within[:, closing]
+            rank = mx.where(scores > 0, scores, -1.0 - mx.arange(count))
+            rank = mx.where(mx.array(valid), rank, -mx.inf)
+            # Many rows: chosen on the GPU, where a sort would wait for it.
+            chosen = _chosen(
+                inputs=[mx.array([count, budget], dtype=mx.uint32), rank],
+                template=[("GROUP", CHOOSERS)],
+                grid=(CHOOSERS, R, 1),
+                threadgroup=(CHOOSERS, 1, 1),
+                output_shapes=[(R, count)],
+                output_dtypes=[mx.bool_],
+            )[0]
+            near = mx.array(near)
             if len(closing):
                 spans = np.zeros((len(closing), open_ + R), dtype=np.float32)
                 np.put_along_axis(spans, members, 1.0, axis=1)
+                fresh = chosen[:, done:]
                 near = near | (fresh.astype(mx.float32) @ mx.array(spans) > 0)
-            if R <= ATTEND_ROWS:
-                far = (top[:, :, None] * group + mx.arange(group)).reshape(R, -1)
-                kept = mx.repeat(live & (top < done), group, axis=1)
-                here = done * group + mx.arange(open_ + R)
-                none = mx.array(NONE, dtype=mx.uint32)
-                index = mx.concatenate(
-                    [
-                        mx.where(kept, far.astype(mx.uint32), none),
-                        mx.where(near, here.astype(mx.uint32), none),
-                    ],
-                    axis=1,
-                )
-                out = self._attend(q, keys, values, index)
-                return lin(out * mx.sigmoid(gate), layer["o"])
             mask = mx.concatenate(
                 [mx.repeat(chosen[:, :done], group, axis=1), near], axis=1
             )
         kind = HALF if R >= weights.WIDE else mx.float32
-        out = mx.fast.scaled_dot_product_attention(
-            q.transpose(1, 0, 2)[None].astype(kind),
-            keys[:, :, : T + R].astype(kind),
-            values[:, :, : T + R].astype(kind),
-            scale=hd**-0.5,
-            mask=mask,
+        q = q.transpose(1, 0, 2)[None].astype(kind)
+        keys = keys[:, :, : T + R].astype(kind)
+        values = values[:, :, : T + R].astype(kind)
+        # Rows a block at a time, each over the tokens up to its last row:
+        # the rows of a long chunk's first block skip the keys after it.
+        out = mx.concatenate(
+            [
+                mx.fast.scaled_dot_product_attention(
+                    q[:, :, a : a + ATTEND_BLOCK],
+                    keys[:, :, : T + a + ATTEND_BLOCK],
+                    values[:, :, : T + a + ATTEND_BLOCK],
+                    scale=hd**-0.5,
+                    mask=mask
+                    if isinstance(mask, str)
+                    else mask[a : a + ATTEND_BLOCK, : T + a + ATTEND_BLOCK],
+                )
+                for a in range(0, R, ATTEND_BLOCK)
+            ],
+            axis=2,
         )
         out = out[0].transpose(1, 0, 2).reshape(R, nh * hd)
         return lin(out * mx.sigmoid(gate), layer["o"])
@@ -833,11 +877,14 @@ class Model:
         for it (NONE where it has fewer), read where they lie."""
         R, nh, hd = q.shape
         count = index.shape[1]
-        shape = [("NH", nh), ("KVH", self.config["num_key_value_heads"]), ("HD", hd)]
+        kvh = self.config["num_key_value_heads"]
+        # Heads sharing keys share a simdgroup once rows fill the GPU.
+        g = nh // kvh if R >= SHARED_ROWS else 1
+        shape = [("NH", nh), ("KVH", kvh), ("HD", hd), ("G", g)]
         scores = _scores(
             inputs=[q, keys, index],
             template=[*shape, ("SHARE", SHARE)],
-            grid=(32 * -(-count // SHARE), nh, R),
+            grid=(32 * -(-count // SHARE), nh // g, R),
             threadgroup=(32, 1, 1),
             output_shapes=[(R, nh, count)],
             output_dtypes=[mx.float32],
@@ -845,7 +892,7 @@ class Model:
         return _values(
             inputs=[mx.softmax(scores, axis=-1), values, index],
             template=[*shape, ("WIDE", WIDE)],
-            grid=(32 * -(-hd // WIDE), nh, R),
+            grid=(32 * -(-hd // WIDE), nh // g, R),
             threadgroup=(32, 1, 1),
             output_shapes=[(R, nh * hd)],
             output_dtypes=[mx.float32],
@@ -937,15 +984,20 @@ class Head:
         does not repay. Without either the steps stay on the GPU (the head
         reads no n-gram table, so needs no token on the CPU) until the list
         is read."""
+        m, vocab = self.model, self.model.drafting_head()
         drafted, token, held = [], mx.array([token]), 1.0
         for _ in range(count):
             pending = self.forward(state, streams, token)
-            token = mx.argmax(pending.logits, axis=-1)
             state, streams = pending.commit([0]), pending.streams
-            if sure or more:
-                best = mx.max(pending.logits, axis=-1)
-                held *= mx.exp(best - mx.logsumexp(pending.logits, axis=-1)).item()
             del pending  # Before the next forward: see Pending.
+            # Scored by the drafts' copy of the output matrix, not the
+            # checkpoint's (the forward's own logits are never computed).
+            x = m._mix(self.mixer, streams)[0].astype(mx.float32)
+            logits = lin(x, vocab)
+            token = mx.argmax(logits, axis=-1)
+            if sure or more:
+                best = mx.max(logits, axis=-1)
+                held *= mx.exp(best - mx.logsumexp(logits, axis=-1)).item()
             if held < sure:
                 break
             drafted.append(token)

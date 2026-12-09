@@ -45,22 +45,6 @@ def top(logits, count, chunk=512):
     return mx.take_along_axis(within, best, axis=-1)
 
 
-def narrow(head, step=1 << 14):
-    """A packed vocabulary head on a 4-bit grid, some rows at a time: all of
-    it in float32 at once would be two gigabytes."""
-    parts = []
-    for at in range(0, head.shape[0], step):
-        rows = head[slice(at, at + step)]
-        full = mx.dequantize(rows.weight, rows.scales, rows.biases, rows.group, rows.bits)
-        part = mx.quantize(full, group_size=64, bits=4)
-        mx.eval(part)
-        parts.append(part)
-    weight, scales, biases = (mx.concatenate(field) for field in zip(*parts))
-    scales, biases = scales.astype(mx.float32), biases.astype(mx.float32)
-    mx.eval(weight, scales, biases)
-    return Packed(weight, scales, biases, 4, 64)
-
-
 class Window:
     """The draft's keys and values, a pair per layer, for the committed
     positions it still attends to: the last `sliding_window` of `pos`. The
@@ -102,12 +86,7 @@ class DFlash:
                 return m
             return Packed(*mx.quantize(m, group_size=64, bits=8), 8, 64)
 
-        # The drafts are scored by the target's vocabulary head, half a
-        # gigabyte a block as the target reads it. A draft is only a guess:
-        # a 4-bit copy scores it in half the traffic.
-        head = model.head
-        packed = isinstance(head, Packed) and head.bits > 4 and head.shape[1] % 128 == 0
-        self.head = narrow(head) if packed else None
+        self.head = model.drafting_head()
         self.fc, self.hidden_norm, self.norm = (
             t("fc.weight"),
             w["hidden_norm.weight"],
@@ -139,6 +118,7 @@ class DFlash:
                     "mlp_kernel": t(p + "mlp_conv.kernel_projection.weight"),
                 }
             )
+        self.parts = [self._layer(layer) for layer in self.layers]
         s = "candidate_selector."
         self.hidden_projection = w[s + "hidden_projection.weight"]
         # A row per token and read a few rows a block: kept as stored.
@@ -154,6 +134,34 @@ class DFlash:
             self.predecessor,
             self.successor,
         )
+
+    def _layer(self, layer):
+        """A layer's work before its attention and after it, each compiled:
+        the same shapes every block, and some forty small launches fewer."""
+        B = self.block
+
+        def before(stream, x):
+            stream = stream + x
+            h = norm(stream, layer["input"])
+            kernel = lin(h, layer["attention_kernel"]).reshape(B, 2, 2, -1)
+            h = self._convolve(h, kernel[:, 0], layer["attention_taps"][0])
+            q = self._heads(lin(h, layer["q"]), self.heads, layer["q_norm"])
+            k = self._heads(lin(h, layer["k"]), self.kv_heads, layer["k_norm"])
+            v = self._heads(lin(h, layer["v"]), self.kv_heads)
+            return stream, kernel, q, k, v
+
+        def after(stream, kernel, a):
+            a = lin(a, layer["o"])
+            stream = stream + self._convolve(a, kernel[:, 1], layer["attention_taps"][1])
+            h = norm(stream, layer["post"])
+            kernel = lin(h, layer["mlp_kernel"]).reshape(B, 2, 2, -1)
+            h = self._convolve(h, kernel[:, 0], layer["mlp_taps"][0])
+            gu = lin(h, layer["gate_up"])
+            g, u = gu[:, : gu.shape[1] // 2], gu[:, gu.shape[1] // 2 :]
+            x = lin(g * mx.sigmoid(g) * u, layer["down"])
+            return stream, self._convolve(x, kernel[:, 1], layer["mlp_taps"][1])
+
+        return mx.compile(before), mx.compile(after)
 
     def _heads(self, x, n, weight=None):
         x = x.reshape(1, x.shape[0], n, self.head_dim)
@@ -238,36 +246,20 @@ class DFlash:
         )
         mask = mx.concatenate([mx.zeros((B, width)), inner], axis=1)
         stream = mx.zeros_like(x)
-        for layer, (ck, cv) in zip(self.layers, context):
-            stream = stream + x
-            h = norm(stream, layer["input"])
-            kernel = lin(h, layer["attention_kernel"]).reshape(B, 2, 2, -1)
-            h = self._convolve(h, kernel[:, 0], layer["attention_taps"][0])
-            q = self._rope(
-                self._heads(lin(h, layer["q"]), self.heads, layer["q_norm"]), position
-            )
-            k = self._rope(
-                self._heads(lin(h, layer["k"]), self.kv_heads, layer["k_norm"]),
-                position,
-            )
-            v = self._heads(lin(h, layer["v"]), self.kv_heads)
-            a = mx.fast.scaled_dot_product_attention(
-                q,
-                mx.concatenate([ck, k], axis=2),
-                mx.concatenate([cv, v], axis=2),
-                scale=self.head_dim**-0.5,
-                mask=mask,
-            )
-            a = lin(a.transpose(0, 2, 1, 3).reshape(B, -1), layer["o"])
-            a = self._convolve(a, kernel[:, 1], layer["attention_taps"][1])
-            stream = stream + a
-            h = norm(stream, layer["post"])
-            kernel = lin(h, layer["mlp_kernel"]).reshape(B, 2, 2, -1)
-            h = self._convolve(h, kernel[:, 0], layer["mlp_taps"][0])
-            gu = lin(h, layer["gate_up"])
-            g, u = gu[:, : gu.shape[1] // 2], gu[:, gu.shape[1] // 2 :]
-            x = lin(g * mx.sigmoid(g) * u, layer["down"])
-            x = self._convolve(x, kernel[:, 1], layer["mlp_taps"][1])
+        share = self.heads // self.kv_heads
+        for (before, after), (ck, cv) in zip(self.parts, context):
+            stream, kernel, q, k, v = before(stream, x)
+            q, k = self._rope(q, position), self._rope(k, position)
+            # Two products, each query head's rows beside the others sharing
+            # its keys: a third faster than MLX's attention for so few rows.
+            q = q.reshape(self.kv_heads, share * B, self.head_dim)
+            k = mx.concatenate([ck, k], axis=2)[0]
+            v = mx.concatenate([cv, v], axis=2)[0]
+            s = (q @ k.swapaxes(-1, -2)) * self.head_dim**-0.5
+            s = mx.softmax(s.reshape(self.kv_heads, share, B, -1) + mask, axis=-1)
+            a = s.reshape(self.kv_heads, share * B, -1) @ v
+            a = a.reshape(self.heads, B, self.head_dim).transpose(1, 0, 2)
+            stream, x = after(stream, kernel, a.reshape(B, -1))
         return norm(stream + x, self.norm)
 
     def propose(self, context, position, token, depth=None, select=True):
@@ -283,7 +275,7 @@ class DFlash:
     def sure(self, context, position, token, depth=None, select=True):
         depth = depth or self.block - 1
         rows = self.rows(context, position, token)[1 : depth + 1]
-        logits = lin(rows, self.head or self.model.head_rows)
+        logits = lin(rows, self.head)
         total = mx.logsumexp(logits, axis=-1)
         if not select:
             best = mx.argmax(logits, axis=-1)

@@ -11,6 +11,7 @@ import numpy as np
 
 from unittest import mock
 
+from dari_engine.engines.inkling.matrix_device import matrix_accelerator
 from dari_engine.engines.qwen4 import decode, delta, experts, model as model_module
 from dari_engine.engines.qwen4 import weights as weights_module
 from dari_engine.engines.qwen4.decode import Decoder, pick
@@ -60,6 +61,24 @@ class Forward(unittest.TestCase):
             rows.append(logits)
             state = pending.commit(range(len(pending.tokens)))
         np.testing.assert_allclose(np.concatenate(rows), self.logits, atol=TOLERANCE)
+
+    def test_a_chain_in_spans_matches_the_reference(self):
+        # A chain longer than a span is solved a span at a time, each from
+        # the state the last left, and attends a block of rows at a time; a
+        # chunk's first rows can still commit.
+        with mock.patch.object(delta, "SPAN", 12), mock.patch.object(
+            model_module, "ATTEND_BLOCK", 12
+        ):
+            state, rows = self.model.state(), []
+            for i in range(0, 96, 40):
+                logits, pending = self.run_rows(state, self.ids[i : i + 40])
+                rows.append(logits)
+                state = pending.commit(range(len(pending.tokens)))
+            np.testing.assert_allclose(np.concatenate(rows), self.logits, atol=TOLERANCE)
+            whole = self.model.forward(self.model.state(), self.ids[:40])
+            state = whole.commit(range(30))
+            logits, _ = self.run_rows(state, self.ids[30:60])
+        np.testing.assert_allclose(logits, self.logits[30:60], atol=TOLERANCE)
 
     def test_a_long_chain_in_slices_matches_the_reference(self):
         # The rule takes MAX_ROWS rows at once; a longer chunk goes in slices.
@@ -381,10 +400,10 @@ class DraftHead(unittest.TestCase):
             decoder._yielded(name, *((6, 0.06) if name == "flash" else (2, 0.03)))
         self.assertEqual(used[:4], ["flash", "flash", "head", "head"])
         self.assertEqual(used[4:20], ["flash"] * 16)
-        self.assertEqual(used[20:22], ["head"] * 2)
+        self.assertEqual(used[20:24], ["head"] * 4)
         # The head came back well behind: it waits twice as long for its next.
-        self.assertEqual(used[22:54], ["flash"] * 32)
-        self.assertEqual(used[54:56], ["head"] * 2)
+        self.assertEqual(used[24:56], ["flash"] * 32)
+        self.assertEqual(used[56:60], ["head"] * 4)
 
     def test_a_continued_prompt_reads_only_the_new_tokens(self):
         ids = tokens().tolist()
@@ -471,6 +490,26 @@ class DraftHead(unittest.TestCase):
         drafted = draft.draft(state, streams[-1:], 5, 4)
         self.assertEqual(len(drafted), 4)
         self.assertEqual(state.pos, 39)
+
+
+@unittest.skipUnless(
+    mx.metal.is_available() and matrix_accelerator(), "requires matrix accelerator"
+)
+class Int8Products(unittest.TestCase):
+    def test_a_chunk_product_in_integers_is_the_product(self):
+        from dari_engine.engines.qwen4 import int8
+
+        mx.random.seed(3)
+        for bits, rows, n in ((4, 1024, 260), (8, 77, 192)):
+            with self.subTest(bits=bits, rows=rows):
+                full = 0.05 * mx.random.normal((n, 512))
+                w = Packed(*mx.quantize(full, group_size=64, bits=bits), bits, 64)
+                x = mx.random.normal((rows, 512)).astype(mx.bfloat16)
+                exact = x.astype(mx.float32) @ w.rows(mx.arange(n)).T
+                got = int8.product(x, w, mx.bfloat16).astype(mx.float32)
+                self.assertEqual(got.shape, (rows, n))
+                error = mx.sqrt(mx.mean((got - exact) ** 2) / mx.mean(exact**2))
+                self.assertLess(error.item(), 0.03)
 
 
 if __name__ == "__main__":

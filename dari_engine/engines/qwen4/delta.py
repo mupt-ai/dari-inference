@@ -107,6 +107,11 @@ _inverse = mx.fast.metal_kernel(
 )
 
 BLOCK = 64  # Rows of a chain solved by one inverse.
+# Rows of a chain solved together. The products between rows grow with the
+# square of their count: past this a chain is solved in spans, each starting
+# from the state the one before it left (on an M5 Pro a 1,024-row chunk took
+# 212 ms of DeltaNet whole and 2 x 95 in two spans).
+SPAN = 512
 HALF = mx.float16
 
 
@@ -148,6 +153,23 @@ def chain(S, kept, read, ends, conv, beta, cum, norm, dims):
     neighbouring blocks into fewer, larger ones is slower.)"""
     kh, kd, vh, vd = dims
     count, share = read.shape[0], vh // kh
+    if count > SPAN:
+        first, after = chain(S, kept, read[:SPAN], ends, conv, beta[:SPAN], cum[:SPAN], norm, dims)
+        keep = kept.shape[0]
+        rest, later = chain(
+            after(SPAN),
+            read[SPAN - keep : SPAN, : ends[0]].astype(kept.dtype),
+            read[SPAN:],
+            ends,
+            conv,
+            beta[SPAN:],
+            cum[SPAN:] - cum[SPAN - 1 : SPAN],
+            norm,
+            dims,
+        )
+        return mx.concatenate([first, rest]), lambda rows: (
+            after(rows) if rows <= SPAN else later(rows - SPAN)
+        )
     # The row count is an input: as a constant every prompt length would
     # compile the kernels again.
     rows = mx.array([count], dtype=mx.uint32)

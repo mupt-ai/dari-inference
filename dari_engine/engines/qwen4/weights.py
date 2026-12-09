@@ -61,6 +61,9 @@ class Packed:
 FAST = os.environ.get("QWEN4_PREFILL_FAST", "1") != "0"
 WIDE = 17 if FAST else 1 << 30  # Rows from which products run in WIDE_DTYPE.
 WIDE_DTYPE = mx.bfloat16
+# On M5 GPUs the dense products of a prompt chunk run in 8-bit integers:
+# QWEN4_INT8=0 turns it off.
+INT8 = FAST and matrix_accelerator() and os.environ.get("QWEN4_INT8", "1") != "0"
 
 
 _few = mx.fast.metal_kernel(
@@ -89,8 +92,14 @@ def few(x, w):
 def half(x, w):
     """x @ w' for a prompt chunk and a packed matrix, in half precision:
     MLX's tiled product (on M5 GPUs the neural accelerators run it several
-    times faster than float32). Scales and biases in the same type: float32
-    ones would promote the product back to float32."""
+    times faster than float32), or there the 8-bit integer one for the
+    matrices the model gave a copy when it loaded (see int8.prepare).
+    Scales and biases in the same type: float32 ones would promote the
+    product back to float32."""
+    if INT8 and getattr(w, "int8", None) is not None:
+        from . import int8
+
+        return int8.product(x, w, WIDE_DTYPE)
     scales, biases = w.scales.astype(WIDE_DTYPE), w.biases.astype(WIDE_DTYPE)
     return mx.quantized_matmul(
         x.astype(WIDE_DTYPE), w.weight, scales, biases, True, w.group, w.bits
@@ -107,6 +116,22 @@ def tiled(x, w):
     """x @ w' for a few rows through the eight-row tiles, which read the
     packed matrix once for all of them."""
     return affine_rows(x, w.weight, w.scales, w.biases, w.bits, mx.float32)
+
+
+def narrow(head, step=1 << 14):
+    """A packed vocabulary head on a 4-bit grid, some rows at a time: all of
+    it in float32 at once would be two gigabytes."""
+    parts = []
+    for at in range(0, head.shape[0], step):
+        rows = head[slice(at, at + step)]
+        full = mx.dequantize(rows.weight, rows.scales, rows.biases, rows.group, rows.bits)
+        part = mx.quantize(full, group_size=64, bits=4)
+        mx.eval(part)
+        parts.append(part)
+    weight, scales, biases = (mx.concatenate(field) for field in zip(*parts))
+    scales, biases = scales.astype(mx.float32), biases.astype(mx.float32)
+    mx.eval(weight, scales, biases)
+    return Packed(weight, scales, biases, 4, 64)
 
 
 def lin(x, w):
