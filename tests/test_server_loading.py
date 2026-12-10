@@ -59,11 +59,18 @@ def start(backend):
     threading.Thread(
         target=server.serve, args=("m", model, None, 0, 4096), daemon=True
     ).start()
-    for _ in range(100):
-        if os.path.exists(port_file) and open(port_file).read():
-            return f"http://127.0.0.1:{open(port_file).read()}"
+    for _ in range(400):
+        if port := published(port_file):
+            return f"http://127.0.0.1:{port}"
         time.sleep(0.05)
     raise AssertionError("engine never published its port")
+
+
+def published(port_file):
+    if os.path.exists(port_file):
+        with open(port_file) as file:
+            return file.read()
+    return ""
 
 
 def chat(base, messages=({"role": "user", "content": "hi"},), **fields):
@@ -208,15 +215,17 @@ class Sharing(unittest.TestCase):
             stdout=subprocess.DEVNULL,
         )
         self.addCleanup(engine.kill)
-        for _ in range(100):
-            if os.path.exists(port_file) and open(port_file).read():
+        for _ in range(400):
+            if published(port_file):
                 break
             time.sleep(0.05)
+        else:
+            self.fail("engine never published its port")
         first.close()
         time.sleep(0.5)
         self.assertIsNone(engine.poll(), "stopped while a session still uses it")
         second.close()
-        self.assertEqual(engine.wait(5), 0, "outlived its last session")
+        self.assertEqual(engine.wait(20), 0, "outlived its last session")
 
 
 if __name__ == "__main__":

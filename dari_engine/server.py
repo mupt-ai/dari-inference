@@ -3,6 +3,7 @@
 import fcntl
 import json
 import os
+import socketserver
 import threading
 import time
 import uuid
@@ -231,6 +232,12 @@ class ChatHandler(BaseHTTPRequestHandler):
 class Server(ThreadingHTTPServer):
     daemon_threads = True
     served = False  # Whether a request was handled since the last poll.
+
+    def server_bind(self):
+        # HTTPServer's own looks up the host's full name, a reverse DNS query
+        # that takes seconds on some Macs and nothing here reads.
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
 
     def process_request(self, request, client_address):
         super().process_request(request, client_address)
