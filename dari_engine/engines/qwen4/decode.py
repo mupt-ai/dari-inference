@@ -19,7 +19,9 @@ import time
 
 import mlx.core as mx
 
+from .dflash import LookupIndex, Window
 from .model import CHUNK, ROOMY
+from .weights import matrix_accelerator
 
 
 # Conversations kept besides the current one, each with its storage (0.7 GiB
@@ -57,12 +59,29 @@ class Decoder:
     # it is this sure of those it has: on prose it stops at one and costs
     # what one draft always did, on tool calls it goes to three.
     MORE = 0.9
-    LATELY = 0.9  # What a draft's tokens and seconds keep of the rounds before.
+    LATELY = 0.8  # What a draft's tokens and seconds keep of the rounds before.
+    # A 3-draft head tops out near 2.5 tokens/round; while DFlash averages at
+    # least this many tokens/round, probing the head only loses time.
+    FLASH_ENOUGH = 2.5
+    # Verification tree width and measured round cost (ms, R=1..16) for DFlash2
+    # selector trees: explicitly encodes the R=8 -> R=9 8x8-tile step cliff so
+    # trees stay within <=8 rows unless a wider subtree strictly pays for it.
+    TREE_ROWS = 16
+    LOOKUP = True
+    ROUND_COST = (
+        (
+            17.3, 20.7, 22.1, 23.5, 24.2, 24.9, 26.3, 27.6,
+            30.6, 31.4, 32.3, 33.1, 34.1, 35.1, 36.0, 37.0,
+        )
+        if matrix_accelerator()
+        else (
+            20.8, 24.4, 27.9, 31.5, 30.7, 31.9, 32.9, 33.7,
+            44.1, 45.6, 47.0, 48.4, 49.7, 51.1, 52.4, 53.7,
+        )
+    )
     # Rounds between turns of the draft that is behind, and the rounds of a
-    # turn: a round's yield swings with the text, and two rounds are too few
-    # to tell one draft from the other (the one behind then wins a turn by
-    # luck and holds rounds it loses).
-    TRY, RARELY, TURN = 16, 128, 4
+    # turn when DFlash is below FLASH_ENOUGH.
+    TRY, RARELY, TURN = 16, 128, 2
 
     def __init__(self, model, head=None, drafts=3, flash=None):
         """`head` is the checkpoint's draft head, verified `drafts` tokens a
@@ -76,9 +95,11 @@ class Decoder:
         self.openings = []  # States after openings, the last used first.
         self.others = []  # The marks of the conversations before this one.
         self.reused = 0  # Of the last prompt, how many tokens were not read again.
-        # Each draft's tokens, seconds and rounds lately, the rounds since
-        # the one behind had its two, and how many it waits for the next.
+        # Each draft's tokens, seconds, rounds and EWMA weight lately, the
+        # rounds since the one behind had its turn, and how many it waits.
         self.lately, self.ahead, self.wait = {}, 0, self.TRY
+        self._last_draft = None
+        self._lookup = LookupIndex() if flash else None
 
     def start(self, prompt, temperature=0.0, opening=0):
         """Read the prompt; the first generated token is then pending. A
@@ -117,35 +138,58 @@ class Decoder:
                 c for c in self.others if not any(mark is kept for kept in c)
             ]
             self.others = [before, *waiting][:OTHERS]
+        if self._lookup is not None and (
+            mark is not self.latest or len(self._lookup.tokens) > len(self.ids)
+        ):
+            self._lookup = LookupIndex()
         cut = opening - len(self.ids)  # Where the opening ends in what is left.
         if opening < OPENING or not 0 < cut < len(prompt):
             cut = 0
         self.ids = self.ids + list(prompt)
         model.expect(self.state, prompt)
         starts = [*range(0, cut, CHUNK), *range(cut, len(prompt), CHUNK)]
+        flash_win = getattr(flash, "window", len(prompt)) if flash else 0
         for i, end in zip(starts, [*starts[1:], len(prompt)]):
             chunk = prompt[i:end]
-            taps = flash.layer_ids if flash else ()
-            pending = model.forward(self.state, chunk, last=True, taps=taps)
+            need_flash = bool(
+                flash
+                and (
+                    end > len(prompt) - flash_win
+                    or (cut and i < cut and end > cut - flash_win)
+                )
+            )
+            taps = flash.layer_ids if need_flash else ()
+            want_logits = end == len(prompt)
+            pending = model.forward(
+                self.state, chunk, last=True, taps=taps, logits=want_logits
+            )
             self.state = pending.commit(range(len(chunk)))
             heading, window = self.drafting
             if flash:
-                window = flash.read(window, pending.taps)
+                if need_flash:
+                    window = flash.read(window, pending.taps)
+                else:
+                    window = Window(
+                        window.layers,
+                        window.pos + len(chunk),
+                        window.tail,
+                        window.cursor,
+                        window.valid,
+                    )
             if head:
                 # The head pairs each row's streams with the token after it.
                 before = pending.streams[:-1]
                 if streams is not None:
                     before = mx.concatenate([streams, before])
                 paired = chunk if streams is not None else chunk[1:]
-                if paired:
-                    heading = head.forward(heading, before, paired).commit(
-                        range(len(paired))
-                    )
+                heading = self._flush_head(heading, before if paired else None, paired)
             self.drafting = (heading, window)
-            streams, logits = pending.streams[-1:], pending.logits[-1:]
+            streams = pending.streams[-1:]
+            logits = pending.logits[-1:] if want_logits else None
             # Dropped before the next forward: see Pending.
             del pending
-            self._settle(logits, streams)
+            settle = (logits, streams) if want_logits else (streams,)
+            self._settle(*settle, flush_flash=(end == cut or want_logits))
             if end == cut:
                 mark = (
                     self.ids[:opening],
@@ -156,29 +200,47 @@ class Decoder:
                 self.openings = [mark, *self.openings][:OPENINGS]
         self.streams = streams
         self.base = self.latest = (self.ids, self.state, self.drafting, streams)
+        self.wait = self.TRY
+        self.ahead = min(self.ahead, self.TRY)
+        if len(self.lately) >= 2:
+            for name, (had, took, rounds, weight) in list(self.lately.items()):
+                if weight > 1.0:
+                    scale = 1.0 / weight
+                    self.lately[name] = (had * scale, took * scale, rounds, 1.0)
         self.token = int(pick(logits, temperature)[0])
 
-    def _settle(self, *arrays):
+    def _settle(self, *arrays, flush_flash=True):
         heading, window = self.drafting
         states = [v for s in self.state.layers for v in s.values()]
         if heading:
             states += [v for s in heading.layers for v in s.values()]
         if window:
-            states += [z for pair in self.flash.keys(window) for z in pair]
+            if flush_flash:
+                states += [z for pair in self.flash.keys(window) for z in pair]
+            elif window.tail:
+                states += list(window.tail)
         mx.eval(*arrays, *states)
 
     def _draft(self):
-        """The draft this round uses: "flash", "head" or None. Each has two
-        rounds first; then the one ahead in tokens a second, but for TURN
-        rounds of the other every so often, since the text changes under
-        them: every TRY rounds, and half as often each time the other comes
-        back well behind."""
+        """The draft this round uses: "flash", "head" or None. Starts on
+        DFlash and keeps it while it averages at least FLASH_ENOUGH tokens per
+        round (beyond what a 3-draft head can beat). When DFlash drops below
+        that (e.g. an out-of-distribution tool turn), probes the head and runs
+        whichever yields more tokens a second, with periodic TURN-round probes
+        of the other."""
         both = [name for name in ("flash", "head") if getattr(self, name)]
         if len(both) < 2:
             return both[0] if both else None
-        for name in both:
-            if self.lately.get(name, (0, 0, 0))[2] < 2:
-                return name
+        flash_had, _, flash_rounds, flash_w = self.lately.get(
+            "flash", (0.0, 0.0, 0, 0.0)
+        )
+        if flash_rounds < 2:
+            return "flash"
+        if flash_had / flash_w >= self.FLASH_ENOUGH:
+            self.ahead = 0
+            return "flash"
+        if self.lately.get("head", (0.0, 0.0, 0, 0.0))[2] < 2:
+            return "head"
         rate = {name: self.lately[name][0] / self.lately[name][1] for name in both}
         first, other = sorted(both, key=lambda name: -rate[name])
         self.ahead += 1
@@ -191,30 +253,76 @@ class Decoder:
         return other
 
     def _yielded(self, name, tokens, seconds):
-        had, took, rounds = self.lately.get(name, (0, 0, 0))
+        had, took, rounds, weight = self.lately.get(name, (0.0, 0.0, 0, 0.0))
         self.lately[name] = (
             self.LATELY * had + tokens,
             self.LATELY * took + seconds,
             rounds + 1,
+            self.LATELY * weight + 1.0,
         )
 
-    def _keep(self, before, pending, block, count):
-        """Commit the first `count` rows of a round's forward from the marks
+    def _queue_head(self, heading, rows, kept):
+        """Defer the head's KV update across rounds so DFlash rounds build zero
+        head graphs and catch-up runs in one batched KV-only Head.read()."""
+        if not hasattr(self.head, "read"):
+            return self.head.forward(heading, rows, kept).commit(range(len(kept)))
+        queued = heading.__class__.__new__(heading.__class__)
+        queued.pos, queued.half_pos, queued.ids = heading.pos, heading.half_pos, heading.ids
+        queued.layers = heading.layers
+        queued.pending_read = (*getattr(heading, "pending_read", ()), (rows, kept))
+        return queued
+
+    def _flush_head(self, heading, extra_rows=None, extra_tokens=()):
+        """Apply any queued decode KV updates (plus optional prefill rows) in
+        one batched KV-only Head.read() call."""
+        queued = getattr(heading, "pending_read", ()) if heading else ()
+        if not queued and not extra_tokens:
+            return heading
+        rows_list = [r for r, _ in queued]
+        toks = [t for _, ks in queued for t in ks]
+        if extra_tokens:
+            rows_list.append(extra_rows)
+            toks.extend(extra_tokens)
+        rows = rows_list[0] if len(rows_list) == 1 else mx.concatenate(rows_list)
+        if hasattr(self.head, "read"):
+            return self.head.read(heading, rows, toks)
+        return self.head.forward(heading, rows, toks, last=True).commit(range(len(toks)))
+
+    def _keep(self, before, pending, block, path):
+        """Commit the rows along `path` of a round's forward from the marks
         `before` it."""
         ids, state, (heading, window), streams = before
-        path = range(count)
-        self.ids = ids + block[:count]
+        if isinstance(path, int):
+            path = list(range(path))
+        else:
+            path = list(path)
+        kept = [block[i] for i in path]
+        is_prefix = path == list(range(len(path)))
+        self.ids = ids + kept
         self.state = pending.commit(path)
         # Both drafts follow every round, whichever drafted it. Neither is
         # computed until its draft reads it: the one not in use costs
         # nothing until its next rounds, which catch up in one pass.
         if self.flash:
-            window = self.flash.read(window, pending.taps, count)
+            taps = pending.taps
+            if is_prefix:
+                window = self.flash.read(window, taps, len(path))
+            else:
+                at = mx.array(path)
+                window = self.flash.read(
+                    window, {L: taps[L][at] for L in self.flash.layer_ids}
+                )
         if self.head:
-            rows = mx.concatenate([streams, pending.streams[: count - 1]])
-            heading = self.head.forward(heading, rows, block[:count]).commit(path)
+            if len(path) == 1:
+                rows = streams
+            elif is_prefix:
+                rows = mx.concatenate([streams, pending.streams[: len(path) - 1]])
+            else:
+                rows = mx.concatenate([streams, pending.streams[mx.array(path[:-1])]])
+            heading = self._queue_head(heading, rows, kept)
         self.drafting = (heading, window)
-        self.streams = pending.streams[count - 1 : count]
+        last = path[-1]
+        self.streams = pending.streams[last : last + 1]
         self.latest = (self.ids, self.state, self.drafting, self.streams)
 
     def tokens(self, limit, temperature=0.0):
@@ -226,27 +334,64 @@ class Decoder:
         model, head, flash = self.model, self.head, self.flash
         sent = 0
         while sent < limit:
-            began = time.perf_counter()
             room = limit - sent - 1
             heading, window = self.drafting
             name = self._draft() if room > 0 else None
+            # Exclude deferred catch-up work from the other drafter's rounds so
+            # switching never distorts a drafter's measured tok/s.
+            if name == "flash" and len(getattr(window, "tail", ())) > 1:
+                mx.eval(*[z for pair in flash.keys(window) for z in pair])
+            elif name == "head" and heading and self._last_draft == "flash":
+                heading = self._flush_head(heading)
+                self.drafting = (heading, window)
+                mx.eval(*[v for s in heading.layers for v in s.values()])
+            self._last_draft = name
+            began = time.perf_counter()
+            parents = None
             if name == "flash":
                 most = min(flash.block - 1, room)
-                drafted, sure = flash.draft(window, self.token, most)
-                # The rows worth verifying: see SURE.
-                held, keep = 1.0, 0
-                while keep < len(drafted) and held * sure[keep] >= self.SURE:
-                    held *= sure[keep]
-                    keep += 1
-                drafted = drafted[:keep]
+                if hasattr(flash, "tree"):
+                    chain, match_len = (), 0
+                    if self.LOOKUP and self._lookup is not None:
+                        idx = self._lookup
+                        if len(idx.tokens) < len(self.ids):
+                            idx.append(self.ids[len(idx.tokens) :])
+                        idx.append((self.token,))
+                        if idx.match_len:
+                            chain = idx.proposals(min(self.TREE_ROWS - 1, room))
+                            match_len = idx.match_len
+                    recent = (*self.ids[-63:], self.token)
+                    block, parents = flash.tree(
+                        window,
+                        self.token,
+                        min(self.TREE_ROWS, room + 1),
+                        None if self.SURE == 0.0 else self.ROUND_COST,
+                        most,
+                        chain=chain,
+                        match_len=match_len,
+                        recent=recent,
+                    )
+                    drafted = block[1:]
+                else:
+                    drafted, sure = flash.draft(window, self.token, most)
+                    held, keep = 1.0, 0
+                    while keep < len(drafted) and held * sure[keep] >= self.SURE:
+                        held *= sure[keep]
+                        keep += 1
+                    drafted = drafted[:keep]
+                    block = [self.token, *drafted]
             elif name == "head":
+                if getattr(heading, "pending_read", ()):
+                    heading = self._flush_head(heading)
+                    self.drafting = (heading, window)
                 count = min(self.drafts, room)
                 drafted = head.draft(
                     heading, self.streams, self.token, count, self.SURE, self.MORE
                 )
+                block = [self.token, *drafted]
             else:
                 drafted = []
-            block = [self.token, *drafted]
+                block = [self.token]
             # The round's first token is settled already: sent before the
             # forward that reads it, which settles the drafts after it. The
             # time the client takes over it is not the draft's.
@@ -254,32 +399,48 @@ class Decoder:
             yield self.token
             began = time.perf_counter()
             pending = model.forward(
-                self.state, block, taps=flash.layer_ids if flash else ()
+                self.state, block, parents, taps=flash.layer_ids if flash else ()
             )
             picks = pick(pending.logits, temperature).tolist()
-            kept = 0
-            while kept < len(drafted) and drafted[kept] == picks[kept]:
-                kept += 1
+            if parents is None:
+                kept = 0
+                while kept < len(drafted) and drafted[kept] == picks[kept]:
+                    kept += 1
+                path = list(range(kept + 1))
+            else:
+                children = [[] for _ in range(len(block))]
+                for i in range(1, len(block)):
+                    children[parents[i]].append(i)
+                path = [0]
+                while True:
+                    want = picks[path[-1]]
+                    nxt = next((ch for ch in children[path[-1]] if block[ch] == want), None)
+                    if nxt is None:
+                        break
+                    path.append(nxt)
+                kept = len(path) - 1
+            if parents is not None and hasattr(flash, "observe_tree"):
+                flash.observe_tree(path, picks)
             self.rounds, self.drafted, self.kept = (
                 self.rounds + 1,
                 self.drafted + len(drafted),
                 self.kept + kept,
             )
             before = (self.ids, self.state, self.drafting, self.streams)
-            self._keep(before, pending, block, kept + 1)
-            self.token = picks[kept]
+            self._keep(before, pending, block, path)
+            self.token = picks[path[-1]]
             if name:
                 self._yielded(name, kept + 1, spent + time.perf_counter() - began)
             taken = 1
             try:
-                for token in block[1 : kept + 1]:
+                for i in path[1:]:
                     taken += 1
-                    yield token
+                    yield block[i]
             except GeneratorExit:
                 # The client stopped inside the round (the answer ended):
                 # the state keeps the tokens it took and no more, so that
                 # its next prompt, which has just those, continues it.
-                self._keep(before, pending, block, taken)
+                self._keep(before, pending, block, path[:taken])
                 raise
             finally:
                 del pending  # Before the next forward: see Pending.

@@ -25,9 +25,10 @@ os.environ.setdefault("MLX_ENABLE_TF32", "0")
 import mlx.core as mx
 import numpy as np
 
-from . import experts, streams, weights
+from . import experts, int8, streams, weights
 from . import weights as weights_module
 from .delta import MAX_ROWS
+from .delta import SPAN as DELTA_SPAN
 from .delta import chain as delta_chain
 from .delta import few as delta_few
 from .delta import rows as delta_rows
@@ -68,11 +69,113 @@ _pick = mx.fast.metal_kernel(
     source=experts.shader("attend_pick.metal"),
 )
 
+_pick_mark = mx.fast.metal_kernel(
+    name="qwen4_attend_pick_mark",
+    input_names=["dims", "scores", "fresh", "near", "spans"],
+    output_names=["row_blk", "row_near"],
+    source=experts.shader("attend_pick_mark.metal"),
+)
+
+_pack_union = mx.fast.metal_kernel(
+    name="qwen4_attend_pack",
+    input_names=["dims", "row_blk", "row_near"],
+    output_names=["blk_id", "blk_mask", "num_blks", "near_mask"],
+    source=experts.shader("attend_pack.metal"),
+)
+
+_FLASH_HEADER = """
+METAL_FUNC float4 kv_load4(const device float *p) { return *(const device float4 *)p; }
+METAL_FUNC float4 kv_load4(const device half *p) { return float4(*(const device half4 *)p); }
+METAL_FUNC float4 kv_load4(const device bfloat16_t *p) {
+    return float4(float(p[0]), float(p[1]), float(p[2]), float(p[3]));
+}
+"""
+
+_flash_attend = mx.fast.metal_kernel(
+    name="qwen4_attend_flash",
+    input_names=[
+        "dims",
+        "q",
+        "k",
+        "v",
+        "blk_id",
+        "blk_mask",
+        "num_blks",
+        "near_mask",
+    ],
+    output_names=["pm", "pl", "po"],
+    header=_FLASH_HEADER,
+    source=experts.shader("attend_flash.metal"),
+)
+
+_flash_reduce = mx.fast.metal_kernel(
+    name="qwen4_attend_reduce",
+    input_names=["pm", "pl", "po", "gate"],
+    output_names=["out"],
+    source=experts.shader("attend_reduce.metal"),
+)
+
+_attend_prep = mx.fast.metal_kernel(
+    name="qwen4_attend_prep",
+    input_names=["read", "cos_t", "sin_t", "q_norm", "k_norm", "iq_norm"],
+    output_names=["q_out", "gate", "k_out", "v_out", "iq_out"],
+    source=experts.shader("attend_prep.metal"),
+)
+
 _chosen = mx.fast.metal_kernel(
     name="qwen4_attend_chosen",
     input_names=["dims", "rank"],
     output_names=["chosen"],
     source=experts.shader("attend_chosen.metal"),
+)
+
+_chain_chosen = mx.fast.metal_kernel(
+    name="qwen4_attend_chain_chosen",
+    input_names=["dims", "scores"],
+    output_names=["chosen_bits"],
+    source=experts.shader("attend_chain_chosen.metal"),
+)
+
+_chain_mask = mx.fast.metal_kernel(
+    name="qwen4_attend_chain_mask",
+    input_names=["dims", "chosen_bits"],
+    output_names=["mask"],
+    source=experts.shader("attend_chain_mask.metal"),
+)
+
+_attend_read = mx.fast.metal_kernel(
+    name="qwen4_attend_read",
+    input_names=["rows", "read", "q_norm", "k_norm", "iq_norm", "cos", "sin"],
+    output_names=["q_out", "k_out", "kh_out", "v_out", "vh_out", "iq_out"],
+    source=experts.shader("attend_read.metal"),
+)
+
+_attend_gate = mx.fast.metal_kernel(
+    name="qwen4_attend_gate",
+    input_names=["rows", "out", "gate"],
+    output_names=["gated"],
+    source=experts.shader("attend_gate.metal"),
+)
+
+_attend_gate_i8 = mx.fast.metal_kernel(
+    name="qwen4_attend_gate_i8",
+    input_names=["rows", "out", "gate"],
+    output_names=["q", "scale"],
+    source=experts.shader("attend_gate_i8.metal"),
+)
+
+_ple_gate = mx.fast.metal_kernel(
+    name="qwen4_ple_gate",
+    input_names=["kv", "h", "norm_key", "norm_query", "norm_conv"],
+    output_names=["value", "normed"],
+    source=experts.shader("ple_gate.metal"),
+)
+
+_ple_add_norm = mx.fast.metal_kernel(
+    name="qwen4_ple_add_norm",
+    input_names=["h", "value", "kept", "normed", "conv", "back", "norm"],
+    output_names=["out", "n_out"],
+    source=experts.shader("ple_add_norm.metal"),
 )
 
 
@@ -125,7 +228,7 @@ def gated(gu, inter):
 
 @mx.compile
 def with_shared(out, gate, shared):
-    return out + mx.sigmoid(gate) * shared
+    return out + gate * shared.astype(mx.float32)
 
 
 @mx.compile
@@ -137,6 +240,23 @@ def rotate(x, cos, sin):
     return mx.concatenate([a * cos + half * sin, rest], axis=-1)
 
 
+@mx.compile
+def _ple_value(key, query, val, scale):
+    gate = mx.sum(key * query, axis=-1, keepdims=True) * scale
+    gate = mx.sqrt(mx.maximum(mx.abs(gate), 1e-6)) * mx.sign(gate)
+    return (mx.sigmoid(gate) * val[:, None, :]).reshape(val.shape[0], -1)
+
+
+@mx.compile
+def _conv_chain(history, weight, keep, dilation, count):
+    taps = weight.shape[-1]
+    out = 0
+    for j in range(taps):
+        start = keep - (taps - 1 - j) * dilation
+        out = out + history[start : start + count] * weight[:, j]
+    return silu(out)
+
+
 class Rows:
     """How the rows of one forward hang together: `parents[i]` is the earlier
     row that row i continues, or -1 for the committed state."""
@@ -144,13 +264,40 @@ class Rows:
     def __init__(self, parents):
         self.parents = np.asarray(parents, dtype=np.int64)
         count = len(self.parents)
+        self.chain = bool(np.array_equal(self.parents, np.arange(count) - 1))
         self.depth = np.zeros(count, dtype=np.int64)
         self.within = np.eye(count, dtype=bool)  # [i, j]: j is i or above it
         self.all = None  # `seen`, computed once for the layers of a forward.
+        self._within_f32 = None
+        self._delta_back = {}
+        self._ple_back = {}
         for i, p in enumerate(self.parents):
             if p >= 0:
                 self.depth[i] = self.depth[p] + 1
                 self.within[i] |= self.within[p]
+
+    def within_f32(self):
+        if self._within_f32 is None:
+            self._within_f32 = mx.array(self.within.astype(np.float32))
+        return self._within_f32
+
+    def delta_back(self, taps, keep):
+        key = (taps, keep)
+        arr = self._delta_back.get(key)
+        if arr is None:
+            back = np.stack([self.back(taps - 1 - j, keep) for j in range(taps)])
+            arr = self._delta_back[key] = mx.array(back.astype(np.uint32))
+        return arr
+
+    def ple_back(self, taps, keep, dilation):
+        key = (taps, keep, dilation)
+        arr = self._ple_back.get(key)
+        if arr is None:
+            back = np.stack(
+                [self.back((taps - 1 - j) * dilation, keep) for j in range(taps)]
+            )
+            arr = self._ple_back[key] = mx.array(back.astype(np.uint32))
+        return arr
 
     def seen(self, before):
         """For each row the tokens it sees when it sees everything: the
@@ -204,7 +351,7 @@ ROUTE_ROWS = 16  # Up to this many rows are routed in kernels of their own.
 # Half-precision tiles are 9% faster on an M4 GPU and no faster on an M5's.
 HALF_TILES = not weights.matrix_accelerator()
 TILED_ROWS = 17  # From this many rows the experts run in tiles of eight routes.
-ENDS = 8  # Up to this many rows, a forward keeps the DeltaNet state after each.
+ENDS = 16  # Up to this many rows, DeltaNet runs in one launch without per-row state.
 
 
 def dense(w):
@@ -273,6 +420,7 @@ class State:
     def __init__(self, model, layers):
         c = model.config
         self.pos = 0
+        self.half_pos = 0
         eos = model.eos
         self.ids = [eos, eos]  # n-gram context
         self.layers = []
@@ -310,11 +458,13 @@ class State:
         """This state with storage of its own (the same arrays until either
         writes): for a continuation that parts ways with this one."""
         new = State.__new__(State)
-        new.pos, new.ids = self.pos, self.ids
+        new.pos, new.half_pos, new.ids = self.pos, self.half_pos, self.ids
         new.layers = [
             {k: dict(v) if k == "store" else v for k, v in s.items()}
             for s in self.layers
         ]
+        if hasattr(self, "pending_read"):
+            new.pending_read = self.pending_read
         return new
 
 
@@ -324,16 +474,18 @@ class Pending:
     attention storage its rows were written to: let go of it before the next
     forward, or that forward copies the storage to write its own rows."""
 
-    def __init__(self, state, tokens, logits, streams, parts, taps=None):
+    def __init__(self, state, tokens, logits, streams, parts, taps=None, half_written=False):
         self.state, self.tokens, self.parts = state, tokens, parts
         self.logits, self.streams = logits, streams
-        self.taps = taps  # Layer -> the streams after it, when asked for.
+        self.taps = taps  # Layer -> the streams after it (or pre-mixed input), when asked for.
+        self.half_written = half_written
 
     def commit(self, path):
         """The state after the rows in `path`, a chain from the root."""
         path = list(path)
         old, new = self.state, State.__new__(State)
         new.pos = old.pos + len(path)
+        new.half_pos = new.pos if self.half_written else min(old.half_pos, old.pos)
         new.ids = (old.ids + [self.tokens[i] for i in path])[-2:]
         new.layers = [part(path) for part in self.parts]
         return new
@@ -374,6 +526,13 @@ class Model:
     def _layer(self, weights, p, kind, ple):
         c = self.config
         w = weights.__getitem__
+        gate_up = experts.join_experts(
+            w(p + "mlp.experts.gate"), w(p + "mlp.experts.up")
+        )
+        if isinstance(gate_up, Packed):
+            mx.eval(gate_up.weight, gate_up.scales, gate_up.biases)
+            weights.pop(p + "mlp.experts.gate", None)
+            weights.pop(p + "mlp.experts.up", None)
         layer = {
             "kind": "delta" if kind == "linear_attention" else "attention",
             "attn_hc": self._residual(w, p + "attn_hyper_connection."),
@@ -386,8 +545,7 @@ class Model:
                     dense(w(p + "mlp.shared_expert_gate.weight")),
                 ]
             ),
-            "gate": w(p + "mlp.experts.gate"),
-            "up": w(p + "mlp.experts.up"),
+            "gate_up": gate_up,
             "down": w(p + "mlp.experts.down"),
             "shared": join(
                 [w(p + f"mlp.shared_expert.{n}_proj.weight") for n in ("gate", "up")]
@@ -437,8 +595,7 @@ class Model:
                     np.uint64
                 ),
                 "table": w(e + "table"),
-                "key": w(e + "key_proj.weight"),
-                "value": w(e + "value_proj.weight"),
+                "kv": join([w(e + "key_proj.weight"), w(e + "value_proj.weight")]),
                 "norm_key": w(e + "norm_key.weight"),
                 "norm_query": w(e + "norm_query.weight"),
                 "norm_conv": w(e + "norm_conv.weight"),
@@ -468,19 +625,22 @@ class Model:
         self.expect(state, tokens)
         for i in range(0, len(tokens), CHUNK):
             chunk = tokens[i : i + CHUNK]
-            pending = self.forward(state, chunk, last=True)
+            want = i + CHUNK >= len(tokens)
+            pending = self.forward(state, chunk, last=True, logits=want)
             state, logits = pending.commit(range(len(pending.tokens))), pending.logits
             del pending  # Before the next forward: see Pending.
-            mx.eval(logits, *[v for s in state.layers for v in s.values()])
+            arrays = [logits] if logits is not None else []
+            mx.eval(*arrays, *[v for s in state.layers for v in s.values()])
         return state, logits
 
-    def forward(self, state, tokens, parents=None, last=False, taps=()):
-        """Logits for each token (for the last alone with `last`); `parents`
-        makes the rows a tree (see Rows), and by default they are a chain.
-        `taps` names layers whose output streams to keep (Pending.taps)."""
+    def forward(self, state, tokens, parents=None, last=False, taps=(), logits=True):
+        """Logits for each token (for the last alone with `last`, or None when
+        `logits=False`); `parents` makes the rows a tree (see Rows), and by
+        default they are a chain. `taps` names layers whose output streams to
+        keep (Pending.taps)."""
         rows = Rows(np.arange(len(tokens)) - 1 if parents is None else parents)
         h = mx.tile(embedding(self.embed, mx.array(tokens)), (1, 4))
-        return self._run(self.layers, self.mixer, state, tokens, rows, h, last, taps)
+        return self._run(self.layers, self.mixer, state, tokens, rows, h, last, taps, logits)
 
     def drafting_head(self):
         """The output matrix the drafts are scored by, made at first use: the
@@ -493,62 +653,87 @@ class Model:
             self._drafting_head = narrow(head) if wide else self.head_rows
         return self._drafting_head
 
-    def _run(self, layers, mixer, state, tokens, rows, h, last=False, taps=()):
+    def _run(self, layers, mixer, state, tokens, rows, h, last=False, taps=(), logits=True):
         H, count, parts, kept = self.hidden, len(tokens), [], {}
         rope = self._rope(state.pos + rows.depth)
-        mixers = [layer["attn_hc"] for layer in layers[1:]] + [mixer]
+        attn_ctx = self._attn_context(state.pos, rows) if count <= ATTEND_ROWS else None
+        few_mix = 2 <= count <= MIX_TILED[1]
+        mixers = [
+            None if count <= MIX_TILED[1] and "ple" in layer else layer["attn_hc"]
+            for layer in layers[1:]
+        ] + [mixer if logits else None]
+        half_io = weights.DECODE_HALF and few_mix and H >= 1024
         n = None  # The streams normalized for the next read, where a write left them.
         for layer, s, after in zip(layers, state.layers, mixers):
             part = {}
             if "ple" in layer:
-                h = h + self._ple(layer, s, state.ids, tokens, rows, h, part)
-                n = None
-            x, inject = self._mix(layer["attn_hc"], h, n)
+                next_r = (
+                    layer["attn_hc"]
+                    if few_mix and streams.fits_tiled(layer["attn_hc"], H)
+                    else None
+                )
+                h, n = self._ple(layer, s, state.ids, tokens, rows, h, part, next_r)
+            x, inject = self._mix(layer["attn_hc"], h, n, half_out=half_io)
+            if len(parts) - 1 in taps and "ple" not in layer:
+                kept[len(parts) - 1] = x
             if layer["kind"] == "delta":
                 x = self._delta(layer, s, x, rows, part)
             else:
-                x = self._attention(layer, s, x, state.pos, rows, part, rope)
+                x = self._attention(
+                    layer, s, x, state.pos, state.half_pos, rows, part, rope, attn_ctx
+                )
             h, n = self._write(h, x, inject, layer["mlp_hc"])
             x, inject = self._mix(layer["mlp_hc"], h, n)
             x = self._moe(layer, x)
             h, n = self._write(h, x, inject, after)
-            if len(parts) in taps:
+            if len(parts) in taps and (
+                len(parts) + 1 >= len(layers) or "ple" in layers[len(parts) + 1]
+            ):
                 kept[len(parts)] = h
             parts.append(lambda path, part=part: {k: f(path) for k, f in part.items()})
             if len(parts) % AHEAD == 0:
                 # The GPU starts on these layers while the next are set up.
                 mx.async_eval(h)
-        x = self._mix(mixer, h, n)[0].astype(mx.float32)
-        if last:
-            x = x[-1:]
-        head = self.head_rows if len(x) >= 2 else self.head
-        return Pending(state, list(tokens), lin(x, head), h, parts, kept or None)
+        out = None
+        if logits:
+            head_half = half_io and not last
+            x = self._mix(mixer, h, n, half_out=head_half)[0]
+            if not head_half and x.dtype != mx.float32:
+                x = x.astype(mx.float32)
+            if last:
+                x = x[-1:]
+            head = self.head_rows if len(x) >= 2 else self.head
+            out = lin(x, head)
+        half_written = count >= weights.WIDE and HALF != mx.float32
+        return Pending(state, list(tokens), out, h, parts, kept or None, half_written)
 
     def _write(self, h, x, inject, r):
-        """The streams after a layer wrote x into them and, for a prompt
-        chunk, the same normalized for the read `r` that follows."""
+        """The streams after a layer wrote x into them and, where the next mix
+        takes normalized streams, those normalized in the same pass."""
         H = self.hidden
-        if h.shape[0] >= weights.WIDE and streams.fits_wide(r, H):
+        if r is not None and h.shape[0] >= weights.WIDE and streams.fits_wide(r, H):
             return streams.written(h, x, inject, r, H)
-        return write(h, x, inject), None
+        if r is not None and 2 <= h.shape[0] <= MIX_TILED[1] and streams.fits_tiled(r, H):
+            return streams.written(h, x, inject, r, H, mx.float32)
+        if (
+            r is None
+            and h.shape[0] <= MIX_TILED[1]
+            and H % 4 == 0
+            and (H // 4) % min(H // 4, streams.GROUP) == 0
+        ):
+            return streams.written(h, x, inject, None, H, mx.float32)
+        return write(h, x.astype(mx.float32) if x.dtype != mx.float32 else x, inject), None
 
-    def _mix(self, r, h, n=None):
+    def _mix(self, r, h, n=None, half_out=False):
         """Read one vector from the streams; how much to write back to each."""
         H = self.hidden
-        if streams.fits(r) and h.shape[0] < MIX_TILED[0]:
+        if streams.fits(r) and h.shape[0] == 1:
             return streams.mix(r, h, H)
-        if streams.fits(r) and h.shape[0] <= MIX_TILED[1]:
-            # A verification block: both matrices read once for its rows.
-            if "both" not in r:
-                r["both"] = join([r["down"], r["inject"]])[0]
-            low = r["down"].shape[0]
-            n = rms(h, r["norm"], H)
-            down = tiled(n, r["both"])
-            gate = mx.sigmoid(tiled(squashed(down[:, :low]), r["up"]))
-            return blend(gate, n, H), injection(down[:, low:])
+        if 2 <= h.shape[0] <= MIX_TILED[1] and streams.fits_tiled(r, H):
+            out_dtype = weights.WIDE_DTYPE if half_out else mx.float32
+            return streams.tiled_mix(r, h, H, n, out_dtype=out_dtype)
         if h.shape[0] >= weights.WIDE and streams.fits_wide(r, H):
-            mixed, rest = streams.wide(r, h, H, squashed, n)
-            return mixed, injection(rest) if "inject" in r else None
+            return streams.wide(r, h, H, squashed, injection, n)
         n = rms(h, r["norm"], H)
         gate = mx.sigmoid(lin(squashed(lin(n, r["down"])), r["up"]))
         mixed = blend(gate, n, H)
@@ -558,7 +743,11 @@ class Model:
     def _ngrams(self, p, context, tokens, rows):
         """The table rows of each token: by its bigram and trigram, hashed."""
         history = np.array(list(context) + list(tokens), dtype=np.uint64)
-        t0, t1, t2 = history[2:], history[rows.back(1, 2)], history[rows.back(2, 2)]
+        if rows.chain:
+            t0, t1, t2 = history[2:], history[1:-1], history[:-2]
+        else:
+            t0, t1, t2 = history[2:], history[rows.back(1, 2)], history[rows.back(2, 2)]
+        t2 = t2.copy()
         t2[t1 == self.eos] = self.eos  # an n-gram never reaches across EOS
         m0, m1, m2 = (np.uint64(m) for m in p["multipliers"])
         bigram = (t0 * m0) ^ (t1 * m1)
@@ -581,21 +770,102 @@ class Model:
                 ids = self._ngrams(layer["ple"], state.ids, tokens, rows)
                 layer["ple"]["table"].expect(ids)
 
-    def _ple(self, layer, s, context, tokens, rows, h, part):
+    def _ple(self, layer, s, context, tokens, rows, h, part, next_r=None):
         p, H = layer["ple"], self.hidden
         ids = self._ngrams(p, context, tokens, rows)
         e = p["table"].rows(ids).reshape(len(tokens), -1)
-        key = rms(lin(e, p["key"]), p["norm_key"], H).reshape(-1, 4, H)
-        query = rms(h, p["norm_query"], H).reshape(-1, 4, H)
-        gate = mx.sum(key * query, axis=-1, keepdims=True) / math.sqrt(H)
-        gate = mx.sqrt(mx.maximum(mx.abs(gate), 1e-6)) * mx.sign(gate)
-        value = (mx.sigmoid(gate) * lin(e, p["value"])[:, None, :]).reshape(-1, 4 * H)
-        history = mx.concatenate([s["ple_conv"], rms(value, p["norm_conv"], H)])
+        kv_mat, (k_end, _) = p["kv"]
+        kv = lin(e, kv_mat)
+        count = len(tokens)
         keep = layer["ple_state"]
+        threads = min(H // 4, 256)
+        if (
+            H % 4 == 0
+            and threads > 0
+            and (H // 4) % threads == 0
+            and k_end == 4 * H
+            and kv.shape[1] == 5 * H
+        ):
+            per = H // threads
+            h_f32 = h if h.dtype == mx.float32 else h.astype(mx.float32)
+            value, normed = _ple_gate(
+                inputs=[
+                    kv if kv.dtype == mx.float32 else kv.astype(mx.float32),
+                    h_f32,
+                    p["norm_key"],
+                    p["norm_query"],
+                    p["norm_conv"],
+                ],
+                template=[
+                    ("H", H),
+                    ("STREAMS", 4),
+                    ("PER", per),
+                    ("NK", p["norm_key"].size),
+                    ("NQ", p["norm_query"].size),
+                    ("NC", p["norm_conv"].size),
+                ],
+                grid=(threads * 4, count, 1),
+                threadgroup=(threads, 1, 1),
+                output_shapes=[(count, 4 * H), (count, 4 * H)],
+                output_dtypes=[mx.float32, mx.float32],
+            )
+            if count <= MIX_TILED[1]:
+                taps = p["conv"].shape[1]
+                back = rows.ple_back(taps, keep, self.config["ngram_size"])
+                do_norm = next_r is not None
+                norm = next_r["norm"] if do_norm else h_f32
+                h_out, n_out = _ple_add_norm(
+                    inputs=[h_f32, value, s["ple_conv"], normed, p["conv"], back, norm],
+                    template=[
+                        ("H", H),
+                        ("STREAMS", 4),
+                        ("PER", per),
+                        ("TAPS", taps),
+                        ("KEEP", keep),
+                        ("COUNT", count),
+                        ("NORM", norm.size),
+                        ("DO_NORM", int(do_norm)),
+                    ],
+                    grid=(threads * 4, count, 1),
+                    threadgroup=(threads, 1, 1),
+                    output_shapes=[(count, 4 * H), (count, 4 * H) if do_norm else (1,)],
+                    output_dtypes=[mx.float32, mx.float32],
+                )
+
+                def ple_conv_commit(path, old=s["ple_conv"], fresh=normed, keep=keep):
+                    n_path = len(path)
+                    if list(path) == list(range(n_path)):
+                        if n_path >= keep:
+                            return fresh[n_path - keep : n_path]
+                        if n_path == 0:
+                            return old
+                        return mx.concatenate([old[n_path:], fresh[:n_path]])
+                    return take(
+                        mx.concatenate([old, fresh]), rows.tail(path, keep, keep)
+                    )
+
+                part["ple_conv"] = ple_conv_commit
+                return h_out, n_out if do_norm else None
+            history = mx.concatenate([s["ple_conv"], normed])
+        else:
+            key = rms(kv[:, :k_end], p["norm_key"], H).reshape(-1, 4, H)
+            query = rms(h, p["norm_query"], H).reshape(-1, 4, H)
+            value = _ple_value(key, query, kv[:, k_end:], 1.0 / math.sqrt(H))
+            history = mx.concatenate([s["ple_conv"], rms(value, p["norm_conv"], H)])
+        if rows.chain:
+            part["ple_conv"] = lambda path: (
+                history[len(path) : len(path) + keep]
+                if list(path) == list(range(len(path)))
+                else take(history, rows.tail(path, keep, keep))
+            )
+            return h + (
+                value
+                + _conv_chain(history, p["conv"], keep, self.config["ngram_size"], count)
+            ), None
         part["ple_conv"] = lambda path: take(history, rows.tail(path, keep, keep))
-        return value + conv_rows(
-            history, p["conv"], rows, keep, self.config["ngram_size"]
-        )
+        return h + (
+            value + conv_rows(history, p["conv"], rows, keep, self.config["ngram_size"])
+        ), None
 
     def _rope(self, positions):
         angles = np.asarray(positions)[:, None] * self.inv_freq[None, :]
@@ -610,32 +880,44 @@ class Model:
         kd, vd = c["linear_key_head_dim"], c["linear_value_head_dim"]
         matrix, (qkv_end, z_end, b_end, _) = layer["read"]
         R = len(rows.parents)
-        if R > ENDS and np.all(rows.parents == np.arange(R) - 1):
+        if R > ENDS and rows.chain:
             return self._delta_chain(layer, s, x, rows, part)
         read = lin(x, matrix)  # every projection of x in one pass over it
-        history = mx.concatenate([s["conv"], read[:, :qkv_end]])
         keep = s["conv"].shape[0]
-        part["conv"] = lambda path: take(history, rows.tail(path, keep, keep))
         taps = layer["conv"].shape[1]
         if R <= ENDS:
             # A few rows: the layer in one launch; the state is folded for
             # the row the committed path ends at.
-            back = np.stack([rows.back(taps - 1 - j, keep) for j in range(taps)])
             S = s["S"]
             gated, state = delta_few(
                 S,
                 s["conv"],
                 read,
-                mx.array(back.astype(np.uint32)),
+                rows.delta_back(taps, keep),
                 layer["conv"],
-                mx.array(rows.within.astype(np.float32)),
+                rows.within_f32(),
                 layer["dt"],
                 layer["decay"],
                 layer["norm"],
                 (kh, kd, heads, vd),
             )
+            fresh_conv = read[:, :qkv_end]
+
+            def conv_commit(path, old=s["conv"], fresh=fresh_conv, keep=keep):
+                n = len(path)
+                if list(path) == list(range(n)):
+                    if n >= keep:
+                        return fresh[n - keep : n]
+                    if n == 0:
+                        return old
+                    return mx.concatenate([old[n:], fresh[:n]])
+                return take(mx.concatenate([old, fresh]), rows.tail(path, keep, keep))
+
+            part["conv"] = conv_commit
             part["S"] = state
-            return lin(gated, layer["out"])
+            return weights.lin_decode(gated, layer["out"])
+        history = mx.concatenate([s["conv"], read[:, :qkv_end]])
+        part["conv"] = lambda path: take(history, rows.tail(path, keep, keep))
         beta = mx.sigmoid(read[:, z_end:b_end])
         g = decay(read[:, b_end:], layer["dt"], layer["decay"])
         back = np.stack([rows.back(taps - 1 - j, keep) for j in range(taps)])
@@ -687,18 +969,25 @@ class Model:
         # Every projection of x in one pass over it, read where it lies.
         read = weights.chunk(x, matrix)
         R, keep = len(rows.parents), s["conv"].shape[0]
-        beta = mx.sigmoid(read[:, z_end:b_end].astype(mx.float32))
-        g = decay(read[:, b_end:].astype(mx.float32), layer["dt"], layer["decay"])
+        use_i8 = (
+            weights.INT8
+            and read.dtype != mx.float32
+            and getattr(layer["out"], "int8", None) is not None
+            and R <= DELTA_SPAN
+            and vd % 32 == 0
+            and heads % 4 == 0
+        )
         gated, state = delta_chain(
             s["S"],
             s["conv"],
             read,
             (qkv_end, z_end),
             layer["conv"],
-            beta,
-            mx.cumsum(g, axis=0),
+            layer["dt"],
+            layer["decay"],
             layer["norm"],
             (kh, kd, heads, vd),
+            quantize=use_i8,
         )
 
         def kept(path):
@@ -712,125 +1001,413 @@ class Model:
 
         part["conv"] = kept
         part["S"] = lambda path: state(prefix(path)) if path else s["S"]
-        return lin(gated, layer["out"])
+        if use_i8:
+            return int8.product_quantized(
+                gated[0], gated[1], layer["out"], R, weights.WIDE_DTYPE
+            )
+        return weights.chunk(gated, layer["out"])
 
-    def _attention(self, layer, s, x, T, rows, part, rope):
+    def _attn_context(self, T, rows):
+        """Per-forward attention index geometry shared across all attention layers
+        for few-row decode (R <= ATTEND_ROWS)."""
+        c = self.config
+        R = len(rows.parents)
+        group = c["indexer_compress_ratio"]
+        budget = c["indexer_budget"] // group
+        positions = T + rows.depth
+        done, open_ = divmod(T, group)
+        closing = np.nonzero((positions + 1) % group == 0)[0]
+        members = np.stack([rows.back(d, open_)[closing] for d in range(group)], 1)
+        grope = self._rope(positions[closing] + 1 - group) if len(closing) else None
+        count = done + len(closing)
+        ctx = {
+            "positions": positions,
+            "done": done,
+            "open_": open_,
+            "closing": closing,
+            "members": members,
+            "grope": grope,
+            "count": count,
+            "budget": budget,
+            "chain": rows.chain,
+            "dims_arr": mx.array(
+                [count, budget, done, open_, len(closing), R], dtype=mx.uint32
+            ),
+        }
+        if count <= budget:
+            all_mask = (1 << R) - 1
+            col_mask = (
+                rows.within.T.astype(np.uint32) @ (1 << np.arange(R, dtype=np.uint32))
+            )
+            ctx["dense_near_mask"] = mx.array(
+                np.concatenate([np.full(open_, all_mask, dtype=np.uint32), col_mask])
+            )
+            ctx["dummy"] = mx.zeros((1,), dtype=mx.uint32)
+        else:
+            first_open = ((positions + 1) // group * group)[:, None]
+            near = np.zeros((R, open_ + R), dtype=bool)
+            near[:, :open_] = done * group + np.arange(open_)[None, :] >= first_open
+            near[:, open_:] = rows.within & (positions[None, :] >= first_open)
+            fresh = np.zeros((R, max(len(closing), 1)), dtype=bool)
+            fresh[:, : len(closing)] = rows.within[:, closing]
+            spans = np.zeros((max(len(closing), 1), open_ + R), dtype=bool)
+            np.put_along_axis(spans[: len(closing)], members, True, axis=1)
+            ctx["fresh_arr"] = mx.array(fresh)
+            ctx["near_arr"] = mx.array(near)
+            ctx["spans_arr"] = mx.array(spans)
+        return ctx
+
+    def _attention(self, layer, s, x, T, half_pos, rows, part, rope, attn_ctx=None):
         c = self.config
         R = x.shape[0]
         nh, kvh, hd = c["num_attention_heads"], c["num_key_value_heads"], c["head_dim"]
         group, id_ = c["indexer_compress_ratio"], c["indexer_head_dim"]
-        positions = T + rows.depth
+        ctx = (
+            attn_ctx
+            if attn_ctx is not None
+            else (self._attn_context(T, rows) if R <= ATTEND_ROWS else None)
+        )
+        positions = ctx["positions"] if ctx is not None else T + rows.depth
         cos, sin = rope
 
         matrix, (q_end, k_end, v_end, _) = layer["read"]
-        read = lin(x, matrix)  # every projection of x in one pass over it
-        qg = read[:, :q_end].reshape(R, nh, 2 * hd)
-        q = rotate(rms(qg[..., :hd], layer["q_norm"]), cos[:, None], sin[:, None])
-        gate = qg[..., hd:].reshape(R, nh * hd)
-        k = rotate(
-            rms(read[:, q_end:k_end].reshape(R, kvh, hd), layer["k_norm"]),
-            cos[:, None],
-            sin[:, None],
-        )
-        v = read[:, k_end:v_end].reshape(R, kvh, hd)
-        # The rows go into the storage past the state's own. The store takes
-        # the written arrays, so the old ones have no other holder and the
-        # write happens in place.
-        store = s["store"]
-        keys = store["k"] = written(store["k"], k.transpose(1, 0, 2)[None], T, 2)
-        values = store["v"] = written(store["v"], v.transpose(1, 0, 2)[None], T, 2)
-
-        # Indexer: score blocks of `group` tokens by a compressed key; a row
-        # attends to its best blocks and to the tokens of its own open block.
-        # A row that ends a block compresses it from the rows above it, so
-        # each branch of a tree sees its own blocks.
-        iq = read[:, v_end:]
+        kind = HALF if R >= weights.WIDE else mx.float32
+        keep_half = R >= weights.WIDE and kind != mx.float32
+        chain = rows.chain
         n_q = c["indexer_n_heads"]
-        index_q = rotate(
-            rms(iq[:, : n_q * id_].reshape(R, n_q, id_), layer["index_q"]),
-            cos[:, None],
-            sin[:, None],
+        rope_d = cos.shape[-1]
+        fused_read = (
+            keep_half
+            and chain
+            and R > ATTEND_ROWS
+            and hd % 32 == 0
+            and hd <= 256
+            and id_ <= hd
+            and rope_d <= id_
+            and rope_d % 2 == 0
         )
-        done, open_ = divmod(T, group)  # committed complete blocks; open tokens
-        raw = mx.concatenate([s["tail"], iq[:, n_q * id_ :]])
-        closing = np.nonzero((positions + 1) % group == 0)[0]  # rows ending a block
-        groups = store["groups"]
-        members = np.stack([rows.back(d, open_)[closing] for d in range(group)], 1)
-        if len(closing):
-            gcos, gsin = self._rope(positions[closing] + 1 - group)
-            mean = mx.mean(take(raw, members), axis=1)
-            fresh = rotate(rms(mean, layer["index_k"]), gcos, gsin)
-            groups = store["groups"] = written(groups, fresh, done, 0)
-        count = done + len(closing)
+        store = s["store"]
+        if fused_read:
+            read = weights.chunk(x, matrix)
+            rows_arr = mx.array([R], dtype=mx.uint32)
+            q_sdpa, k_t, kh_t, v_t, vh_t, index_q = _attend_read(
+                inputs=[
+                    rows_arr,
+                    read,
+                    layer["q_norm"],
+                    layer["k_norm"],
+                    layer["index_q"],
+                    cos,
+                    sin,
+                ],
+                template=[
+                    ("NH", nh),
+                    ("KVH", kvh),
+                    ("HD", hd),
+                    ("NQ", n_q),
+                    ("ID", id_),
+                    ("ROPE", rope_d),
+                    ("WIDTH", read.shape[1]),
+                    ("OUT", kind),
+                ],
+                grid=(hd * (nh + 2 * kvh + n_q), R, 1),
+                threadgroup=(hd, 1, 1),
+                output_shapes=[
+                    (1, nh, R, hd),
+                    (1, kvh, R, hd),
+                    (1, kvh, R, hd),
+                    (1, kvh, R, hd),
+                    (1, kvh, R, hd),
+                    (R, n_q, id_),
+                ],
+                output_dtypes=[kind, mx.float32, kind, mx.float32, kind, kind],
+            )
+            gate, gate_width = read, read.shape[1]
+            keys = store["k"] = written(store["k"], k_t, T, 2)
+            values = store["v"] = written(store["v"], v_t, T, 2)
+            if "kh" not in store or half_pos > T:
+                empty_h = mx.zeros((1, kvh, 0, hd), dtype=kind)
+                if T == 0:
+                    kh = store["kh"] = written(empty_h, kh_t, 0, 2)
+                    vh = store["vh"] = written(empty_h, vh_t, 0, 2)
+                else:
+                    kh = store["kh"] = written(empty_h, keys[:, :, : T + R].astype(kind), 0, 2)
+                    vh = store["vh"] = written(empty_h, values[:, :, : T + R].astype(kind), 0, 2)
+            elif half_pos < T:
+                kh = store["kh"] = written(
+                    store["kh"], keys[:, :, half_pos : T + R].astype(kind), half_pos, 2
+                )
+                vh = store["vh"] = written(
+                    store["vh"], values[:, :, half_pos : T + R].astype(kind), half_pos, 2
+                )
+            else:
+                kh = store["kh"] = written(store["kh"], kh_t, T, 2)
+                vh = store["vh"] = written(store["vh"], vh_t, T, 2)
+            raw = mx.concatenate([s["tail"], read[:, v_end + n_q * id_ :].astype(mx.float32)])
+        elif R <= ATTEND_ROWS and hd % 32 == 0 and id_ % 32 == 0 and hd >= id_:
+            read = lin(x, matrix)  # every projection of x in one pass over it
+            rot = cos.shape[-1]
+            q, gate, k_t, v_t, index_q = _attend_prep(
+                inputs=[
+                    read,
+                    cos,
+                    sin,
+                    layer["q_norm"],
+                    layer["k_norm"],
+                    layer["index_q"],
+                ],
+                template=[
+                    ("NH", nh),
+                    ("KVH", kvh),
+                    ("HD", hd),
+                    ("NQ", n_q),
+                    ("ID", id_),
+                    ("ROT", rot),
+                    ("R", R),
+                ],
+                grid=(hd * (nh + kvh + n_q), R, 1),
+                threadgroup=(hd, 1, 1),
+                output_shapes=[
+                    (R, nh, hd),
+                    (R, nh * hd),
+                    (1, kvh, R, hd),
+                    (1, kvh, R, hd),
+                    (R, n_q, id_),
+                ],
+                output_dtypes=[mx.float32] * 5,
+            )
+            gate_width, q_sdpa = 0, None
+            keys = store["k"] = written(store["k"], k_t, T, 2)
+            values = store["v"] = written(store["v"], v_t, T, 2)
+            iq = read[:, v_end:]
+            raw = mx.concatenate([s["tail"], iq[:, n_q * id_ :]])
+        else:
+            read = lin(x, matrix)  # every projection of x in one pass over it
+            qg = read[:, :q_end].reshape(R, nh, 2 * hd)
+            q = rotate(rms(qg[..., :hd], layer["q_norm"]), cos[:, None], sin[:, None])
+            gate, gate_width, q_sdpa = qg[..., hd:].reshape(R, nh * hd), 0, None
+            k = rotate(
+                rms(read[:, q_end:k_end].reshape(R, kvh, hd), layer["k_norm"]),
+                cos[:, None],
+                sin[:, None],
+            )
+            v = read[:, k_end:v_end].reshape(R, kvh, hd)
+            # The rows go into the storage past the state's own. The store takes
+            # the written arrays, so the old ones have no other holder and the
+            # write happens in place.
+            k_t = k.transpose(1, 0, 2)[None]
+            v_t = v.transpose(1, 0, 2)[None]
+            keys = store["k"] = written(store["k"], k_t, T, 2)
+            values = store["v"] = written(store["v"], v_t, T, 2)
+            if keep_half:
+                if "kh" not in store or half_pos > T:
+                    empty_h = mx.zeros((1, kvh, 0, hd), dtype=kind)
+                    kh = store["kh"] = written(empty_h, keys[:, :, : T + R].astype(kind), 0, 2)
+                    vh = store["vh"] = written(empty_h, values[:, :, : T + R].astype(kind), 0, 2)
+                elif half_pos < T:
+                    kh = store["kh"] = written(
+                        store["kh"], keys[:, :, half_pos : T + R].astype(kind), half_pos, 2
+                    )
+                    vh = store["vh"] = written(
+                        store["vh"], values[:, :, half_pos : T + R].astype(kind), half_pos, 2
+                    )
+                else:
+                    kh = store["kh"] = written(store["kh"], k_t.astype(kind), T, 2)
+                    vh = store["vh"] = written(store["vh"], v_t.astype(kind), T, 2)
 
-        def stored(path):
-            """The shared storage holding this forward's rows along `path`."""
-            ended = [f for f, row in enumerate(closing) if row in path]
-            store["k"] = along(keys, T, path, 2)
-            store["v"] = along(values, T, path, 2)
-            store["groups"] = along(groups, done, ended, 0)
-            return store
+            # Indexer: score blocks of `group` tokens by a compressed key; a row
+            # attends to its best blocks and to the tokens of its own open block.
+            # A row that ends a block compresses it from the rows above it, so
+            # each branch of a tree sees its own blocks.
+            iq = read[:, v_end:]
+            index_q = rotate(
+                rms(iq[:, : n_q * id_].reshape(R, n_q, id_), layer["index_q"]),
+                cos[:, None],
+                sin[:, None],
+            )
+            raw = mx.concatenate([s["tail"], iq[:, n_q * id_ :]])
+        done, open_ = (ctx["done"], ctx["open_"]) if ctx is not None else divmod(T, group)
+        groups = store["groups"]
+        if chain and R > ATTEND_ROWS:
+            complete = raw.shape[0] // group
+            if complete:
+                gcos, gsin = self._rope(done * group + np.arange(complete) * group)
+                mean = mx.mean(
+                    raw[: complete * group].reshape(complete, group, -1), axis=1
+                )
+                fresh = rotate(rms(mean, layer["index_k"]), gcos, gsin)
+                groups = store["groups"] = written(groups, fresh, done, 0)
+            count = done + complete
+
+            def stored(path):
+                store["k"] = along(keys, T, path, 2)
+                store["v"] = along(values, T, path, 2)
+                store["groups"] = groups
+                if keep_half:
+                    store["kh"] = along(kh, T, path, 2)
+                    store["vh"] = along(vh, T, path, 2)
+                return store
+
+            def tail_of(path):
+                n_tok = open_ + len(path)
+                return raw[(n_tok // group) * group : n_tok]
+        else:
+            if ctx is not None:
+                closing, members, grope = ctx["closing"], ctx["members"], ctx["grope"]
+            else:
+                closing = np.nonzero((positions + 1) % group == 0)[0]
+                members = np.stack([rows.back(d, open_)[closing] for d in range(group)], 1)
+                grope = self._rope(positions[closing] + 1 - group) if len(closing) else None
+            if len(closing):
+                gcos, gsin = grope
+                mean = mx.mean(take(raw, members), axis=1)
+                fresh = rotate(rms(mean, layer["index_k"]), gcos, gsin)
+                groups = store["groups"] = written(groups, fresh, done, 0)
+            count = done + len(closing)
+
+            def stored(path):
+                """The shared storage holding this forward's rows along `path`."""
+                ended = [f for f, row in enumerate(closing) if row in path]
+                store["k"] = along(keys, T, path, 2)
+                store["v"] = along(values, T, path, 2)
+                store["groups"] = along(groups, done, ended, 0)
+                if keep_half:
+                    store["kh"] = along(kh, T, path, 2)
+                    store["vh"] = along(vh, T, path, 2)
+                return store
+
+            def tail_of(path):
+                return take(raw, rows.tail(path, open_, (open_ + len(path)) % group))
 
         part["store"] = stored
-        part["tail"] = lambda path: take(
-            raw, rows.tail(path, open_, (open_ + len(path)) % group)
-        )
+        part["tail"] = tail_of
 
         budget = c["indexer_budget"] // group
-        chain = bool(np.all(rows.parents == np.arange(R) - 1))
+        can_flash = (
+            hd == 256
+            and nh // kvh == 8
+            and group == 4
+            and R <= ATTEND_ROWS
+            and done >= 64
+        )
+        if count <= budget and can_flash:
+            # Every block fits the budget: attend over all committed blocks and
+            # near tokens in one coalesced FlashDecoding pass across rows.
+            dummy = ctx["dummy"]
+            out = self._flash(
+                q,
+                keys,
+                values,
+                gate,
+                ctx["dims_arr"],
+                done,
+                dummy,
+                dummy,
+                dummy,
+                ctx["dense_near_mask"],
+                dense=1,
+            )
+            return weights.lin_decode(out, layer["o"])
         if count <= budget and R <= ATTEND_ROWS:
             # Every block fits the budget: a row sees all that came before it.
             out = self._attend(q, keys, values, rows.seen(T))
-            return lin(out * mx.sigmoid(gate), layer["o"])
+            return weights.lin_decode(out * mx.sigmoid(gate), layer["o"])
         if count <= budget and chain:
             mask = "causal"
         elif count <= budget:
             mask = np.ones((R, T + R), dtype=bool)
             mask[:, T:] = rows.within
             mask = mx.array(mask)
+        elif R <= ATTEND_ROWS:
+            # A few rows: the blocks chosen and their tokens named in one
+            # launch (or union-compacted for coalesced multi-row FlashDecoding).
+            scores = mx.maximum(index_q @ groups[:count].T, 0).sum(axis=1)
+            dims_arr = ctx["dims_arr"]
+            fresh_arr, near_arr, spans_arr = (
+                ctx["fresh_arr"],
+                ctx["near_arr"],
+                ctx["spans_arr"],
+            )
+            if can_flash:
+                row_blk, row_near = _pick_mark(
+                    inputs=[dims_arr, scores, fresh_arr, near_arr, spans_arr],
+                    template=[("THREADS", CHOOSERS)],
+                    grid=(CHOOSERS, R, 1),
+                    threadgroup=(CHOOSERS, 1, 1),
+                    output_shapes=[(R, max(done, 1)), (R, open_ + R)],
+                    output_dtypes=[mx.uint8, mx.uint8],
+                )
+                cap = max(1, min(done, R * budget))
+                blk_id, blk_mask, num_blks, near_mask = _pack_union(
+                    inputs=[dims_arr, row_blk, row_near],
+                    template=[("R", R)],
+                    grid=(CHOOSERS, 1, 1),
+                    threadgroup=(CHOOSERS, 1, 1),
+                    output_shapes=[(cap,), (cap,), (1,), (open_ + R,)],
+                    output_dtypes=[mx.uint32] * 4,
+                )
+                out = self._flash(
+                    q,
+                    keys,
+                    values,
+                    gate,
+                    dims_arr,
+                    done,
+                    blk_id,
+                    blk_mask,
+                    num_blks,
+                    near_mask,
+                    dense=0,
+                )
+                return weights.lin_decode(out, layer["o"])
+            index = _pick(
+                inputs=[dims_arr, scores, fresh_arr, near_arr, spans_arr],
+                template=[("GROUP", group), ("THREADS", CHOOSERS)],
+                grid=(CHOOSERS, R, 1),
+                threadgroup=(CHOOSERS, 1, 1),
+                output_shapes=[(R, budget * group + open_ + R)],
+                output_dtypes=[mx.uint32],
+            )[0]
+            out = self._attend(q, keys, values, index)
+            return lin(out * mx.sigmoid(gate), layer["o"])
+        elif chain:
+            # A prompt chain: complete block b is always tokens [b*group, (b+1)*group).
+            # 8-bit radix top-k on the GPU skips numpy valid/near/spans and fresh@spans.
+            if keep_half:
+                iq_h = index_q if index_q.dtype == kind else index_q.astype(kind)
+                scores = (
+                    mx.maximum(iq_h @ groups[:count].astype(kind).T, 0)
+                    .sum(axis=1)
+                    .astype(mx.float32)
+                )
+            else:
+                scores = mx.maximum(index_q @ groups[:count].T, 0).sum(axis=1)
+            words = (count + 31) // 32
+            chosen_bits = _chain_chosen(
+                inputs=[mx.array([count, budget, T, group, words], dtype=mx.uint32), scores],
+                grid=(CHOOSERS, R, 1),
+                threadgroup=(CHOOSERS, 1, 1),
+                output_shapes=[(R, words)],
+                output_dtypes=[mx.uint32],
+            )[0]
+            total = T + R
+            mask = _chain_mask(
+                inputs=[mx.array([total, T, group, words], dtype=mx.uint32), chosen_bits],
+                grid=(total, R, 1),
+                threadgroup=(min(total, 256), 1, 1),
+                output_shapes=[(R, total)],
+                output_dtypes=[mx.bool_],
+            )[0]
         else:
-            # Its own open block (static), its chosen committed blocks and its
-            # chosen blocks among those this forward closes (on the GPU).
-            # Many blocks score exactly 0 (every head below 0). Which of
-            # those fill the budget would be arbitrary, and a forward of other
-            # rows could choose others and say something else; they rank
-            # below the others, the earliest first, as the reference does
-            # when asked to be deterministic. (Two positive scores tied at
-            # the cutoff, once in 10^5 selections, stay arbitrary.)
             first_open = ((positions + 1) // group * group)[:, None]
             near = np.zeros((R, open_ + R), dtype=bool)
             near[:, :open_] = done * group + np.arange(open_)[None, :] >= first_open
             near[:, open_:] = rows.within & (positions[None, :] >= first_open)
             scores = mx.maximum(index_q @ groups[:count].T, 0).sum(axis=1)
-            if R <= ATTEND_ROWS:
-                # A few rows: the blocks chosen and their tokens named in one
-                # launch (see attend_pick.metal).
-                fresh = np.zeros((R, max(len(closing), 1)), dtype=bool)
-                fresh[:, : len(closing)] = rows.within[:, closing]
-                spans = np.zeros((max(len(closing), 1), open_ + R), dtype=bool)
-                np.put_along_axis(spans[: len(closing)], members, True, axis=1)
-                dims = [count, budget, done, open_, len(closing), R]
-                index = _pick(
-                    inputs=[
-                        mx.array(dims, dtype=mx.uint32),
-                        scores,
-                        mx.array(fresh),
-                        mx.array(near),
-                        mx.array(spans),
-                    ],
-                    template=[("GROUP", group), ("THREADS", CHOOSERS)],
-                    grid=(CHOOSERS, R, 1),
-                    threadgroup=(CHOOSERS, 1, 1),
-                    output_shapes=[(R, budget * group + open_ + R)],
-                    output_dtypes=[mx.uint32],
-                )[0]
-                out = self._attend(q, keys, values, index)
-                return lin(out * mx.sigmoid(gate), layer["o"])
             valid = np.ones((R, count), dtype=bool)
             valid[:, done:] = rows.within[:, closing]
             rank = mx.where(scores > 0, scores, -1.0 - mx.arange(count))
             rank = mx.where(mx.array(valid), rank, -mx.inf)
-            # Many rows: chosen on the GPU, where a sort would wait for it.
             chosen = _chosen(
                 inputs=[mx.array([count, budget], dtype=mx.uint32), rank],
                 template=[("GROUP", CHOOSERS)],
@@ -848,29 +1425,92 @@ class Model:
             mask = mx.concatenate(
                 [mx.repeat(chosen[:, :done], group, axis=1), near], axis=1
             )
-        kind = HALF if R >= weights.WIDE else mx.float32
-        q = q.transpose(1, 0, 2)[None].astype(kind)
-        keys = keys[:, :, : T + R].astype(kind)
-        values = values[:, :, : T + R].astype(kind)
+        q = q_sdpa if q_sdpa is not None else q.transpose(1, 0, 2)[None].astype(kind)
+        keys_a = kh[:, :, : T + R] if keep_half else keys[:, :, : T + R]
+        values_a = vh[:, :, : T + R] if keep_half else values[:, :, : T + R]
         # Rows a block at a time, each over the tokens up to its last row:
         # the rows of a long chunk's first block skip the keys after it.
-        out = mx.concatenate(
-            [
-                mx.fast.scaled_dot_product_attention(
-                    q[:, :, a : a + ATTEND_BLOCK],
-                    keys[:, :, : T + a + ATTEND_BLOCK],
-                    values[:, :, : T + a + ATTEND_BLOCK],
-                    scale=hd**-0.5,
-                    mask=mask
-                    if isinstance(mask, str)
-                    else mask[a : a + ATTEND_BLOCK, : T + a + ATTEND_BLOCK],
+        blocks = [
+            mx.fast.scaled_dot_product_attention(
+                q[:, :, a : a + ATTEND_BLOCK],
+                keys_a[:, :, : T + a + ATTEND_BLOCK],
+                values_a[:, :, : T + a + ATTEND_BLOCK],
+                scale=hd**-0.5,
+                mask=mask
+                if isinstance(mask, str)
+                else mask[a : a + ATTEND_BLOCK, : T + a + ATTEND_BLOCK],
+            )
+            for a in range(0, R, ATTEND_BLOCK)
+        ]
+        out = blocks[0] if len(blocks) == 1 else mx.concatenate(blocks, axis=2)
+        if R >= weights.WIDE and hd % 32 == 0:
+            rows_arr = mx.array([R], dtype=mx.uint32)
+            o_proj = layer["o"]
+            if weights.INT8 and getattr(o_proj, "int8", None) is not None and hd <= 256:
+                padded = -(-R // int8.BM) * int8.BM
+                q_out, s_out = _attend_gate_i8(
+                    inputs=[rows_arr, out, gate],
+                    template=[("NH", nh), ("HD", hd), ("WIDTH", gate_width)],
+                    grid=(hd, padded, 1),
+                    threadgroup=(hd, 1, 1),
+                    output_shapes=[(padded, nh * hd), (padded,)],
+                    output_dtypes=[mx.int8, mx.float32],
                 )
-                for a in range(0, R, ATTEND_BLOCK)
-            ],
-            axis=2,
-        )
+                return int8.product_quantized(q_out, s_out, o_proj, R, weights.WIDE_DTYPE)
+            gated_out = _attend_gate(
+                inputs=[rows_arr, out, gate],
+                template=[
+                    ("NH", nh),
+                    ("HD", hd),
+                    ("WIDTH", gate_width),
+                    ("OUT", weights.WIDE_DTYPE),
+                ],
+                grid=(nh * hd, R, 1),
+                threadgroup=(min(hd, 256), 1, 1),
+                output_shapes=[(R, nh * hd)],
+                output_dtypes=[weights.WIDE_DTYPE],
+            )[0]
+            return weights.chunk(gated_out, o_proj)
         out = out[0].transpose(1, 0, 2).reshape(R, nh * hd)
-        return lin(out * mx.sigmoid(gate), layer["o"])
+        return weights.chunk(out * mx.sigmoid(gate), layer["o"])
+
+    def _flash(
+        self, q, keys, values, gate, dims, done, blk_id, blk_mask, num_blks, near_mask, dense
+    ):
+        """Split-K FlashDecoding over the union of chosen 4-token blocks and
+        near tokens, fused with the output sigmoid gate."""
+        R, nh, hd = q.shape
+        kvh = self.config["num_key_value_heads"]
+        group = self.config["indexer_compress_ratio"]
+        splits = 16 if R <= 2 else 8
+        rm = min(R, 2)
+        r_groups = (R + rm - 1) // rm
+        pm, pl, po = _flash_attend(
+            inputs=[dims, q, keys, values, blk_id, blk_mask, num_blks, near_mask],
+            template=[
+                ("NH", nh),
+                ("KVH", kvh),
+                ("HD", hd),
+                ("G", nh // kvh),
+                ("GROUP", group),
+                ("R", R),
+                ("RM", rm),
+                ("SPLITS", splits),
+                ("DENSE", dense),
+            ],
+            grid=(256 * splits, kvh, r_groups),
+            threadgroup=(256, 1, 1),
+            output_shapes=[(R, nh, splits), (R, nh, splits), (R, nh, splits, hd)],
+            output_dtypes=[mx.float32] * 3,
+        )
+        return _flash_reduce(
+            inputs=[pm, pl, po, gate],
+            template=[("NH", nh), ("HD", hd), ("SPLITS", splits)],
+            grid=(hd // 4, nh, R),
+            threadgroup=(64, 1, 1),
+            output_shapes=[(R, nh * hd)],
+            output_dtypes=[mx.float32],
+        )[0]
 
     def _attend(self, q, keys, values, index):
         """Attention of a few rows, each over the stored tokens `index` names
@@ -902,38 +1542,67 @@ class Model:
         top = self.config["num_experts_per_tok"]
         matrix, (routes, _) = layer["scores"]
         own, own_down = layer["shared"][0], layer["shared_down"]
-        if x.shape[0] <= ROUTE_ROWS and experts.fused(layer["gate"], own, own_down):
-            # A few rows: the routes and the experts in four launches, the
-            # shared expert as one more route.
+        gate_up, down = layer["gate_up"], layer["down"]
+        if x.shape[0] <= ROUTE_ROWS and experts.fused(gate_up, own, own_down):
+            # A few rows: route, deduplicate active experts (shared expert
+            # first) and run each active expert once for all rows that chose it.
+            inter = gate_up.shape[1] // 2
+            if (
+                x.shape[0] >= (6 if weights.matrix_accelerator() else 2)
+                and gate_up.shape[0] <= 256
+                and gate_up.shape[0] % 32 == 0
+                and inter % 128 == 0
+                and x.shape[1] % 128 == 0
+            ):
+                return experts.fused_moe(
+                    x, matrix, gate_up, None, down, own, own_down, top
+                )
             index, weight = experts.route(x, matrix, top)
-            gate, up, down = layer["gate"], layer["up"], layer["down"]
-            return experts.routed(x, gate, up, down, index, weight, own, own_down)
+            return experts.routed(x, gate_up, None, down, index, weight, own, own_down)
         scores = lin(x, matrix)
-        logits = scores[:, :routes]
-        index = mx.argpartition(-logits, top - 1, axis=-1)[:, :top]
-        # Softmax over the experts, then renormalized over the chosen ones:
-        # the same as a softmax over the chosen logits.
-        weight = mx.softmax(mx.take_along_axis(logits, index, axis=-1), axis=-1)
-        gate, up, down = layer["gate"], layer["up"], layer["down"]
-        if isinstance(gate, Packed) and experts.fits(gate, down):
+        if routes % 32 == 0:
+            index, weight, shared_w = experts.pick(scores, top)
+        else:
+            logits = scores[:, :routes]
+            index = mx.argpartition(-logits, top - 1, axis=-1)[:, :top]
+            # Softmax over the experts, then renormalized over the chosen ones:
+            # the same as a softmax over the chosen logits.
+            weight = mx.softmax(mx.take_along_axis(logits, index, axis=-1), axis=-1)
+            shared_w = mx.sigmoid(scores[:, routes:])
+        s_mat, (s_inter, _) = layer["shared"]
+        gu = weights.chunk(x, s_mat)
+        shared = weights.chunk(gated(gu, s_inter), layer["shared_down"])
+        if isinstance(gate_up, Packed) and experts.fits(gate_up, down):
             R = x.shape[0]
             if GROUPED and R >= weights.WIDE and R not in TILED_BETWEEN:
-                out = experts.grouped(x, gate, up, down, index, weight, mx.bfloat16)
+                return experts.grouped(
+                    x, gate_up, None, down, index, weight, mx.bfloat16, shared, shared_w
+                )
             elif R >= TILED_ROWS:
                 real = "half" if R >= weights.WIDE and HALF_TILES else "float"
-                out = experts.tiled(
-                    x.astype(mx.float32), gate, up, down, index, weight, real
+                out_dtype = weights.WIDE_DTYPE if real == "half" else mx.float32
+                return experts.tiled(
+                    x.astype(mx.float32),
+                    gate_up,
+                    None,
+                    down,
+                    index,
+                    weight,
+                    real,
+                    shared,
+                    shared_w,
+                    out_dtype,
                 )
             else:
-                out = experts.routed(x, gate, up, down, index, weight)
+                out = experts.routed(x, gate_up, None, down, index, weight)
         else:
+            inter = gate_up.shape[1] // 2
             each = x[:, None, None, :]  # one row against each of its experts
-            y = silu(lin(each, gate[index])) * lin(each, up[index])
+            y = silu(lin(each, gate_up[:, :inter][index])) * lin(
+                each, gate_up[:, inter:][index]
+            )
             out = mx.sum(lin(y, down[index])[:, :, 0, :] * weight[:, :, None], axis=1)
-        matrix, (inter, _) = layer["shared"]
-        gu = lin(x, matrix)
-        shared = lin(gated(gu, inter), layer["shared_down"])
-        return with_shared(out, scores[:, routes:], shared)
+        return with_shared(out, shared_w, shared)
 
 
 class Head:
@@ -956,22 +1625,81 @@ class Head:
         )
         self.norm_streams, self.fc_streams = w("pre_fc_norm_hidden"), w("fc_hidden")
         self.norm_token, self.fc_token = w("pre_fc_norm_embedding"), w("fc_embedding")
+        c = model.config
+        a = "mtp.layers.0.self_attn."
+        idx_k = weights[a + "indexer.index_qk_proj.weight"][
+            c["indexer_n_heads"] * c["indexer_head_dim"] :
+        ]
+        self.kv_read = join(
+            [weights[a + "k_proj.weight"], weights[a + "v_proj.weight"], idx_k]
+        )
+        if weights_module.INT8:
+            from . import int8
+
+            int8.prepare(
+                [self.layers, self.mixer, self.fc_streams, self.fc_token, self.kv_read[0]]
+            )
 
     def state(self):
         return State(self.model, self.layers)
 
-    def forward(self, state, streams, tokens, parents=None):
+    def _embed(self, streams, tokens):
         m = self.model
-        rows = Rows(np.arange(len(tokens)) - 1 if parents is None else parents)
         token = lin(
             rms(embedding(m.embed, mx.array(tokens)), self.norm_token), self.fc_token
         )
-        # One norm over all four streams, then the same projection of each.
+        # One norm over all four streams, then the same projection of each (2D so
+        # wide chunks take the half/int8 path instead of float32).
         h = lin(
-            rms(streams, self.norm_streams).reshape(-1, 4, m.hidden), self.fc_streams
+            rms(streams, self.norm_streams).reshape(-1, m.hidden), self.fc_streams
+        ).reshape(-1, 4, m.hidden)
+        return (h + token[:, None, :]).reshape(len(tokens), -1)
+
+    def read(self, state, streams, tokens):
+        """Advance the head's KV and indexer cache across a prompt chain
+        without computing unused queries, attention outputs, MoE, or logits."""
+        m, c = self.model, self.model.config
+        layer, s = self.layers[0], state.layers[0]
+        R, T = len(tokens), state.pos
+        kvh, hd = c["num_key_value_heads"], c["head_dim"]
+        group = c["indexer_compress_ratio"]
+        h = self._embed(streams, tokens)
+        x, _ = m._mix(layer["attn_hc"], h)
+        matrix, (k_end, v_end, _) = self.kv_read
+        kv = lin(x, matrix)
+        cos, sin = m._rope(T + np.arange(R))
+        k = rotate(
+            rms(kv[:, :k_end].reshape(R, kvh, hd), layer["k_norm"]),
+            cos[:, None],
+            sin[:, None],
         )
-        h = (h + token[:, None, :]).reshape(len(tokens), -1)
-        return m._run(self.layers, self.mixer, state, tokens, rows, h)
+        v = kv[:, k_end:v_end].reshape(R, kvh, hd)
+        store = dict(s["store"])
+        store["k"] = written(store["k"], k.transpose(1, 0, 2)[None], T, 2)
+        store["v"] = written(store["v"], v.transpose(1, 0, 2)[None], T, 2)
+        done, open_ = divmod(T, group)
+        raw = mx.concatenate([s["tail"], kv[:, v_end:]])
+        complete = raw.shape[0] // group
+        if complete:
+            gcos, gsin = m._rope(done * group + np.arange(complete) * group)
+            mean = mx.mean(
+                raw[: complete * group].reshape(complete, group, -1), axis=1
+            )
+            fresh = rotate(rms(mean, layer["index_k"]), gcos, gsin)
+            store["groups"] = written(store["groups"], fresh, done, 0)
+        tail = raw[complete * group :]
+        new = State.__new__(State)
+        new.pos = T + R
+        new.half_pos = min(state.half_pos, T)
+        new.ids = (state.ids + list(tokens))[-2:]
+        new.layers = [{"store": store, "tail": tail}]
+        return new
+
+    def forward(self, state, streams, tokens, parents=None, last=False):
+        m = self.model
+        rows = Rows(np.arange(len(tokens)) - 1 if parents is None else parents)
+        h = self._embed(streams, tokens)
+        return m._run(self.layers, self.mixer, state, tokens, rows, h, last=last)
 
     def draft(self, state, streams, token, count, sure=0.0, more=0.0):
         """Up to `count` greedy tokens after `token`, which followed the row

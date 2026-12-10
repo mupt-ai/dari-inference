@@ -6,7 +6,9 @@ state once and walks the rows in order (see metal/delta_rule.metal).
 
 import mlx.core as mx
 
+from . import int8
 from .experts import shader
+from .weights import matrix_accelerator
 
 _prepare = mx.fast.metal_kernel(
     name="qwen4_delta_prepare",
@@ -45,6 +47,15 @@ _few = mx.fast.metal_kernel(
     source=shader("delta_few.metal"),
 )  # fmt: skip
 
+_few_mma = mx.fast.metal_kernel(
+    name="qwen4_delta_few_mma",
+    input_names=[
+        "S", "kept", "read", "back", "conv", "within", "dt", "rate", "norm",
+    ],
+    output_names=["gated", "keys", "deltas", "decays"],
+    source=shader("delta_few_mma.metal"),
+)  # fmt: skip
+
 _fold = mx.fast.metal_kernel(
     name="qwen4_delta_fold",
     input_names=["S", "keys", "deltas", "decays", "path", "last"],
@@ -65,7 +76,8 @@ def few(S, kept, read, back, conv, within, dt, rate, norm, dims):
     kh, kd, vh, vd = dims
     count = read.shape[0]
     shape = [("KH", kh), ("KD", kd), ("VH", vh), ("VD", vd), ("R", count)]
-    gated, keys, deltas, decays = _few(
+    kernel = _few_mma if (3 <= count <= 16 and kd == 128 and vd == 128) else _few
+    gated, keys, deltas, decays = kernel(
         inputs=[S, kept, read, back, conv, within, dt, rate, norm],
         template=[*shape, ("TAPS", conv.shape[1])],
         grid=(vd * vh, 1, 1),
@@ -80,11 +92,13 @@ def few(S, kept, read, back, conv, within, dt, rate, norm, dims):
         on = [0.0] * count
         for row in path:
             on[row] = 1.0
+        block_kd = min(kd, 16)
+        vd4 = vd // 4
         return _fold(
             inputs=[S, keys, deltas, decays, mx.array(on), mx.array([path[-1]], mx.uint32)],
-            template=shape,
-            grid=(vd, kd, vh),
-            threadgroup=(32, 1, 1),
+            template=[*shape, ("BLOCK_KD", block_kd)],
+            grid=(vd4, kd // block_kd, vh),
+            threadgroup=(vd4, 1, 1),
             output_shapes=[(vh, kd, vd)],
             output_dtypes=[mx.float32],
         )[0]  # fmt: skip
@@ -92,35 +106,26 @@ def few(S, kept, read, back, conv, within, dt, rate, norm, dims):
     return gated, state
 
 
-_weights = mx.fast.metal_kernel(
-    name="qwen4_delta_weights",
-    input_names=["rows", "beta", "cum", "gram"],
-    output_names=["below", "onto"],
-    source=shader("delta_weights.metal"),
-)
-
-_inverse = mx.fast.metal_kernel(
-    name="qwen4_delta_inverse",
-    input_names=["rows", "below"],
-    output_names=["inverse"],
-    source=shader("delta_inverse.metal"),
-)
-
-BLOCK = 64  # Rows of a chain solved by one inverse.
-# Rows of a chain solved together. The products between rows grow with the
-# square of their count: past this a chain is solved in spans, each starting
-# from the state the one before it left (on an M5 Pro a 1,024-row chunk took
-# 212 ms of DeltaNet whole and 2 x 95 in two spans).
-SPAN = 512
-HALF = mx.float16
+# Maximum rows solved in one call; `gated_delta_update` walks chunks of 16 rows
+# in registers, keeping O(1) scratch regardless of length.
+SPAN = 4096
+# On M5 GPUs the fused NAX kernel runs nearly twice as fast in float16; on M4
+# GPUs float32 is faster (and exact).
+CHAIN_HALF = mx.float16 if matrix_accelerator() else mx.float32
 
 
-_read = mx.fast.metal_kernel(
-    name="qwen4_delta_read",
-    input_names=["rows", "kept", "read", "conv"],
-    output_names=["qk", "v"],
-    source=shader("delta_read.metal"),
-)
+_read = {
+    kind: mx.fast.metal_kernel(
+        name=f"qwen4_delta_read_{name}",
+        input_names=["rows", "kept", "read", "conv", "dt", "decay"],
+        output_names=["q", "k", "v", "beta_out", "gamma_out"],
+        source=shader("delta_read.metal").replace("OUT", cast),
+    )
+    for kind, name, cast in (
+        (mx.float32, "float", "float"),
+        (mx.float16, "half", "half"),
+    )
+}
 
 # By the type of the input projection's output, which the output projection
 # reads in turn.
@@ -138,23 +143,27 @@ _gate = {
 }
 
 
-def chain(S, kept, read, ends, conv, beta, cum, norm, dims):
-    """A chain of any length (a prompt chunk) as matrix products: (gated
-    output [R, VH * VD] in `read`'s type, a function giving the state [VH,
-    KD, VD] after any number of its rows). `read` is the rows' input projection, whose queries, keys and
-    values end at ends[0] and whose gates at ends[1]; `kept` the filter's
-    state.
+_gate_i8 = mx.fast.metal_kernel(
+    name="qwen4_delta_gate_i8",
+    input_names=["rows", "out", "read", "norm"],
+    output_names=["q", "scale"],
+    source=shader("delta_gate_i8.metal"),
+)
 
-    Row i's delta is beta_i (v_i - S_i' k_i), and S_i is the state decayed
-    plus the deltas before i, so the deltas solve a triangular system whose
-    matrix depends only on keys, betas and decays. It is solved a block of
-    rows at a time: a block's inverse (metal/delta_inverse.metal) times what
-    is left of its side after the blocks before it. (Joining the inverses of
-    neighbouring blocks into fewer, larger ones is slower.)"""
+
+def chain(S, kept, read, ends, conv, dt, decay, norm, dims, quantize=False):
+    """A chain of any length (a prompt chunk) via MLX's fused chunked
+    `gated_delta_update`: returns (gated output [R, VH * VD] in `read`'s type,
+    or `(q, scale)` in 8-bit integers when `quantize=True`, and a function
+    giving the state [VH, KD, VD] after any number of its rows).
+    `read` is the rows' input projection, whose queries, keys and values end at
+    ends[0] and whose gates at ends[1]; `kept` the filter's state."""
     kh, kd, vh, vd = dims
-    count, share = read.shape[0], vh // kh
+    count = read.shape[0]
     if count > SPAN:
-        first, after = chain(S, kept, read[:SPAN], ends, conv, beta[:SPAN], cum[:SPAN], norm, dims)
+        first, after = chain(
+            S, kept, read[:SPAN], ends, conv, dt, decay, norm, dims
+        )
         keep = kept.shape[0]
         rest, later = chain(
             after(SPAN),
@@ -162,8 +171,8 @@ def chain(S, kept, read, ends, conv, beta, cum, norm, dims):
             read[SPAN:],
             ends,
             conv,
-            beta[SPAN:],
-            cum[SPAN:] - cum[SPAN - 1 : SPAN],
+            dt,
+            decay,
             norm,
             dims,
         )
@@ -173,69 +182,56 @@ def chain(S, kept, read, ends, conv, beta, cum, norm, dims):
     # The row count is an input: as a constant every prompt length would
     # compile the kernels again.
     rows = mx.array([count], dtype=mx.uint32)
-    # A chunk in half precision solves in half precision too: the products
-    # between rows are most of the work, and the state stays in single.
-    kind = mx.float32 if read.dtype == mx.float32 else HALF
+    kind = mx.float32 if read.dtype == mx.float32 else CHAIN_HALF
     shape = [("KH", kh), ("KD", kd), ("VH", vh), ("VD", vd)]
-    qk, v = _read(
-        inputs=[rows, kept, read, conv],
+    q, k, v, b_in, g_in = _read[kind](
+        inputs=[rows, kept, read, conv, dt, decay],
         template=[
             *shape, ("TAPS", conv.shape[1]), ("KEEP", kept.shape[0]),
-            ("WIDTH", read.shape[1]),
+            ("WIDTH", read.shape[1]), ("B_OFF", ends[1]),
         ],
         grid=(ends[0], count, 1),
         threadgroup=(kd, 1, 1),
-        output_shapes=[(kh, 2 * count, kd), (vh, count, vd)],
-        output_dtypes=[kind, kind],
+        output_shapes=[
+            (1, count, kh, kd),
+            (1, count, kh, kd),
+            (1, count, vh, vd),
+            (1, count, vh),
+            (1, count, vh),
+        ],
+        output_dtypes=[kind, kind, kind, kind, kind],
     )  # fmt: skip
-    k = qk[:, :count]
-    below, onto = _weights(
-        inputs=[rows, beta, cum, qk @ k.transpose(0, 2, 1)],
-        template=shape,
-        grid=(count, count, vh),
-        threadgroup=(32, 1, 1),
-        output_shapes=[(vh, count, count), (vh, count, count)],
-        output_dtypes=[kind, kind],
-    )
-    inverse = _inverse(
-        inputs=[rows, below],
-        template=[("B", BLOCK)],
-        grid=(BLOCK, -(-count // BLOCK), vh),
-        threadgroup=(32, 1, 1),
-        output_shapes=[(vh, count, BLOCK)],
-        output_dtypes=[kind],
-    )[0]
-    decay = cum.T[:, :, None]  # [heads, R, 1]
-    from_state = mx.exp(decay).astype(kind)
-    # The keys' and the queries' products with the state, for every head.
-    state4 = S.reshape(kh, share, kd, vd).astype(kind)
-    both = (qk[:, None] @ state4).reshape(vh, 2 * count, vd)
-    side = beta.T[:, :, None].astype(kind) * (v - from_state * both[:, :count])
-    deltas = []
-    for a in range(0, count, BLOCK):
-        b = min(a + BLOCK, count)
-        left = side[:, a:b]
-        if a:
-            left = left - below[:, a:b, :a] @ mx.concatenate(deltas, axis=1)
-        deltas.append(inverse[:, a:b, : b - a] @ left)
-    delta = mx.concatenate(deltas, axis=1)
-    out = from_state * both[:, count:] + onto @ delta
-    gated = _gate[read.dtype](
-        inputs=[rows, out, read, norm],
-        template=[*shape, ("WIDTH", read.shape[1]), ("Z", ends[0])],
-        grid=(vh * vd, count, 1),
-        threadgroup=(vd, 1, 1),
-        output_shapes=[(count, vh * vd)],
-        output_dtypes=[read.dtype],
-    )[0]
-    keys = mx.repeat(k, share, axis=0).astype(mx.float32)
+    s_in = S.transpose(0, 2, 1)[None]
+    out, final_state = mx.fast.gated_delta_update(q, k, v, g_in, b_in, s_in)
+    if quantize and vd % 32 == 0 and vh % 4 == 0:
+        padded = -(-count // int8.BM) * int8.BM
+        threads = min(vh, 4) * vd
+        gated = _gate_i8(
+            inputs=[rows, out, read, norm],
+            template=[*shape, ("WIDTH", read.shape[1]), ("Z", ends[0]), ("THREADS", threads)],
+            grid=(threads, padded, 1),
+            threadgroup=(threads, 1, 1),
+            output_shapes=[(padded, vh * vd), (padded,)],
+            output_dtypes=[mx.int8, mx.float32],
+        )
+    else:
+        gated = _gate[read.dtype](
+            inputs=[rows, out, read, norm],
+            template=[*shape, ("WIDTH", read.shape[1]), ("Z", ends[0])],
+            grid=(vh * vd, count, 1),
+            threadgroup=(vd, 1, 1),
+            output_shapes=[(count, vh * vd)],
+            output_dtypes=[read.dtype],
+        )[0]
 
     def state(rows):
         """The state after the chain's first `rows` rows."""
-        last = decay[:, rows - 1 : rows]
-        carried = keys[:, :rows] * mx.exp(last - decay[:, :rows])
-        change = carried.transpose(0, 2, 1) @ delta[:, :rows].astype(mx.float32)
-        return mx.exp(last) * S + change
+        if rows == count:
+            return final_state[0].transpose(0, 2, 1).astype(mx.float32)
+        _, partial = mx.fast.gated_delta_update(
+            q[:, :rows], k[:, :rows], v[:, :rows], g_in[:, :rows], b_in[:, :rows], s_in
+        )
+        return partial[0].transpose(0, 2, 1).astype(mx.float32)
 
     return gated, state
 

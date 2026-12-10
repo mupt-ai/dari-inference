@@ -25,10 +25,11 @@ for (uint block = 0; block < K / 512; block++) {
         xs += v[i].x + v[i].y + v[i].z + v[i].w;
     }
     for (uint q = 0; q < ROWS; q++) {
-        uint row = (shared ? 0 : e * N) + first + q;
+        uint row = (shared ? 0 : e * STRIDE) + first + q;
+        uint uprow = row + (shared ? N : UP_OFF);
         // Word w holds inputs 8 w .. 8 w + 7, lowest bits first.
         uint2 a = *(const device uint2 *)((shared ? own : gate) + row * (K / 8) + at / 8);
-        uint2 b = *(const device uint2 *)((shared ? own + N * (K / 8) : up) + row * (K / 8) + at / 8);
+        uint2 b = *(const device uint2 *)((shared ? own : up) + uprow * (K / 8) + at / 8);
         float sg = 0, su = 0;
 #pragma unroll
         for (uint w = 0; w < 2; w++) {
@@ -37,11 +38,11 @@ for (uint block = 0; block < K / 512; block++) {
             su += dot(float4(b[w] & 15, (b[w] >> 4) & 15, (b[w] >> 8) & 15, (b[w] >> 12) & 15), v[2 * w]) +
                   dot(float4((b[w] >> 16) & 15, (b[w] >> 20) & 15, (b[w] >> 24) & 15, b[w] >> 28), v[2 * w + 1]);
         }
-        uint group = row * GROUPS + at / 64, other = group + N * GROUPS;
+        uint group = row * GROUPS + at / 64, other = uprow * GROUPS + at / 64;
         dg[q] += shared ? float(own_scales[group]) * sg + float(own_biases[group]) * xs
                         : float(gate_scales[group]) * sg + float(gate_biases[group]) * xs;
         du[q] += shared ? float(own_scales[other]) * su + float(own_biases[other]) * xs
-                        : float(up_scales[group]) * su + float(up_biases[group]) * xs;
+                        : float(up_scales[other]) * su + float(up_biases[other]) * xs;
     }
 }
 for (uint q = 0; q < ROWS; q++) {

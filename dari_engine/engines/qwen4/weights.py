@@ -64,6 +64,12 @@ WIDE_DTYPE = mx.bfloat16
 # On M5 GPUs the dense products of a prompt chunk run in 8-bit integers:
 # QWEN4_INT8=0 turns it off.
 INT8 = FAST and matrix_accelerator() and os.environ.get("QWEN4_INT8", "1") != "0"
+# On M5 GPUs, few-row decode dense projections (2..16 rows, N >= 1024) run in
+# bfloat16 via MLX's Apple10 NAX quantized_matmul (+0.05% NLL vs float32 over
+# 1,024 code+prose positions, 0.989 top1 agreement): QWEN4_DECODE_HALF=0 turns it off.
+DECODE_HALF = (
+    FAST and matrix_accelerator() and os.environ.get("QWEN4_DECODE_HALF", "1") != "0"
+)
 
 
 _few = mx.fast.metal_kernel(
@@ -71,6 +77,12 @@ _few = mx.fast.metal_kernel(
     input_names=["x", "w", "scales", "biases"],
     output_names=["out"],
     source=files(__package__).joinpath("metal", "affine_few.metal").read_text("utf-8"),
+)
+_tiled = mx.fast.metal_kernel(
+    name="qwen4_affine_tiled",
+    input_names=["a", "w", "scales", "biases"],
+    output_names=["out"],
+    source=files(__package__).joinpath("metal", "affine_tiled.metal").read_text("utf-8"),
 )
 CH = 2  # Output channels a simdgroup owns.
 
@@ -89,6 +101,26 @@ def few(x, w):
     )[0]
 
 
+def half_qmm(x, w):
+    """x @ w' in WIDE_DTYPE via MLX's quantized_matmul (Apple10 NAX on M5),
+    caching converted scales/biases on `w` without calling mx.eval (safe inside
+    mx.compile and worker threads)."""
+    sb = getattr(w, "_half_sb", None)
+    if sb is None:
+        sb = (w.scales.astype(WIDE_DTYPE), w.biases.astype(WIDE_DTYPE))
+        w._half_sb = sb
+    scales, biases = sb
+    return mx.quantized_matmul(
+        x if x.dtype == WIDE_DTYPE else x.astype(WIDE_DTYPE),
+        w.weight,
+        scales,
+        biases,
+        True,
+        w.group,
+        w.bits,
+    )
+
+
 def half(x, w):
     """x @ w' for a prompt chunk and a packed matrix, in half precision:
     MLX's tiled product (on M5 GPUs the neural accelerators run it several
@@ -100,10 +132,7 @@ def half(x, w):
         from . import int8
 
         return int8.product(x, w, WIDE_DTYPE)
-    scales, biases = w.scales.astype(WIDE_DTYPE), w.biases.astype(WIDE_DTYPE)
-    return mx.quantized_matmul(
-        x.astype(WIDE_DTYPE), w.weight, scales, biases, True, w.group, w.bits
-    )
+    return half_qmm(x, w)
 
 
 def chunk(x, w):
@@ -113,8 +142,30 @@ def chunk(x, w):
 
 
 def tiled(x, w):
-    """x @ w' for a few rows through the eight-row tiles, which read the
-    packed matrix once for all of them."""
+    """x @ w' for a few rows through 8x8 or 8x16 matrix tiles, reading the
+    packed matrix once for up to 16 rows."""
+    m, k = x.shape
+    n = w.shape[0]
+    if 1 <= m <= 16 and w.group == 64 and w.bits in (4, 8) and k % (512 // w.bits) == 0:
+        tiles = 1 if m <= 8 else 2
+        ch = 2
+        split = 2
+        return _tiled(
+            inputs=[x.astype(mx.float32), w.weight, w.scales, w.biases],
+            template=[
+                ("M", m),
+                ("K", k),
+                ("N", n),
+                ("BITS", w.bits),
+                ("SPLIT", split),
+                ("CH", ch),
+                ("TILES", tiles),
+            ],
+            grid=(32 * split * -(-n // (8 * ch)), 1, 1),
+            threadgroup=(32 * split, 1, 1),
+            output_shapes=[(m, n)],
+            output_dtypes=[mx.float32],
+        )[0]
     return affine_rows(x, w.weight, w.scales, w.biases, w.bits, mx.float32)
 
 
@@ -140,15 +191,34 @@ def lin(x, w):
         return x @ mx.swapaxes(w, -1, -2)
     if x.ndim == 2 and w.weight.ndim == 2 and x.shape[0] >= WIDE:
         return half(x, w).astype(mx.float32)
-    # MLX reads the weights once per row for a few rows. `few` reads them once
-    # for two to four, eight-row tiles once for more; either pays on wide
-    # matrices only.
+    # MLX reads the weights once per row for one row. On M5 GPUs MLX's bfloat16
+    # quantized_matmul hits Apple10 NAX for 2..16 rows without the R=8->9 cliff.
+    # On M4, `few` reads weights once for two or three rows and `tiled` for 4..16.
     packed = x.ndim == 2 and w.weight.ndim == 2 and w.group == 64 and w.bits in (4, 8)
-    if packed and 2 <= x.shape[0] <= 4 and w.shape[0] >= 2048 and x.shape[1] % 256 == 0:
+    if DECODE_HALF and packed and 2 <= x.shape[0] < WIDE and w.shape[0] >= 1024:
+        return half_qmm(x, w).astype(mx.float32)
+    if packed and 2 <= x.shape[0] <= 3 and w.shape[0] >= 2048 and x.shape[1] % 256 == 0:
         return few(x, w)
-    if packed and 5 <= x.shape[0] <= 24 and w.shape[0] >= 1024:
+    if packed and 4 <= x.shape[0] <= 24 and w.shape[0] >= 1024:
         return tiled(x, w)
     return mx.quantized_matmul(x, w.weight, w.scales, w.biases, True, w.group, w.bits)
+
+
+def lin_decode(x, w):
+    """Like `lin`, leaving the output in WIDE_DTYPE when M5 NAX `half_qmm` ran
+    so callers that consume bfloat16 directly (e.g. mix_write_f32) skip the cast."""
+    if (
+        DECODE_HALF
+        and isinstance(w, Packed)
+        and x.ndim == 2
+        and w.weight.ndim == 2
+        and w.group == 64
+        and w.bits in (4, 8)
+        and 2 <= x.shape[0] < WIDE
+        and w.shape[0] >= 1024
+    ):
+        return half_qmm(x, w)
+    return lin(x, w)
 
 
 def widen(packed):
@@ -242,6 +312,19 @@ class Table:
                 )
                 for f in range(3)
             ]
+            # Per field, a zero-copy 2D numpy view into each shard's mapped bytes.
+            self.views = [
+                [
+                    np.ndarray(
+                        (self.per_shard, w // k.itemsize),
+                        dtype=k,
+                        buffer=s[f].file,
+                        offset=s[f].offset,
+                    )
+                    for s in shards
+                ]
+                for f, (_, _, w, k) in enumerate(self.fields)
+            ]
 
     def rows(self, ids):
         """Float rows for an integer array of row numbers, as [*ids.shape, dim]."""
@@ -254,20 +337,46 @@ class Table:
                     for s, r in zip(shard, row)
                 ]
             )
+            return mx.array(out.reshape(*np.shape(ids), -1) * self.scale)
+        if not SPARE:
+            weight, scales, biases = self._ahead(flat)
         else:
-            if not SPARE:
-                weight, scales, biases = self._ahead(flat)
-            else:
-                if len(flat) <= FEW:
-                    for done in self.expect(ids):
-                        done.result()
-                weight, scales, biases = (
-                    self._read(*span) for span in self._spans(shard, row)
-                )
-            nibbles = (weight[:, :, None] >> (4 * np.arange(8, dtype=np.uint32))) & 15
-            values = nibbles.reshape(len(row), -1, self.group).astype(np.float32)
-            out = values * bf16(scales)[:, :, None] + bf16(biases)[:, :, None]
-        return mx.array(out.reshape(*np.shape(ids), -1) * self.scale)
+            if len(flat) <= FEW:
+                for done in self.expect(ids):
+                    done.result()
+            weight, scales, biases = self._read_shards(shard, row)
+        out = mx.dequantize(
+            mx.array(weight),
+            mx.array(scales).view(mx.bfloat16).astype(mx.float32),
+            mx.array(biases).view(mx.bfloat16).astype(mx.float32),
+            self.group,
+            4,
+        )
+        if self.scale != 1.0:
+            out = out * self.scale
+        return out.reshape(*np.shape(ids), -1)
+
+    def _read_shards(self, shard, row):
+        """Gather each field from its per-shard 2D mapped views, grouped by shard."""
+        n = len(shard)
+        if n <= FEW:
+            return [
+                np.stack([sv[s][r] for s, r in zip(shard.tolist(), row.tolist())])
+                for sv in self.views
+            ]
+        order = np.argsort(shard)
+        s_sorted, r_sorted = shard[order], row[order]
+        cuts = np.searchsorted(s_sorted, np.arange(len(self.shards) + 1))
+        out_fields = []
+        for f_idx, (_, _, w, k) in enumerate(self.fields):
+            sv = self.views[f_idx]
+            out = np.empty((n, w // k.itemsize), k)
+            for s_id in range(len(self.shards)):
+                a, b = cuts[s_id], cuts[s_id + 1]
+                if a < b:
+                    out[order[a:b]] = sv[s_id][r_sorted[a:b]]
+            out_fields.append(out)
+        return out_fields
 
     def expect(self, ids):
         """Start reading rows into memory, in the order given; returns the
@@ -361,22 +470,8 @@ class Table:
             for file, offset, width, kind in self.fields
         ]
 
-    def _read(self, file, start, width, kind):
-        out = np.empty((len(start), width), np.uint8)
-        for i, mapped in enumerate(self.files):
-            mine = file == i
-            if mine.any():
-                out[mine] = mapped[start[mine][:, None] + np.arange(width)]
-        return out.view(kind)
-
 
 FEW = 64  # Up to this many rows `rows` waits for the disk itself (decoding).
-
-
-
-def bf16(raw):
-    """bfloat16 stored as uint16 -> float32."""
-    return (np.asarray(raw).astype(np.uint32) << 16).view(np.float32)
 
 
 TABLE = "ple.ple_embedding.ngram_embedding."

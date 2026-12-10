@@ -1,9 +1,9 @@
-// A chain's output before its projection, as delta_out.metal makes it, from `out` a head at a
-// time [VH, R, VD] and the gate where the input projection left it (`read`, from channel Z of
-// WIDTH), written in the projection's precision (HALF is its type).
+// A chain's output before its projection, as delta_out.metal makes it, from `out` as
+// `gated_delta_update` leaves it [1, R, VH, VD] and the gate where the input projection left it
+// (`read`, from channel Z of WIDTH), written in the projection's precision (HALF is its type).
 uint R = rows[0];  // not a constant: a chunk may have any number of rows
-uint i = thread_position_in_grid.x, r = thread_position_in_grid.y, head = i / VD, d = i % VD;
-float v = out[(head * R + r) * VD + d];
+uint i = thread_position_in_grid.x, r = thread_position_in_grid.y, d = i % VD;
+float v = float(out[r * VH * VD + i]);
 threadgroup float partial[(VD + 31) / 32];
 float squares = simd_sum(v * v);
 if (thread_index_in_simdgroup == 0)

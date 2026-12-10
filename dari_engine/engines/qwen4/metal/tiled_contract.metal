@@ -9,17 +9,18 @@ if (e >= E)
 uint lane = thread_index_in_simdgroup, simd = simdgroup_index_in_threadgroup;
 uint qid = lane / 4, fm = (qid & 4) + (lane / 2) % 4, fn = (qid & 2) * 2 + (lane % 2) * 2;
 uint n0 = threadgroup_position_in_grid.x * 8 * CH;
-const device float *ys0 = y + (tile * 8 + fn) * K;
-const device float *ys1 = ys0 + K;
+const device REAL *ys0 = y + (tile * 8 + fn) * K;
+const device REAL *ys1 = ys0 + K;
 simdgroup_matrix<REAL, 8, 8> acc[CH];
 for (uint c = 0; c < CH; c++)
     acc[c] = make_filled_simdgroup_matrix<REAL, 8, 8>(REAL(0));
 for (uint kb = simd * BLOCK; kb < K; kb += SPLIT * BLOCK) {
     uint xk = kb + (fm / 2) * P + (fm % 2) * (P / 2);
-    float x[2][P / 2];
+    REAL x[2][P / 2];
 #pragma unroll
     for (uint i = 0; i < P / 2; i += 4) {
-        float4 a = *(const device float4 *)(ys0 + xk + i), d = *(const device float4 *)(ys1 + xk + i);
+        vec<REAL, 4> a = *(const device vec<REAL, 4> *)(ys0 + xk + i);
+        vec<REAL, 4> d = *(const device vec<REAL, 4> *)(ys1 + xk + i);
         for (uint j = 0; j < 4; j++) {
             x[0][i + j] = a[j];
             x[1][i + j] = d[j];
@@ -54,7 +55,7 @@ for (uint c = 0; c < CH; c++) {
         threadgroup_barrier(mem_flags::mem_threadgroup);
     }
     if (simd == 0) {
-        out[(tile * 8 + fn) * N + n0 + c * 8 + fm] = c2.x;
-        out[(tile * 8 + fn + 1) * N + n0 + c * 8 + fm] = c2.y;
+        out[(tile * 8 + fn) * N + n0 + c * 8 + fm] = REAL(c2.x);
+        out[(tile * 8 + fn + 1) * N + n0 + c * 8 + fm] = REAL(c2.y);
     }
 }

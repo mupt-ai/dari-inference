@@ -8,7 +8,7 @@ import mlx.core as mx
 
 from .chat import Tokenizer, assistant_events, effort_of, render
 from .decode import Decoder
-from .dflash import DFlash
+from .dflash import _VOCAB_NARROW, DFlash
 from .model import CHUNK, Head, Model
 from .weights import from_mlx, resident
 
@@ -53,13 +53,26 @@ class Runtime:
             ids = ids + (hello * more)[:more]
             list(self.generate(ids, 1))
         if self.flash:
-            # A round with the draft model verifies one to `block` rows, and
-            # commits any of them: the kernels of each count, and the draft's.
+            # A round with the draft model verifies a tree of one to TREE_ROWS
+            # rows, and commits any path through it: compile each count now.
             state, window = self.decoder.state, self.decoder.drafting[1]
-            self.flash.draft(window, hello[0])
-            for rows in range(1, self.flash.block + 1):
-                pending = self.model.forward(state, (hello * rows)[:rows])
-                after = pending.commit(range(rows))
+            self.flash.tree(
+                window, hello[0], Decoder.TREE_ROWS, Decoder.ROUND_COST, recent=(hello[0],)
+            )
+            self.flash.tree(
+                window,
+                hello[0],
+                Decoder.TREE_ROWS,
+                Decoder.ROUND_COST,
+                recent=(_VOCAB_NARROW,),
+            )
+            self.flash.tree(window, hello[0], Decoder.TREE_ROWS, Decoder.ROUND_COST)
+            for rows in range(1, Decoder.TREE_ROWS + 1):
+                parents = [-1] + [(i - 1) // 2 for i in range(1, rows)]
+                pending = self.model.forward(
+                    state, (hello * rows)[:rows], parents, taps=self.flash.layer_ids
+                )
+                after = pending.commit([0])
                 del pending
                 mx.eval([v for s in after.layers for v in s.values()])
         self.decoder = self.fresh()
