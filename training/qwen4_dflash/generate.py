@@ -51,6 +51,12 @@ parser.add_argument("--seed", type=int, default=0)
 parser.add_argument(
     "--context", type=int, default=20000, help="tokens a prompt may run to"
 )
+parser.add_argument(
+    "--greedy-ratio",
+    type=float,
+    default=0.5,
+    help="fraction of conversations generated greedily",
+)
 args = parser.parse_args()
 
 tokenizer = Tokenizer(args.snapshot)
@@ -169,6 +175,14 @@ SYSTEMS = [
     "# Doing tasks\n1. Search the codebase to understand the task.\n2. Implement the "
     "solution with the tools available.\n3. Verify it if you can.\n\n# Tool usage\nCall "
     "several tools in one turn when the calls are independent.",
+    "You are a senior software engineer helping a teammate deeply understand and work "
+    "in this repository. Inspect the relevant files with your tools before answering. "
+    "When asked to explain a subsystem or design, give a thorough, well-structured "
+    "walkthrough referencing exact file paths, functions, and control flow. When asked "
+    "to implement or refactor code, write clean, complete code and tests.",
+    "You are an autonomous coding agent operating in the repository root. Use the "
+    "provided tools to read files, search for definitions, edit or write code, and run "
+    "verification commands. Explain your findings and changes clearly in markdown.",
 ]
 LIMIT = 12000  # Characters a tool result runs to.
 
@@ -312,7 +326,7 @@ def tree(root, most=250):
 
 
 async def proposals(ask, count):
-    """`count` or so tasks the target proposes, one a line, for a request."""
+    """`count` or so single-line tasks the target proposes, one a line."""
     _, said = await answer([{"role": "user", "content": ask}], [], "off", 4000, False)
     text = b"".join(tokenizer.piece(t) for t in said if t not in STOPS).decode(
         "utf-8", "replace"
@@ -320,7 +334,11 @@ async def proposals(ask, count):
     lines = [
         re.sub(r"^\s*(\d+[.)]|[-*])\s*", "", line).strip() for line in text.splitlines()
     ]
-    return [line for line in lines if len(line) > 20][:count]
+    return [
+        line
+        for line in lines
+        if len(line) > 25 and not line.endswith(":") and not line.startswith("```")
+    ][:count]
 
 
 async def agent(repo, task, style, system, effort, greedy):
@@ -334,7 +352,7 @@ async def agent(repo, task, style, system, effort, greedy):
     turns = []
     try:
         for _ in range(14):
-            prompt, said = await answer(messages, declared, effort, 2000, greedy)
+            prompt, said = await answer(messages, declared, effort, 2500, greedy)
             if len(prompt) + len(said) > args.context:
                 break
             turns.append((prompt, said))
@@ -387,6 +405,18 @@ CHATS = [
     "explaining a technical concept to a beginner", "short stories and poems",
     "translation and grammar", "step-by-step plans", "structured output such as JSON or tables",
     "trivia and definitions",
+    "detailed plain-English step-by-step explanations of how real-world infrastructure or machines work",
+    "deep technical prose explaining computer systems, networking, databases, compilers, or GPUs",
+    "long numbered or bulleted lists of common items, principles, checklists, or examples",
+    "thorough architectural comparisons and tradeoff analyses in markdown",
+    "tutorials and comprehensive guides for learning a skill or tool",
+]  # fmt: skip
+CODE_FILE_ASKS = [
+    "Explain how this module works end to end, including its main data structures, control flow, and edge cases.",
+    "Review this file for bugs, subtle edge cases, or performance issues. Explain each finding and show the fixed code.",
+    "Write thorough unit tests covering the main functions and edge cases in this file.",
+    "Rewrite the most complex function in this file to be clearer and better documented, and add docstrings to its helpers. Show the rewritten functions.",
+    "Propose and implement a small, clean extension or helper for this module that fits its existing style. Show the new code and explain how it integrates.",
 ]  # fmt: skip
 CHANGES = [
     "Add type annotations (or tighten the types) throughout this file. Reply with the whole file.",
@@ -486,9 +516,12 @@ async def main():
             + tree(repo)
             + "\n\n"
             f"Write {per + 10} different requests a developer might give a coding agent working in this "
-            "repository. Mix questions about how something works, where something is, small bug fixes, "
-            "small features, refactors, tests and chores; name real files or symbols in some and stay "
-            "vague in others, as people do. One request a line, no numbering, nothing else."
+            "repository. Mix: (1) deep architectural questions asking the agent to inspect several files "
+            "and write a detailed prose explanation of how a subsystem works end-to-end, (2) code-heavy "
+            "feature implementations, refactors, and unit test suites that require reading and editing "
+            "multiple files, and (3) targeted bug fixes, investigations, and chores. Name real files or "
+            "symbols in some and stay vague in others. Each request must be a single self-contained line "
+            "with no numbering, nothing else."
             for repo in repos
         ]
         lists = await asyncio.gather(*(proposals(ask, per) for ask in asks))
@@ -500,38 +533,74 @@ async def main():
                 rng.choice(list(TOOLS)),
                 rng.choice(SYSTEMS),
                 effort_for(rng.random()),
-                rng.random() < 0.5,
+                rng.random() < args.greedy_ratio,
             )
             for repo, task in tasks[: args.agent]
         ]
         await gathered("agent", jobs)
     if args.code:
-        grid = [(language, topic) for language in LANGUAGES for topic in TOPICS]
-        rng.shuffle(grid)
-        per = 12
-        grid = grid[: -(-args.code // per)]
-        lists = await asyncio.gather(
-            *(
-                proposals(
-                    f"Write {per + 3} different {language} programming requests about {topic}, as a developer "
-                    "would type them to an assistant: some one-liners, some with a few requirements, some that "
-                    "paste a short snippet to work on. One request a line, no numbering, nothing else.",
-                    per,
+        file_quota = args.code // 3 if repos else 0
+        prompt_quota = args.code - file_quota
+        jobs = []
+        if prompt_quota:
+            grid = [(language, topic) for language in LANGUAGES for topic in TOPICS]
+            rng.shuffle(grid)
+            per = 12
+            batches_needed = -(-prompt_quota // per)
+            chosen_grid = [grid[i % len(grid)] for i in range(batches_needed)]
+            lists = await asyncio.gather(
+                *(
+                    proposals(
+                        f"Write {per + 4} different {language} programming requests about {topic}, as a developer "
+                        "would type them to an assistant: some concrete implementation tasks with clear requirements, "
+                        "some algorithm or data-structure problems, some asking for idiomatic code with tests and "
+                        "explanations. Every request must be a SINGLE self-contained line with no line breaks and "
+                        "no reference to missing pasted code. One request a line, no numbering, nothing else.",
+                        per,
+                    )
+                    for language, topic in chosen_grid
                 )
-                for language, topic in grid
             )
-        )
-        tasks = [task for some in lists for task in some]
-        jobs = [
-            single(
-                "code",
-                [{"role": "user", "content": task}],
-                [],
-                effort_for(rng.random()),
-                rng.random() < 0.5,
-            )
-            for task in tasks[: args.code]
-        ]
+            tasks = [task for some in lists for task in some]
+            jobs += [
+                single(
+                    "code",
+                    [{"role": "user", "content": task}],
+                    [],
+                    effort_for(rng.random()),
+                    rng.random() < args.greedy_ratio,
+                    2000,
+                )
+                for task in tasks[:prompt_quota]
+            ]
+        if file_quota:
+            code_files = [
+                path
+                for repo in repos
+                for path in repo.rglob("*")
+                if path.suffix
+                in (".py", ".ts", ".js", ".go", ".rs", ".tsx", ".java", ".c", ".rb")
+                and ".git" not in path.parts
+                and 800 < path.stat().st_size < 10000
+            ]
+            if not code_files:
+                print("code: no source files in the size window; no file prompts", flush=True)
+            for path in rng.choices(code_files, k=file_quota) if code_files else []:
+                ask = (
+                    f"Here is `{path.name}`:\n\n```\n"
+                    f"{path.read_text('utf-8', 'replace')}\n```\n\n"
+                    f"{rng.choice(CODE_FILE_ASKS)}"
+                )
+                jobs.append(
+                    single(
+                        "code",
+                        [{"role": "user", "content": ask}],
+                        [],
+                        effort_for(rng.random()),
+                        rng.random() < args.greedy_ratio,
+                        2000,
+                    )
+                )
         await gathered("code", jobs)
     if args.edit:
         files = [
@@ -544,7 +613,14 @@ async def main():
             and 800 < path.stat().st_size < 9000
         ]
         jobs = []
-        for path in rng.sample(files, min(args.edit, len(files))):
+        if not files:
+            print("edit: no source files in the size window; no edits", flush=True)
+        picked = (
+            rng.sample(files, args.edit)
+            if args.edit <= len(files)
+            else rng.choices(files, k=args.edit) if files else []
+        )
+        for path in picked:
             ask = f"`{path.name}`:\n\n```\n{path.read_text('utf-8', 'replace')}\n```\n\n{rng.choice(CHANGES)}"
             jobs.append(
                 single(
@@ -552,7 +628,7 @@ async def main():
                     [{"role": "user", "content": ask}],
                     [],
                     effort_for(rng.random()),
-                    rng.random() < 0.5,
+                    rng.random() < args.greedy_ratio,
                     3000,
                 )
             )
@@ -563,9 +639,11 @@ async def main():
         lists = await asyncio.gather(
             *(
                 proposals(
-                    f"Write {per + 3} different messages people might send an AI assistant about {topic}: "
-                    "varied lengths and tones, some with details of their situation. One message a line, "
-                    "no numbering, nothing else.",
+                    f"Write {per + 4} different messages people might send an AI assistant about {topic}: "
+                    "favor requests that invite substantive, detailed, well-structured answers (explanations, "
+                    "step-by-step walkthroughs, lists, comparisons, guides, or essays) rather than one-word "
+                    "answers. Every message must be a SINGLE self-contained line with no line breaks and no "
+                    "missing pasted passages. One message a line, no numbering, nothing else.",
                     per,
                 )
                 for topic in topics
@@ -578,7 +656,8 @@ async def main():
                 [{"role": "user", "content": task}],
                 [],
                 effort_for(rng.random()),
-                rng.random() < 0.5,
+                rng.random() < args.greedy_ratio,
+                2000,
             )
             for task in tasks[: args.chat]
         ]
@@ -596,7 +675,8 @@ async def main():
                     + ", ".join(f"{n} ({d})" for n, d, _ in pick)
                     + ". "
                     f"Write {per + 3} different things a user might ask it; most need one or two of the "
-                    "tools, a few need none. One request a line, no numbering, nothing else.",
+                    "tools, a few need none. Every request must be a single self-contained line, "
+                    "no numbering, nothing else.",
                     per,
                 )
                 for pick in picks
@@ -609,7 +689,7 @@ async def main():
                 [{"role": "user", "content": task}],
                 everyday(pick),
                 effort_for(rng.random()),
-                rng.random() < 0.5,
+                rng.random() < args.greedy_ratio,
                 600,
             )
             for pick, task in tasks[: args.calls]

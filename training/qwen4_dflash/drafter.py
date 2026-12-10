@@ -47,7 +47,7 @@ class Drafter(nn.Module):
         "hidden_norm.weight",
     )  # What `context` reads: see capture.py.
 
-    def __init__(self, snapshot, embed, head):
+    def __init__(self, snapshot, embed, head, unfreeze_fc=False):
         """`snapshot` holds config.json and model.safetensors; `embed` and
         `head` are the target's embedding and vocabulary head, which a draft
         shares and never trains."""
@@ -67,11 +67,12 @@ class Drafter(nn.Module):
         # Parameters under the checkpoint's own names (dots are not allowed
         # in a module's parameter names).
         self.names = {}
+        frozen = () if unfreeze_fc else self.FROZEN
         for name, value in load_file(str(snapshot / "model.safetensors")).items():
             key = name.replace(".", "__")
             self.names[name] = key
             self.register_parameter(
-                key, nn.Parameter(value.float(), requires_grad=name not in self.FROZEN)
+                key, nn.Parameter(value.float(), requires_grad=name not in frozen)
             )
         self.embed, self.head = embed, head
 
@@ -89,8 +90,8 @@ class Drafter(nn.Module):
 
     def features(self, taps):
         """What `context` reads, from the target's features [rows, taps *
-        hidden]: fixed, so a training set can store these in their place."""
-        return rms(taps.float() @ self.w("fc.weight").T, self.w("hidden_norm.weight"))
+        hidden]."""
+        return rms(taps @ self.w("fc.weight").T, self.w("hidden_norm.weight"))
 
     def _split(self, x, heads, weight=None):
         x = x.unflatten(-1, (heads, self.head_dim))
@@ -106,13 +107,16 @@ class Drafter(nn.Module):
         before = F.pad(groups[:, :-1], (0, 0, 0, 0, 1, 0))
         return (taps[:, :, 0] * groups + taps[:, :, 1] * before).flatten(-2)
 
-    def forward(self, context, start, tokens, anchors):
+    def forward(self, context, start, tokens, anchors, raw=False):
         """The block rows' final hidden states [A, block, hidden] for blocks
         anchored at positions `anchors` [A] of a sequence.
 
         `context` [N, hidden] is `features` of positions start .. start + N
-        of the sequence; a block at p reads those before p, at most `window`
-        of them. `tokens` [A] are the tokens at the anchors."""
+        of the sequence (or raw 5-tap features [N, taps * hidden] when `raw`
+        is true); a block at p reads those before p, at most `window` of them.
+        `tokens` [A] are the tokens at the anchors."""
+        if raw:
+            context = self.features(context)
         A, B, N = anchors.shape[0], self.block, context.shape[0]
         ids = torch.full((A, B), self.mask, device=anchors.device)
         ids[:, 0] = tokens
