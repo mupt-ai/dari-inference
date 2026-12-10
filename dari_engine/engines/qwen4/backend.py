@@ -23,7 +23,7 @@ METADATA = [
 # The DFlash 2 draft model pulled with the target: RadixArk's, fine-tuned on
 # agent turns and tool calls this checkpoint wrote itself.
 DRAFT_REPOSITORY = "dari-ai/Qwen4-35B-A3B-DFlash2-Agent"
-DRAFT_REVISION = "57c0159f6b42d36341993e28a529582dacae83ee"
+DRAFT_REVISION = "3c4b6387b3e90fd0bf0cf4b1fbb0a6ae4d26d8f9"
 DRAFT_FILES = ["config.json", "model.safetensors"]
 
 
